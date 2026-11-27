@@ -1,0 +1,271 @@
+import asyncio
+import json
+import os
+import uuid
+
+import pytest
+from httpx import ASGITransport, AsyncClient
+from starlette.testclient import TestClient
+
+os.environ["DATABASE_URL"] = "sqlite+aiosqlite:///./test_vanguard.db"
+
+from app.core.database import engine  # noqa: E402
+from app.main import app  # noqa: E402
+from app.models.entities import Base  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+async def reset_database() -> None:
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.drop_all)
+        await conn.run_sync(Base.metadata.create_all)
+
+
+async def _register(client: AsyncClient, suffix: str) -> dict[str, object]:
+    resp = await client.post(
+        "/api/v1/auth/register",
+        json={
+            "username": f"user_{suffix}",
+            "email": f"user_{suffix}@vanguard.local",
+            "password": "StrongPassword#123",
+            "callsign": f"OP-{suffix}",
+        },
+    )
+    assert resp.status_code == 201, resp.text
+    return resp.json()
+
+
+@pytest.mark.asyncio
+async def test_auth_mass_assignment_and_security_headers() -> None:
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        # 1. Health & Security Headers
+        h = await client.get("/api/v1/health")
+        assert h.status_code == 200
+        assert h.headers["X-Content-Type-Options"] == "nosniff"
+        assert h.headers["X-Frame-Options"] == "DENY"
+
+        # 2. Mass Assignment Rejection (`extra="forbid"` blocks injected credits/mmr/role)
+        bad = await client.post(
+            "/api/v1/auth/register",
+            json={
+                "username": "hacker_01",
+                "email": "hacker@vanguard.local",
+                "password": "StrongPassword#123",
+                "callsign": "HACK-01",
+                "credits": 999999,
+                "role": "ADMIN",
+            },
+        )
+        assert bad.status_code == 422
+
+        # 3. Unauthenticated BOLA / Profile Rejection
+        unauth = await client.get("/api/v1/profiles/me")
+        assert unauth.status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_idempotent_and_concurrency_safe_weapon_unlocks() -> None:
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        auth = await _register(client, "unlock1")
+        token = str(auth["access_token"])
+        headers = {"Authorization": f"Bearer {token}"}
+
+        # Starting credits = 1200. Unlocking AWM costs 500 -> 700 remaining.
+        idem_key = str(uuid.uuid4())
+        r1 = await client.post(
+            "/api/v1/progression/unlock-weapon",
+            json={"weapon_id": "awm_sniper"},
+            headers={**headers, "Idempotency-Key": idem_key},
+        )
+        assert r1.status_code == 200
+        assert r1.json()["credits"] == 700
+        assert "awm_sniper" in r1.json()["unlocked_weapons"]
+
+        # Duplicate retry with same Idempotency-Key MUST NOT deduct another 500 credits!
+        r2 = await client.post(
+            "/api/v1/progression/unlock-weapon",
+            json={"weapon_id": "awm_sniper"},
+            headers={**headers, "Idempotency-Key": idem_key},
+        )
+        assert r2.status_code == 200
+        assert r2.json()["credits"] == 700
+
+        # M1014 costs 750 credits, user only has 700 -> atomic conditional UPDATE rejects!
+        r3 = await client.post(
+            "/api/v1/progression/unlock-weapon",
+            json={"weapon_id": "m1014_shotgun"},
+            headers={**headers, "Idempotency-Key": str(uuid.uuid4())},
+        )
+        assert r3.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_matchmaking_and_concurrent_room_joins() -> None:
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        users = [await _register(client, f"sq{i}") for i in range(4)]
+
+        async def join_tdm(u: dict[str, object]) -> dict[str, object]:
+            resp = await client.post(
+                "/api/v1/matches/matchmake",
+                json={"mode": "TDM", "is_ranked": False},
+                headers={
+                    "Authorization": f"Bearer {u['access_token']}",
+                    "Idempotency-Key": str(uuid.uuid4()),
+                },
+            )
+            assert resp.status_code == 200
+            return resp.json()
+
+        results = await asyncio.gather(*(join_tdm(u) for u in users))
+        room_ids = {r["id"] for r in results}
+        assert len(room_ids) == 1
+        shared_room_id = next(iter(room_ids))
+
+        rooms = await client.get("/api/v1/matches/rooms")
+        assert rooms.status_code == 200
+        assert rooms.json()[0]["current_players"] == 4
+
+        # Attempt to join 5 more operators into the 4/8 room (max_players=8):
+        # Exactly 4 must succeed (200) and the 9th must receive 409 Conflict!
+        extra_users = [await _register(client, f"extra{i}") for i in range(5)]
+
+        async def try_join_specific(u: dict[str, object]) -> int:
+            r = await client.post(
+                f"/api/v1/matches/rooms/{shared_room_id}/join",
+                headers={
+                    "Authorization": f"Bearer {u['access_token']}",
+                    "Idempotency-Key": str(uuid.uuid4()),
+                },
+            )
+            return r.status_code
+
+        codes = await asyncio.gather(*(try_join_specific(u) for u in extra_users))
+        assert codes.count(200) == 4
+        assert codes.count(409) == 1
+
+
+def test_real_websocket_multiplayer_sync_and_authoritative_headshot() -> None:
+    with TestClient(app) as client:
+        # Register Myanmar Soldier (TATMADAW) & EAO Fighter operators
+        a_res = client.post(
+            "/api/v1/auth/register",
+            json={
+                "username": "tatmadaw_op",
+                "email": "tatmadaw@vanguard.local",
+                "password": "StrongPassword#123",
+                "callsign": "MM-SOLDIER",
+            },
+        ).json()
+        b_res = client.post(
+            "/api/v1/auth/register",
+            json={
+                "username": "eao_op",
+                "email": "eao@vanguard.local",
+                "password": "StrongPassword#123",
+                "callsign": "EAO-RANGER",
+            },
+        ).json()
+
+        room = client.post(
+            "/api/v1/matches/matchmake",
+            json={"mode": "TDM", "is_ranked": True, "preferred_faction": "TATMADAW"},
+            headers={
+                "Authorization": f"Bearer {a_res['access_token']}",
+                "Idempotency-Key": str(uuid.uuid4()),
+            },
+        ).json()
+        client.post(
+            f"/api/v1/matches/rooms/{room['id']}/join",
+            json={"preferred_faction": "EAO"},
+            headers={
+                "Authorization": f"Bearer {b_res['access_token']}",
+                "Idempotency-Key": str(uuid.uuid4()),
+            },
+        )
+
+        t_a = client.post(
+            "/api/v1/auth/ws-ticket",
+            headers={"Authorization": f"Bearer {a_res['access_token']}"},
+        ).json()["ticket"]
+        t_b = client.post(
+            "/api/v1/auth/ws-ticket",
+            headers={"Authorization": f"Bearer {b_res['access_token']}"},
+        ).json()["ticket"]
+
+        with (
+            client.websocket_connect(f"/ws/match/{room['id']}?ticket={t_a}") as ws_a,
+            client.websocket_connect(f"/ws/match/{room['id']}?ticket={t_b}") as ws_b,
+        ):
+            w_a = json.loads(ws_a.receive_text())
+            w_b = json.loads(ws_b.receive_text())
+            assert w_a["t"] == "welcome" and w_a["team"] == "TATMADAW"
+            assert w_b["t"] == "welcome" and w_b["team"] == "EAO"
+
+            # Position Alpha at (0, 0, 10) and Bravo at (0, 0, 0)
+            ws_a.send_text(
+                json.dumps(
+                    {
+                        "t": "input",
+                        "seq": 1,
+                        "client_ts": 100,
+                        "dt": 0.05,
+                        "pos": [0.0, 0.0, 39.5],
+                        "vel": [0.0, 0.0, 0.0],
+                        "yaw": 0.0,
+                        "pitch": 0.0,
+                        "stance": "STAND",
+                        "weapon_id": "awm_sniper",
+                    }
+                )
+            )
+            ws_b.send_text(
+                json.dumps(
+                    {
+                        "t": "input",
+                        "seq": 1,
+                        "client_ts": 100,
+                        "dt": 0.05,
+                        "pos": [0.0, 0.0, -39.5],
+                        "vel": [0.0, 0.0, 0.0],
+                        "yaw": 3.14,
+                        "pitch": 0.0,
+                        "stance": "STAND",
+                        "weapon_id": "m4a1_tactical",
+                    }
+                )
+            )
+
+            # Alpha fires AWM sniper directly along -Z into Bravo's Head sphere (Y ~ 1.61)
+            ws_a.send_text(
+                json.dumps(
+                    {
+                        "t": "fire",
+                        "seq": 2,
+                        "shot_id": "shot_awm_hs_1",
+                        "client_ts": 120,
+                        "origin": [0.0, 1.61, 39.5],
+                        "dir": [0.0, 0.0, -1.0],
+                        "weapon_id": "awm_sniper",
+                        "ads": True,
+                    }
+                )
+            )
+
+            events = [json.loads(ws_a.receive_text()) for _ in range(4)]
+            hit_ev = next((e for e in events if e["t"] == "hit"), None)
+            kill_ev = next((e for e in events if e["t"] == "kill"), None)
+            assert hit_ev is not None
+            assert hit_ev["hitbox"] == "HEAD"
+            assert hit_ev["fatal"] is True
+            assert kill_ev is not None
+            assert kill_ev["headshot"] is True
+            assert kill_ev["killer_team"] == "TATMADAW"
+            assert kill_ev["victim_team"] == "EAO"
+
+        # Re-using single-use WS ticket MUST be rejected (code 4401)
+        with pytest.raises(Exception):
+            with client.websocket_connect(f"/ws/match/{room['id']}?ticket={t_a}") as ws_replay:
+                ws_replay.receive_text()

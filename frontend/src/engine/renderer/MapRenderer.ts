@@ -1,0 +1,1168 @@
+import * as THREE from 'three';
+import type { AssetRegistry } from './AssetRegistry';
+import type { TacticalMapDefinition } from '../map/MapTypes';
+import type { QualityProfile } from '../core/QualityManager';
+import {
+  createAtmosphericSkyDome,
+  createJungleRiverMaterial,
+  createSunShaftMaterial,
+  createVolumetricSmokeMaterial,
+  createWindVegetationMaterial,
+} from './Shaders';
+import { ObjectPool } from '../core/ObjectPool';
+import {
+  buildCompiledTerrain,
+  LANDMARKS,
+  RIVER_WATER_Y,
+  sampleMainRoadZ,
+  sampleRiverCenterX,
+  sampleTerrainHeight,
+} from '../map/TerrainHeightfield';
+
+interface ActiveShell {
+  mesh: THREE.Mesh;
+  vel: THREE.Vector3;
+  rotVel: THREE.Vector3;
+  age: number;
+}
+
+interface ActiveTracer {
+  line: THREE.Line;
+  age: number;
+  maxAge: number;
+}
+
+interface ActiveDebris {
+  mesh: THREE.Mesh;
+  vel: THREE.Vector3;
+  rotVel: THREE.Vector3;
+  age: number;
+}
+
+interface ActiveRocketSmoke {
+  mesh: THREE.Mesh;
+  age: number;
+}
+
+export interface RangeTargetVisual {
+  readonly id: string;
+  readonly group: THREE.Group;
+  readonly basePos: THREE.Vector3;
+  readonly strafeSpan: number;
+  readonly speed: number;
+  hitTilt: number;
+}
+
+function seededRand(seed: number): () => number {
+  let s = seed >>> 0;
+  return () => {
+    s = (s * 1664525 + 1013904223) >>> 0;
+    return s / 4294967296;
+  };
+}
+
+export class MapRenderer {
+  public readonly root = new THREE.Group();
+  private readonly propVisuals = new Map<string, THREE.Object3D>();
+  private readonly smokePlanes: THREE.Mesh[] = [];
+  private readonly smokeMaterial = createVolumetricSmokeMaterial();
+  private readonly riverMaterial = createJungleRiverMaterial();
+  private readonly sunShaftMaterial = createSunShaftMaterial();
+  private readonly windTimeUniform = { value: 0 };
+  private foliageGroup: THREE.Group | null = null;
+
+  private readonly decalMeshes: THREE.Mesh[] = [];
+  private decalCursor = 0;
+  private concreteDecalMat!: THREE.MeshBasicMaterial;
+  private metalDecalMat!: THREE.MeshBasicMaterial;
+  private readonly craterMeshes: THREE.Mesh[] = [];
+  private craterCursor = 0;
+  private readonly rocketSmokePool: ObjectPool<ActiveRocketSmoke>;
+
+  private readonly shellPool: ObjectPool<ActiveShell>;
+  private readonly tracerPool: ObjectPool<ActiveTracer>;
+  private readonly debrisPool: ObjectPool<ActiveDebris>;
+  public readonly rangeTargets: RangeTargetVisual[] = [];
+  public readonly zoneRings = new Map<string, THREE.Mesh>();
+  public readonly flagMeshes = new Map<'TATMADAW' | 'EAO', THREE.Group>();
+  private dustMotes: THREE.Points | null = null;
+
+  private sunLight!: THREE.DirectionalLight;
+  private explosionFlash!: THREE.PointLight;
+  private explosionFlashAge = 99;
+
+  public constructor(
+    private readonly assets: AssetRegistry,
+    private quality: QualityProfile
+  ) {
+    const shellGeo = new THREE.CylinderGeometry(0.0055, 0.0055, 0.024, 8);
+    shellGeo.rotateX(Math.PI * 0.5);
+    const shellMat = new THREE.MeshStandardMaterial({
+      color: 0xd4a64a,
+      metalness: 0.92,
+      roughness: 0.22,
+    });
+
+    this.shellPool = new ObjectPool<ActiveShell>(
+      40,
+      () => {
+        const mesh = new THREE.Mesh(shellGeo, shellMat);
+        mesh.visible = false;
+        this.root.add(mesh);
+        return {
+          mesh,
+          vel: new THREE.Vector3(),
+          rotVel: new THREE.Vector3(),
+          age: 0,
+        };
+      },
+      (item) => {
+        item.mesh.visible = false;
+      }
+    );
+
+    const tracerMat = new THREE.LineBasicMaterial({
+      color: 0xffe096,
+      transparent: true,
+      opacity: 0.85,
+    });
+    this.tracerPool = new ObjectPool<ActiveTracer>(
+      28,
+      () => {
+        const geo = new THREE.BufferGeometry().setFromPoints([
+          new THREE.Vector3(),
+          new THREE.Vector3(0, 0, -1),
+        ]);
+        const line = new THREE.Line(geo, tracerMat.clone());
+        line.visible = false;
+        line.frustumCulled = false;
+        this.root.add(line);
+        return { line, age: 0, maxAge: 0.065 };
+      },
+      (item) => {
+        item.line.visible = false;
+      }
+    );
+
+    const debrisGeo = new THREE.BoxGeometry(0.18, 0.12, 0.24);
+    const debrisMat = new THREE.MeshStandardMaterial({
+      color: 0x5c4c34,
+      roughness: 0.85,
+      metalness: 0.15,
+    });
+    this.debrisPool = new ObjectPool<ActiveDebris>(
+      56,
+      () => {
+        const mesh = new THREE.Mesh(debrisGeo, debrisMat);
+        mesh.visible = false;
+        this.root.add(mesh);
+        return { mesh, vel: new THREE.Vector3(), rotVel: new THREE.Vector3(), age: 0 };
+      },
+      (item) => {
+        item.mesh.visible = false;
+      }
+    );
+
+    const puffGeo = new THREE.SphereGeometry(0.28, 8, 8);
+    const puffMat = new THREE.MeshBasicMaterial({
+      color: 0xd6cfc2,
+      transparent: true,
+      opacity: 0.55,
+      depthWrite: false,
+    });
+    this.rocketSmokePool = new ObjectPool<ActiveRocketSmoke>(
+      72,
+      () => {
+        const mesh = new THREE.Mesh(puffGeo, puffMat.clone());
+        mesh.visible = false;
+        this.root.add(mesh);
+        return { mesh, age: 0 };
+      },
+      (item) => {
+        item.mesh.visible = false;
+      }
+    );
+  }
+
+  public buildMap(scene: THREE.Scene, mapDef: TacticalMapDefinition): void {
+    scene.add(this.root);
+
+    // 1. Natural Myanmar Highland Sky Dome & Humid Rainforest Atmospheric Fog
+    const skyDome = createAtmosphericSkyDome();
+    this.root.add(skyDome);
+    scene.fog = new THREE.FogExp2(0x9fb8aa, 0.0042);
+
+    // 2. Physically-Accurate Tropical Sunlight + Emerald Canopy Sky/Ground Bounce
+    const hemi = new THREE.HemisphereLight(0xcde4f5, 0x2d3f24, 1.18);
+    this.root.add(hemi);
+
+    this.sunLight = new THREE.DirectionalLight(0xfff0d4, 3.25);
+    this.sunLight.position.set(82, 96, -74);
+    this.sunLight.castShadow = this.quality.shadowsEnabled;
+    this.sunLight.shadow.mapSize.set(this.quality.shadowMapSize, this.quality.shadowMapSize);
+    this.sunLight.shadow.camera.near = 10;
+    this.sunLight.shadow.camera.far = 310;
+    const d = 112;
+    this.sunLight.shadow.camera.left = -d;
+    this.sunLight.shadow.camera.right = d;
+    this.sunLight.shadow.camera.top = d;
+    this.sunLight.shadow.camera.bottom = -d;
+    this.sunLight.shadow.bias = -0.00035;
+    this.root.add(this.sunLight);
+
+    this.explosionFlash = new THREE.PointLight(0xff6b1a, 0, 28, 1.4);
+    this.root.add(this.explosionFlash);
+
+    // 3. Continuous 360m x 360m Vertex-Splatted + Normal-Mapped Rainforest Terrain
+    const compiledTerrain = buildCompiledTerrain();
+    const terrainMat = this.assets.createTiledMaterial('forest_floor', 1, 1);
+    terrainMat.vertexColors = true;
+    terrainMat.roughness = 0.92;
+    terrainMat.metalness = 0.02;
+    const terrainMesh = new THREE.Mesh(compiledTerrain.geometry, terrainMat);
+    terrainMesh.receiveShadow = true;
+    terrainMesh.castShadow = false;
+    terrainMesh.matrixAutoUpdate = false;
+    terrainMesh.updateMatrix();
+    this.root.add(terrainMesh);
+
+    // 4. Flowing Reflective Jungle River Ribbon + Cascading North Waterfall + Mist
+    this.buildRiverAndWaterfall();
+
+    // 5. Volumetric Canopy God-Rays / Sun-Shafts Slanting into Clearings & River Valley
+    this.buildCanopySunShafts();
+
+    // 6. Floating Sunlit Rainforest Pollen, Mist Spores & Fireflies
+    const moteCount = 460;
+    const motePositions = new Float32Array(moteCount * 3);
+    for (let i = 0; i < moteCount; i++) {
+      motePositions[i * 3] = (Math.random() - 0.5) * 210;
+      motePositions[i * 3 + 1] = 0.8 + Math.random() * 11.5;
+      motePositions[i * 3 + 2] = (Math.random() - 0.5) * 210;
+    }
+    const moteGeo = new THREE.BufferGeometry();
+    moteGeo.setAttribute('position', new THREE.BufferAttribute(motePositions, 3));
+    const moteMat = new THREE.PointsMaterial({
+      color: 0xeff7c8,
+      size: 0.11,
+      transparent: true,
+      opacity: 0.58,
+      depthWrite: false,
+    });
+    this.dustMotes = new THREE.Points(moteGeo, moteMat);
+    this.root.add(this.dustMotes);
+
+    // 7. Static Architectural PBR Blocks (Bridge Ramps, Barracks, Ancient Ruins, Watchtower Stairs)
+    const glassMat = new THREE.MeshStandardMaterial({
+      color: 0x88c4dc,
+      transparent: true,
+      opacity: 0.32,
+      roughness: 0.08,
+      metalness: 0.25,
+    });
+    const puddleMat = new THREE.MeshStandardMaterial({
+      color: 0x263a2e,
+      roughness: 0.06,
+      metalness: 0.82,
+    });
+
+    for (const blk of mapDef.blocks) {
+      const [sx, sy, sz] = blk.size;
+      const geo = new THREE.BoxGeometry(sx, sy, sz);
+      let mat: THREE.Material;
+      if (blk.surface === 'glass') {
+        mat = glassMat;
+      } else if (blk.surface === 'water') {
+        mat = puddleMat;
+      } else {
+        const repU = Math.max(1, Math.round(Math.max(sx, sz) / 3.2));
+        const repV = Math.max(1, Math.round(Math.max(sy, Math.min(sx, sz)) / 3.2));
+        mat = this.assets.createTiledMaterial(blk.surface, repU, repV, blk.tintHex);
+      }
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.set(blk.pos[0], blk.pos[1], blk.pos[2]);
+      if (blk.rotY) mesh.rotation.y = blk.rotY;
+      mesh.castShadow = blk.castShadow !== false && blk.surface !== 'glass';
+      mesh.receiveShadow = true;
+      mesh.matrixAutoUpdate = false;
+      mesh.updateMatrix();
+      this.root.add(mesh);
+    }
+
+    // 8. High-Detail 3D GLB Buildings, Bridges, Vehicles & Props with 2-Level LOD
+    const proxyMat = new THREE.MeshStandardMaterial({
+      color: 0x384234,
+      roughness: 0.82,
+      metalness: 0.2,
+    });
+    for (const prop of mapDef.props) {
+      const lod = new THREE.LOD();
+      const hiDetail = this.assets.cloneModel(prop.modelPath);
+      lod.addLevel(hiDetail, 0);
+
+      const [hx, hy, hz] = prop.colliderHalfExtents;
+      const lowGeo = new THREE.BoxGeometry(hx * 2, hy * 2, hz * 2);
+      const lowMesh = new THREE.Mesh(lowGeo, proxyMat);
+      lowMesh.position.set(
+        prop.colliderCenterOffset[0],
+        prop.colliderCenterOffset[1],
+        prop.colliderCenterOffset[2]
+      );
+      lowMesh.castShadow = false;
+      lowMesh.receiveShadow = true;
+      lod.addLevel(lowMesh, this.quality.lodFarMeters);
+
+      lod.position.set(prop.pos[0], prop.pos[1], prop.pos[2]);
+      lod.rotation.y = prop.rotY;
+      this.root.add(lod);
+      this.propVisuals.set(prop.id, lod);
+    }
+
+    // 9. GPU InstancedMesh Dense Tropical Rainforest Ecosystem (Trees, Bamboo, Giant Ferns, Taro, Bushes, Logs, Rocks)
+    this.rebuildInstancedRainforestFoliage();
+
+    // 10. Volumetric River Mist & Campfire/Battle Smoke Billboards
+    const smokeGeo = new THREE.PlaneGeometry(11.0, 6.5);
+    const northWaterfallX = sampleRiverCenterX(-122);
+    const smokeSpots: readonly [number, number, number][] = [
+      [northWaterfallX, 2.2, -120],
+      [northWaterfallX + 4, 1.8, -114],
+      [sampleRiverCenterX(0), 1.4, 0],
+      [LANDMARKS.MILITARY_CAMP_CENTER[0] - 8, 2.8, LANDMARKS.MILITARY_CAMP_CENTER[1] + 2],
+      [LANDMARKS.VILLAGE_CENTER[0] + 5, 2.6, LANDMARKS.VILLAGE_CENTER[1] - 4],
+    ];
+    for (const [x, y, z] of smokeSpots) {
+      const plane = new THREE.Mesh(smokeGeo, this.smokeMaterial);
+      plane.position.set(x, y, z);
+      this.root.add(plane);
+      this.smokePlanes.push(plane);
+    }
+
+    // 11. Domination Tactical Capture Rings & CTF Flag Stands
+    for (const zDef of mapDef.dominationZones) {
+      const ringGeo = new THREE.RingGeometry(zDef.radius - 0.24, zDef.radius, 40);
+      ringGeo.rotateX(-Math.PI * 0.5);
+      const ringMat = new THREE.MeshBasicMaterial({
+        color: 0xe69d24,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.68,
+      });
+      const ring = new THREE.Mesh(ringGeo, ringMat);
+      ring.position.set(zDef.pos[0], zDef.pos[1] + 0.08, zDef.pos[2]);
+      ring.visible = false;
+      this.root.add(ring);
+      this.zoneRings.set(zDef.id, ring);
+    }
+
+    for (const team of ['TATMADAW', 'EAO'] as const) {
+      const pos = mapDef.flagBases[team];
+      const fg = new THREE.Group();
+      const pole = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.04, 0.04, 3.4, 10),
+        new THREE.MeshStandardMaterial({ color: 0xb0bac4, metalness: 0.85, roughness: 0.25 })
+      );
+      pole.position.y = 1.7;
+      const banner = new THREE.Mesh(
+        new THREE.PlaneGeometry(1.15, 0.68),
+        new THREE.MeshStandardMaterial({
+          color: team === 'TATMADAW' ? 0x4d7c46 : 0xc24136,
+          emissive: team === 'TATMADAW' ? 0x1e3a1a : 0x5c1812,
+          side: THREE.DoubleSide,
+        })
+      );
+      banner.position.set(0.58, 2.95, 0);
+      fg.add(pole, banner);
+      fg.position.set(pos[0], pos[1], pos[2]);
+      fg.visible = false;
+      this.root.add(fg);
+      this.flagMeshes.set(team, fg);
+    }
+
+    // 12. Live-Fire Range Pop-Up Silhouette Targets
+    for (const rt of mapDef.rangeTargets) {
+      const tg = new THREE.Group();
+      const stand = new THREE.Mesh(
+        new THREE.BoxGeometry(0.14, 0.8, 0.14),
+        new THREE.MeshStandardMaterial({ color: 0x333a42, metalness: 0.8 })
+      );
+      stand.position.y = 0.4;
+      const board = new THREE.Mesh(
+        new THREE.BoxGeometry(0.58, 0.82, 0.06),
+        new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.6 })
+      );
+      board.position.y = 1.15;
+      const headPlate = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.14, 0.14, 0.07, 16),
+        new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0x450a0a })
+      );
+      headPlate.rotation.x = Math.PI * 0.5;
+      headPlate.position.set(0, 1.72, 0.01);
+      const bullseye = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.16, 0.16, 0.07, 16),
+        new THREE.MeshStandardMaterial({ color: 0xe69d24 })
+      );
+      bullseye.rotation.x = Math.PI * 0.5;
+      bullseye.position.set(0, 1.18, 0.01);
+      tg.add(stand, board, headPlate, bullseye);
+      tg.position.set(rt.basePos[0], rt.basePos[1], rt.basePos[2]);
+      this.root.add(tg);
+      this.rangeTargets.push({
+        id: rt.id,
+        group: tg,
+        basePos: new THREE.Vector3(rt.basePos[0], rt.basePos[1], rt.basePos[2]),
+        strafeSpan: rt.strafeSpan,
+        speed: rt.speed,
+        hitTilt: 0,
+      });
+    }
+
+    // 13. Pre-allocate Realistic RGBA Bullet Hole & Explosion Scorch Crater Decals
+    const decalGeo = new THREE.PlaneGeometry(0.16, 0.16);
+    this.concreteDecalMat = new THREE.MeshBasicMaterial({
+      map: this.assets.getDecalTexture('concrete'),
+      transparent: true,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -4,
+    });
+    this.metalDecalMat = new THREE.MeshBasicMaterial({
+      map: this.assets.getDecalTexture('metal'),
+      transparent: true,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -4,
+    });
+    for (let i = 0; i < this.quality.maxDecals; i++) {
+      const dMesh = new THREE.Mesh(decalGeo, this.concreteDecalMat);
+      dMesh.visible = false;
+      this.root.add(dMesh);
+      this.decalMeshes.push(dMesh);
+    }
+
+    const craterGeo = new THREE.PlaneGeometry(2.8, 2.8);
+    const craterMat = new THREE.MeshBasicMaterial({
+      map: this.assets.getDecalTexture('crater'),
+      transparent: true,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -5,
+    });
+    for (let i = 0; i < 18; i++) {
+      const cMesh = new THREE.Mesh(craterGeo, craterMat);
+      cMesh.visible = false;
+      this.root.add(cMesh);
+      this.craterMeshes.push(cMesh);
+    }
+  }
+
+  private buildRiverAndWaterfall(): void {
+    const segs = 130;
+    const zStart = -126;
+    const zEnd = 176;
+    const halfWidth = 8.8;
+
+    const positions = new Float32Array((segs + 1) * 2 * 3);
+    const uvs = new Float32Array((segs + 1) * 2 * 2);
+    const indices: number[] = [];
+
+    for (let i = 0; i <= segs; i++) {
+      const t = i / segs;
+      const z = zStart + t * (zEnd - zStart);
+      const cx = sampleRiverCenterX(z);
+      const baseV = i * 2;
+
+      positions[baseV * 3] = cx - halfWidth;
+      positions[baseV * 3 + 1] = RIVER_WATER_Y;
+      positions[baseV * 3 + 2] = z;
+      uvs[baseV * 2] = 0;
+      uvs[baseV * 2 + 1] = t * 28;
+
+      positions[(baseV + 1) * 3] = cx + halfWidth;
+      positions[(baseV + 1) * 3 + 1] = RIVER_WATER_Y;
+      positions[(baseV + 1) * 3 + 2] = z;
+      uvs[(baseV + 1) * 2] = 1;
+      uvs[(baseV + 1) * 2 + 1] = t * 28;
+
+      if (i < segs) {
+        const a = baseV;
+        const b = baseV + 1;
+        const c = baseV + 2;
+        const d = baseV + 3;
+        indices.push(a, c, b, b, c, d);
+      }
+    }
+
+    const riverGeo = new THREE.BufferGeometry();
+    riverGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    riverGeo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+    riverGeo.setIndex(indices);
+    riverGeo.computeVertexNormals();
+
+    const riverMesh = new THREE.Mesh(riverGeo, this.riverMaterial);
+    riverMesh.receiveShadow = true;
+    this.root.add(riverMesh);
+
+    // North Gorge Waterfall Curtain (cascading down from +11.8m shelf into river plunge pool)
+    const wfX = sampleRiverCenterX(-126);
+    const wfGeo = new THREE.PlaneGeometry(11.5, 13.0, 8, 12);
+    const wfMesh = new THREE.Mesh(wfGeo, this.riverMaterial);
+    wfMesh.position.set(wfX, 5.8, -126.5);
+    wfMesh.rotation.x = -0.18;
+    this.root.add(wfMesh);
+  }
+
+  private buildCanopySunShafts(): void {
+    const shaftGeo = new THREE.PlaneGeometry(7.5, 28.0);
+    const shaftLocations: ReadonlyArray<readonly [number, number, number]> = [
+      [sampleRiverCenterX(-18), 11.5, -18],
+      [sampleRiverCenterX(14) - 6, 11.0, 14],
+      [-28, 12.0, -8],
+      [18, 12.5, 22],
+      [LANDMARKS.RUINS_CENTER[0], 13.0, LANDMARKS.RUINS_CENTER[1] - 4],
+      [-42, 13.5, -42],
+      [38, 13.0, -54],
+    ];
+    for (const [sx, sy, sz] of shaftLocations) {
+      for (const rotY of [0.35, -0.85]) {
+        const beam = new THREE.Mesh(shaftGeo, this.sunShaftMaterial);
+        beam.position.set(sx, sy, sz);
+        beam.rotation.set(0.24, rotY, -0.32);
+        this.root.add(beam);
+      }
+    }
+  }
+
+  private rebuildInstancedRainforestFoliage(): void {
+    if (this.foliageGroup) {
+      this.root.remove(this.foliageGroup);
+      this.foliageGroup.traverse((o) => {
+        if (o instanceof THREE.Mesh) o.geometry.dispose();
+      });
+    }
+    const group = new THREE.Group();
+    this.foliageGroup = group;
+    this.root.add(group);
+
+    const density = this.quality.vegetationDensityMultiplier;
+    const rand = seededRand(20261128);
+    const dummy = new THREE.Object3D();
+    const color = new THREE.Color();
+
+    const isClearForForest = (x: number, z: number, minRiverDist = 11.0): boolean => {
+      if (Math.abs(x - sampleRiverCenterX(z)) < minRiverDist) return false;
+      if (Math.abs(z - sampleMainRoadZ(x)) < 5.6) return false;
+      if (Math.hypot(x - LANDMARKS.VILLAGE_CENTER[0], z - LANDMARKS.VILLAGE_CENTER[1]) < 27) {
+        return false;
+      }
+      if (
+        Math.hypot(x - LANDMARKS.MILITARY_CAMP_CENTER[0], z - LANDMARKS.MILITARY_CAMP_CENTER[1]) <
+        30
+      ) {
+        return false;
+      }
+      if (Math.hypot(x - LANDMARKS.RUINS_CENTER[0], z - LANDMARKS.RUINS_CENTER[1]) < 16) {
+        return false;
+      }
+      if (Math.hypot(x - LANDMARKS.RANGE_CENTER[0], z - LANDMARKS.RANGE_CENTER[1]) < 21) {
+        return false;
+      }
+      return true;
+    };
+
+    // 1 & 2. Tall Dipterocarp Rainforest Trunks + Multi-Tiered Canopy Crowns
+    const treeCount = Math.round(420 * density);
+    const trunkGeo = new THREE.CylinderGeometry(0.18, 0.34, 9.8, 7);
+    trunkGeo.translate(0, 4.9, 0);
+    const trunkMat = this.assets.createTiledMaterial('timber', 1, 5, 0x6b6756);
+    trunkMat.roughness = 0.92;
+
+    const crownGeo = new THREE.DodecahedronGeometry(3.4, 1);
+    crownGeo.scale(1.25, 0.72, 1.25);
+    crownGeo.translate(0, 9.4, 0);
+    const crownMat = createWindVegetationMaterial(0x2f5e24, 0.76, 0.045, this.windTimeUniform);
+
+    const trunkInst = new THREE.InstancedMesh(trunkGeo, trunkMat, treeCount);
+    const crownInst = new THREE.InstancedMesh(crownGeo, crownMat, treeCount);
+    trunkInst.castShadow = this.quality.shadowsEnabled;
+    trunkInst.receiveShadow = true;
+    crownInst.castShadow = this.quality.shadowsEnabled;
+    crownInst.receiveShadow = true;
+
+    let placedTrees = 0;
+    let guard = 0;
+    while (placedTrees < treeCount && guard < treeCount * 8) {
+      guard++;
+      const x = (rand() - 0.5) * 336;
+      const z = (rand() - 0.5) * 336;
+      if (!isClearForForest(x, z, 11.5)) continue;
+      const y = sampleTerrainHeight(x, z);
+      const scaleH = 0.82 + rand() * 0.68;
+      const scaleW = 0.85 + rand() * 0.55;
+      dummy.position.set(x, y - 0.2, z);
+      dummy.rotation.set((rand() - 0.5) * 0.06, rand() * Math.PI * 2, (rand() - 0.5) * 0.06);
+      dummy.scale.set(scaleW, scaleH, scaleW);
+      dummy.updateMatrix();
+      trunkInst.setMatrixAt(placedTrees, dummy.matrix);
+      crownInst.setMatrixAt(placedTrees, dummy.matrix);
+      color.setHSL(0.27 + (rand() - 0.5) * 0.05, 0.52 + rand() * 0.16, 0.24 + rand() * 0.12);
+      crownInst.setColorAt(placedTrees, color);
+      placedTrees++;
+    }
+    trunkInst.count = placedTrees;
+    crownInst.count = placedTrees;
+    group.add(trunkInst, crownInst);
+
+    // 3. Tall Tropical Bamboo Culm Clusters (Highlands & River Bends)
+    const bambooCount = Math.round(360 * density);
+    const bambooGeo = new THREE.CylinderGeometry(0.055, 0.075, 7.6, 6);
+    bambooGeo.translate(0, 3.8, 0);
+    const bambooMat = createWindVegetationMaterial(0x5c8a36, 0.54, 0.055, this.windTimeUniform);
+    const bambooInst = new THREE.InstancedMesh(bambooGeo, bambooMat, bambooCount);
+    bambooInst.castShadow = false;
+    bambooInst.receiveShadow = true;
+
+    let placedBamboo = 0;
+    guard = 0;
+    while (placedBamboo < bambooCount && guard < bambooCount * 10) {
+      guard++;
+      // Bias toward Northern Bamboo Highlands & river valley slopes
+      const x = (rand() - 0.5) * 310;
+      const z = -150 + rand() * 240;
+      if (!isClearForForest(x, z, 9.8)) continue;
+      const y = sampleTerrainHeight(x, z);
+      dummy.position.set(x, y - 0.15, z);
+      dummy.rotation.set((rand() - 0.5) * 0.16, rand() * Math.PI * 2, (rand() - 0.5) * 0.16);
+      const s = 0.75 + rand() * 0.65;
+      dummy.scale.set(1, s, 1);
+      dummy.updateMatrix();
+      bambooInst.setMatrixAt(placedBamboo, dummy.matrix);
+      color.setHSL(0.24 + rand() * 0.05, 0.55, 0.32 + rand() * 0.12);
+      bambooInst.setColorAt(placedBamboo, color);
+      placedBamboo++;
+    }
+    bambooInst.count = placedBamboo;
+    group.add(bambooInst);
+
+    // 4. Giant Jungle Fan-Ferns (Arching Crossed Frond Rosettes — Reference Image 2!)
+    const fernCount = Math.round(540 * density);
+    const fernGeo = buildCrossedFoliageRosetteGeometry(2.1, 1.45, 3);
+    const fernMat = createWindVegetationMaterial(0x4b8f29, 0.62, 0.085, this.windTimeUniform);
+    const fernInst = new THREE.InstancedMesh(fernGeo, fernMat, fernCount);
+    fernInst.receiveShadow = true;
+
+    let placedFerns = 0;
+    guard = 0;
+    while (placedFerns < fernCount && guard < fernCount * 8) {
+      guard++;
+      const x = (rand() - 0.5) * 300;
+      const z = (rand() - 0.5) * 300;
+      if (!isClearForForest(x, z, 7.2)) continue;
+      const y = sampleTerrainHeight(x, z);
+      dummy.position.set(x, y - 0.05, z);
+      dummy.rotation.set(0, rand() * Math.PI * 2, 0);
+      const s = 0.72 + rand() * 0.75;
+      dummy.scale.set(s, s * (0.85 + rand() * 0.35), s);
+      dummy.updateMatrix();
+      fernInst.setMatrixAt(placedFerns, dummy.matrix);
+      color.setHSL(0.26 + (rand() - 0.5) * 0.04, 0.64, 0.28 + rand() * 0.14);
+      fernInst.setColorAt(placedFerns, color);
+      placedFerns++;
+    }
+    fernInst.count = placedFerns;
+    group.add(fernInst);
+
+    // 5. Broad-Leaf Elephant-Ear Taro Plants along Humid Riverbanks & Forest Floor (Reference Image 2!)
+    const taroCount = Math.round(420 * density);
+    const taroGeo = buildTaroClumpGeometry();
+    const taroMat = createWindVegetationMaterial(0x3b7a24, 0.44, 0.075, this.windTimeUniform);
+    const taroInst = new THREE.InstancedMesh(taroGeo, taroMat, taroCount);
+    taroInst.receiveShadow = true;
+
+    let placedTaro = 0;
+    guard = 0;
+    while (placedTaro < taroCount && guard < taroCount * 10) {
+      guard++;
+      // Concentrate near moist riverbanks & forest floor
+      const nearRiver = rand() < 0.55;
+      const z = (rand() - 0.5) * 300;
+      const x = nearRiver
+        ? sampleRiverCenterX(z) + (rand() < 0.5 ? -1 : 1) * (6.8 + rand() * 14.0)
+        : (rand() - 0.5) * 290;
+      if (!isClearForForest(x, z, 6.4)) continue;
+      const y = sampleTerrainHeight(x, z);
+      dummy.position.set(x, y - 0.04, z);
+      dummy.rotation.set(0, rand() * Math.PI * 2, 0);
+      const s = 0.75 + rand() * 0.68;
+      dummy.scale.setScalar(s);
+      dummy.updateMatrix();
+      taroInst.setMatrixAt(placedTaro, dummy.matrix);
+      color.setHSL(0.28 + (rand() - 0.5) * 0.04, 0.62, 0.25 + rand() * 0.12);
+      taroInst.setColorAt(placedTaro, color);
+      placedTaro++;
+    }
+    taroInst.count = placedTaro;
+    group.add(taroInst);
+
+    // 6. Dense Forest Undergrowth Bushes & Tall Jungle Grass Tufts
+    const grassCount = Math.round(720 * density);
+    const grassGeo = buildCrossedFoliageRosetteGeometry(1.15, 0.78, 2);
+    const grassMat = createWindVegetationMaterial(0x3f6e26, 0.74, 0.095, this.windTimeUniform);
+    const grassInst = new THREE.InstancedMesh(grassGeo, grassMat, grassCount);
+    grassInst.receiveShadow = true;
+
+    let placedGrass = 0;
+    guard = 0;
+    while (placedGrass < grassCount && guard < grassCount * 6) {
+      guard++;
+      const x = (rand() - 0.5) * 310;
+      const z = (rand() - 0.5) * 310;
+      if (Math.abs(x - sampleRiverCenterX(z)) < 6.0) continue;
+      if (Math.abs(z - sampleMainRoadZ(x)) < 3.4) continue;
+      const y = sampleTerrainHeight(x, z);
+      dummy.position.set(x, y - 0.04, z);
+      dummy.rotation.set(0, rand() * Math.PI * 2, 0);
+      const s = 0.7 + rand() * 0.75;
+      dummy.scale.set(s, s * (0.7 + rand() * 0.5), s);
+      dummy.updateMatrix();
+      grassInst.setMatrixAt(placedGrass, dummy.matrix);
+      color.setHSL(0.25 + (rand() - 0.5) * 0.06, 0.55, 0.26 + rand() * 0.14);
+      grassInst.setColorAt(placedGrass, color);
+      placedGrass++;
+    }
+    grassInst.count = placedGrass;
+    group.add(grassInst);
+
+    // 7. Moss-Covered Fallen Logs & Wet Riverbank Boulders
+    const rockCount = Math.round(220 * density);
+    const rockGeo = new THREE.DodecahedronGeometry(0.85, 1);
+    rockGeo.scale(1.3, 0.72, 1.05);
+    const rockMat = this.assets.createTiledMaterial('forest_floor', 2, 2, 0x6f7d62);
+    const rockInst = new THREE.InstancedMesh(rockGeo, rockMat, rockCount);
+    rockInst.castShadow = this.quality.shadowsEnabled;
+    rockInst.receiveShadow = true;
+
+    for (let i = 0; i < rockCount; i++) {
+      const nearBank = i % 2 === 0;
+      const z = (rand() - 0.5) * 300;
+      const x = nearBank
+        ? sampleRiverCenterX(z) + (rand() < 0.5 ? -1 : 1) * (5.2 + rand() * 6.5)
+        : (rand() - 0.5) * 290;
+      const y = sampleTerrainHeight(x, z);
+      dummy.position.set(x, y + 0.12, z);
+      dummy.rotation.set(rand() * 0.4, rand() * Math.PI * 2, rand() * 0.4);
+      if (!nearBank && i % 4 === 1) {
+        // Elongated mossy fallen rainforest log!
+        dummy.scale.set(3.2 + rand() * 1.6, 0.42, 0.45);
+      } else {
+        const rs = 0.55 + rand() * 0.95;
+        dummy.scale.set(rs * 1.2, rs * 0.75, rs);
+      }
+      dummy.updateMatrix();
+      rockInst.setMatrixAt(i, dummy.matrix);
+    }
+    group.add(rockInst);
+  }
+
+  public applyQuality(profile: QualityProfile): void {
+    const prevDensity = this.quality.vegetationDensityMultiplier;
+    this.quality = profile;
+    if (this.sunLight) {
+      this.sunLight.castShadow = profile.shadowsEnabled;
+      this.sunLight.shadow.mapSize.set(profile.shadowMapSize, profile.shadowMapSize);
+      if (this.sunLight.shadow.map) {
+        this.sunLight.shadow.map.dispose();
+        this.sunLight.shadow.map = null;
+      }
+    }
+    if (Math.abs(prevDensity - profile.vegetationDensityMultiplier) > 0.05 && this.foliageGroup) {
+      this.rebuildInstancedRainforestFoliage();
+    }
+  }
+
+  public spawnBulletDecal(
+    point: THREE.Vector3,
+    normal: THREE.Vector3,
+    surfaceType: 'concrete' | 'metal' | 'dirt' = 'concrete'
+  ): void {
+    if (this.decalMeshes.length === 0) return;
+    const mesh = this.decalMeshes[this.decalCursor % this.decalMeshes.length];
+    this.decalCursor++;
+    mesh.material = surfaceType === 'metal' ? this.metalDecalMat : this.concreteDecalMat;
+    mesh.position.copy(point).addScaledVector(normal, 0.008);
+    const target = point.clone().add(normal);
+    mesh.lookAt(target);
+    mesh.rotateZ(Math.random() * Math.PI * 2);
+    const s = 0.82 + Math.random() * 0.42;
+    mesh.scale.set(s, s, 1);
+    mesh.visible = true;
+
+    for (let i = 0; i < 2; i++) {
+      const chip = this.debrisPool.acquire();
+      chip.mesh.scale.setScalar(0.18);
+      chip.mesh.position.copy(point).addScaledVector(normal, 0.04);
+      chip.vel
+        .copy(normal)
+        .multiplyScalar(2.4 + Math.random() * 2.2)
+        .add(
+          new THREE.Vector3(
+            (Math.random() - 0.5) * 2.5,
+            1.2 + Math.random() * 2.0,
+            (Math.random() - 0.5) * 2.5
+          )
+        );
+      chip.rotVel.set(Math.random() * 16, Math.random() * 16, Math.random() * 16);
+      chip.age = 1.6;
+      chip.mesh.visible = true;
+    }
+  }
+
+  public spawnBlastCraterAndExplosion(point: THREE.Vector3, normal: THREE.Vector3): void {
+    if (this.craterMeshes.length > 0) {
+      const crater = this.craterMeshes[this.craterCursor % this.craterMeshes.length];
+      this.craterCursor++;
+      crater.position.copy(point).addScaledVector(normal, 0.02);
+      crater.lookAt(point.clone().add(normal));
+      crater.rotateZ(Math.random() * Math.PI * 2);
+      crater.visible = true;
+    }
+
+    for (let i = 0; i < 16; i++) {
+      const chunk = this.debrisPool.acquire();
+      chunk.mesh.scale.setScalar(0.85 + Math.random() * 0.6);
+      chunk.mesh.position.copy(point).addScaledVector(normal, 0.25);
+      chunk.vel.set(
+        (Math.random() - 0.5) * 16,
+        4.2 + Math.random() * 10,
+        (Math.random() - 0.5) * 16
+      );
+      chunk.rotVel.set(Math.random() * 14, Math.random() * 14, Math.random() * 14);
+      chunk.age = 0;
+      chunk.mesh.visible = true;
+    }
+
+    for (let i = 0; i < 6; i++) {
+      this.spawnRocketSmokePuff(
+        point.clone().add(
+          new THREE.Vector3(
+            (Math.random() - 0.5) * 2.2,
+            0.4 + Math.random() * 1.8,
+            (Math.random() - 0.5) * 2.2
+          )
+        ),
+        2.6
+      );
+    }
+
+    this.explosionFlash.position.copy(point).addScaledVector(normal, 1.1);
+    this.explosionFlash.intensity = 58;
+    this.explosionFlashAge = 0;
+  }
+
+  public createRocketProjectileGroup(isGrenade = false): THREE.Group {
+    const g = this.assets.cloneModel(
+      isGrenade ? '/assets/models/m79_grenade.glb' : '/assets/models/pg7_rocket.glb'
+    );
+    if (!isGrenade) {
+      const light = new THREE.PointLight(0xff7b1c, 6.5, 12, 1.8);
+      light.position.set(0, 0, 0.45);
+      g.add(light);
+    }
+    this.root.add(g);
+    return g;
+  }
+
+  public removeRocketProjectileGroup(group: THREE.Group): void {
+    this.root.remove(group);
+  }
+
+  public spawnRocketSmokePuff(pos: THREE.Vector3, initialScale = 0.65): void {
+    const puff = this.rocketSmokePool.acquire();
+    puff.mesh.position.copy(pos);
+    puff.mesh.scale.setScalar(initialScale);
+    puff.age = 0;
+    const mat = puff.mesh.material as THREE.MeshBasicMaterial;
+    mat.opacity = 0.52;
+    puff.mesh.visible = true;
+  }
+
+  public spawnTracer(start: THREE.Vector3, end: THREE.Vector3): void {
+    const t = this.tracerPool.acquire();
+    const posAttr = t.line.geometry.getAttribute('position') as THREE.BufferAttribute;
+    posAttr.setXYZ(0, start.x, start.y, start.z);
+    posAttr.setXYZ(1, end.x, end.y, end.z);
+    posAttr.needsUpdate = true;
+    t.age = 0;
+    t.line.visible = true;
+  }
+
+  public spawnShellCasing(origin: THREE.Vector3, rightDir: THREE.Vector3, upDir: THREE.Vector3): void {
+    if (this.shellPool.activeItems.size >= this.quality.maxShellCasings) return;
+    const shell = this.shellPool.acquire();
+    shell.mesh.position.copy(origin);
+    shell.vel
+      .copy(rightDir)
+      .multiplyScalar(2.1 + Math.random() * 1.1)
+      .addScaledVector(upDir, 1.5 + Math.random() * 0.8);
+    shell.rotVel.set(Math.random() * 18, Math.random() * 18, Math.random() * 18);
+    shell.age = 0;
+    shell.mesh.visible = true;
+  }
+
+  public destroyPropVisual(propId: string, worldPos: THREE.Vector3, isExplosive: boolean): void {
+    const obj = this.propVisuals.get(propId);
+    if (obj) {
+      obj.visible = false;
+    }
+    const chunkCount = isExplosive ? 14 : 8;
+    for (let i = 0; i < chunkCount; i++) {
+      const chunk = this.debrisPool.acquire();
+      chunk.mesh.position.copy(worldPos).add(
+        new THREE.Vector3(
+          (Math.random() - 0.5) * 0.7,
+          0.35 + Math.random() * 0.5,
+          (Math.random() - 0.5) * 0.7
+        )
+      );
+      const speed = isExplosive ? 8.5 : 4.2;
+      chunk.vel.set(
+        (Math.random() - 0.5) * speed * 2,
+        2.8 + Math.random() * speed,
+        (Math.random() - 0.5) * speed * 2
+      );
+      chunk.rotVel.set(Math.random() * 12, Math.random() * 12, Math.random() * 12);
+      chunk.age = 0;
+      chunk.mesh.visible = true;
+    }
+    if (isExplosive) {
+      this.explosionFlash.position.copy(worldPos).add(new THREE.Vector3(0, 1.2, 0));
+      this.explosionFlash.intensity = 42;
+      this.explosionFlashAge = 0;
+    }
+  }
+
+  public resetProps(): void {
+    for (const obj of this.propVisuals.values()) {
+      obj.visible = true;
+    }
+  }
+
+  public update(dt: number, elapsedSec: number, camera: THREE.Camera): void {
+    this.smokeMaterial.uniforms.uTime.value = elapsedSec;
+    this.riverMaterial.uniforms.uTime.value = elapsedSec;
+    this.sunShaftMaterial.uniforms.uTime.value = elapsedSec;
+    this.windTimeUniform.value = elapsedSec;
+
+    for (const p of this.smokePlanes) {
+      p.quaternion.copy(camera.quaternion);
+    }
+    if (this.dustMotes) {
+      this.dustMotes.rotation.y = elapsedSec * 0.014;
+      this.dustMotes.position.y = Math.sin(elapsedSec * 0.45) * 0.25;
+    }
+
+    // Center shadow frustum near player for crisp close-up foliage/soldier shadows
+    if (this.sunLight && this.quality.shadowsEnabled) {
+      const snap = 4.0;
+      const cx = Math.round(camera.position.x / snap) * snap;
+      const cz = Math.round(camera.position.z / snap) * snap;
+      this.sunLight.position.set(cx + 82, 96, cz - 74);
+      this.sunLight.target.position.set(cx, 0, cz);
+      this.sunLight.target.updateMatrixWorld();
+    }
+
+    for (const rt of this.rangeTargets) {
+      if (rt.strafeSpan > 0) {
+        rt.group.position.x = rt.basePos.x + Math.sin(elapsedSec * rt.speed) * rt.strafeSpan;
+      }
+      rt.hitTilt = THREE.MathUtils.damp(rt.hitTilt, 0, 6.5, dt);
+      rt.group.rotation.x = rt.hitTilt;
+    }
+
+    if (this.explosionFlashAge < 1.0) {
+      this.explosionFlashAge += dt;
+      this.explosionFlash.intensity = Math.max(0, 42 * Math.exp(-this.explosionFlashAge * 9.0));
+    }
+
+    const toReleaseShells: ActiveShell[] = [];
+    for (const s of this.shellPool.activeItems) {
+      s.age += dt;
+      if (s.age > 2.2) {
+        toReleaseShells.push(s);
+        continue;
+      }
+      s.vel.y -= 18.0 * dt;
+      s.mesh.position.addScaledVector(s.vel, dt);
+      s.mesh.rotation.x += s.rotVel.x * dt;
+      s.mesh.rotation.y += s.rotVel.y * dt;
+      const floorY = sampleTerrainHeight(s.mesh.position.x, s.mesh.position.z) + 0.02;
+      if (s.mesh.position.y < floorY) {
+        s.mesh.position.y = floorY;
+        s.vel.y = Math.abs(s.vel.y) * 0.35;
+        s.vel.x *= 0.65;
+        s.vel.z *= 0.65;
+      }
+    }
+    for (const s of toReleaseShells) this.shellPool.release(s);
+
+    const toReleaseTracers: ActiveTracer[] = [];
+    for (const t of this.tracerPool.activeItems) {
+      t.age += dt;
+      if (t.age >= t.maxAge) {
+        toReleaseTracers.push(t);
+      } else {
+        const mat = t.line.material as THREE.LineBasicMaterial;
+        mat.opacity = 0.85 * (1 - t.age / t.maxAge);
+      }
+    }
+    for (const t of toReleaseTracers) this.tracerPool.release(t);
+
+    const toReleaseDebris: ActiveDebris[] = [];
+    for (const d of this.debrisPool.activeItems) {
+      d.age += dt;
+      if (d.age > 2.6) {
+        toReleaseDebris.push(d);
+        continue;
+      }
+      d.vel.y -= 19.6 * dt;
+      d.mesh.position.addScaledVector(d.vel, dt);
+      d.mesh.rotation.x += d.rotVel.x * dt;
+      d.mesh.rotation.z += d.rotVel.z * dt;
+      const floorY = sampleTerrainHeight(d.mesh.position.x, d.mesh.position.z) + 0.06;
+      if (d.mesh.position.y < floorY) {
+        d.mesh.position.y = floorY;
+        d.vel.y = Math.abs(d.vel.y) * 0.28;
+        d.vel.x *= 0.72;
+        d.vel.z *= 0.72;
+      }
+    }
+    for (const d of toReleaseDebris) {
+      d.mesh.scale.setScalar(1);
+      this.debrisPool.release(d);
+    }
+
+    const toReleaseSmoke: ActiveRocketSmoke[] = [];
+    for (const p of this.rocketSmokePool.activeItems) {
+      p.age += dt;
+      if (p.age > 0.95) {
+        toReleaseSmoke.push(p);
+        continue;
+      }
+      p.mesh.position.y += 0.85 * dt;
+      p.mesh.scale.addScalar(dt * 1.9);
+      const mat = p.mesh.material as THREE.MeshBasicMaterial;
+      mat.opacity = 0.52 * (1 - p.age / 0.95);
+    }
+    for (const p of toReleaseSmoke) this.rocketSmokePool.release(p);
+  }
+}
+
+/**
+ * Builds a multi-blade radial arching fern / grass rosette BufferGeometry for single-draw-call InstancedMesh.
+ */
+function buildCrossedFoliageRosetteGeometry(
+  spreadRadius: number,
+  height: number,
+  bladePairs: number
+): THREE.BufferGeometry {
+  const positions: number[] = [];
+  const normals: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+
+  const totalBlades = bladePairs * 2;
+  for (let b = 0; b < totalBlades; b++) {
+    const ang = (b / totalBlades) * Math.PI * 2 + (b % 2) * 0.22;
+    const cosA = Math.cos(ang);
+    const sinA = Math.sin(ang);
+    const baseIdx = positions.length / 3;
+
+    // 3-segment arching frond from center root outward & upward
+    const w0 = spreadRadius * 0.14;
+    const w1 = spreadRadius * 0.24;
+    const rMid = spreadRadius * 0.52;
+    const rTip = spreadRadius;
+
+    const pts: ReadonlyArray<readonly [number, number, number, number, number]> = [
+      [-sinA * w0, 0.0, cosA * w0, 0, 0],
+      [sinA * w0, 0.0, -cosA * w0, 1, 0],
+      [cosA * rMid - sinA * w1, height * 0.78, sinA * rMid + cosA * w1, 0, 0.55],
+      [cosA * rMid + sinA * w1, height * 0.78, sinA * rMid - cosA * w1, 1, 0.55],
+      [cosA * rTip, height * 0.52, sinA * rTip, 0.5, 1],
+    ];
+
+    for (const [px, py, pz, u, v] of pts) {
+      positions.push(px, py, pz);
+      normals.push(cosA * 0.25, 0.94, sinA * 0.25);
+      uvs.push(u, v);
+    }
+
+    indices.push(
+      baseIdx,
+      baseIdx + 1,
+      baseIdx + 2,
+      baseIdx + 1,
+      baseIdx + 3,
+      baseIdx + 2,
+      baseIdx + 2,
+      baseIdx + 3,
+      baseIdx + 4
+    );
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  return geo;
+}
+
+/**
+ * Builds a 4-leaf broad tropical Elephant-Ear Taro clump geometry.
+ */
+function buildTaroClumpGeometry(): THREE.BufferGeometry {
+  const positions: number[] = [];
+  const normals: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+
+  for (let i = 0; i < 4; i++) {
+    const ang = (i / 4) * Math.PI * 2 + 0.35;
+    const ca = Math.cos(ang);
+    const sa = Math.sin(ang);
+    const h = 0.85 + (i % 2) * 0.25;
+    const r = 0.58;
+    const w = 0.38;
+    const base = positions.length / 3;
+
+    // Broad tilted heart-shaped leaf pad + stem
+    const cx = ca * r;
+    const cz = sa * r;
+    positions.push(
+      cx - sa * w, h + 0.08, cz + ca * w,
+      cx + sa * w, h + 0.08, cz - ca * w,
+      cx + ca * 0.48 - sa * w * 0.65, h - 0.14, cz + sa * 0.48 + ca * w * 0.65,
+      cx + ca * 0.48 + sa * w * 0.65, h - 0.14, cz + sa * 0.48 - ca * w * 0.65,
+      0, 0, 0,
+      ca * 0.05, 0, sa * 0.05
+    );
+    for (let k = 0; k < 6; k++) {
+      normals.push(ca * 0.2, 0.96, sa * 0.2);
+      uvs.push(k % 2, k / 5);
+    }
+    indices.push(
+      base, base + 1, base + 2,
+      base + 1, base + 3, base + 2,
+      base + 4, base + 5, base,
+      base + 5, base + 1, base
+    );
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  return geo;
+}

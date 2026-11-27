@@ -1,0 +1,1087 @@
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  Crosshair,
+  Award,
+  Eye,
+  Radio,
+  RotateCw,
+  Settings,
+  ShieldAlert,
+  Sliders,
+  Swords,
+  UserCheck,
+  Users,
+} from 'lucide-react';
+import { gameEngineSingleton } from '../../engine/GameEngine';
+import { ALL_WEAPON_IDS, WEAPON_REGISTRY } from '../../engine/weapons/WeaponRegistry';
+import { weaponStudioService } from '../../engine/renderer/WeaponStudioRenderer';
+import { lobbyStore, useHudTelemetry, useLobbyState } from '../../store/useGameStore';
+import {
+  Badge,
+  Button,
+  Card,
+  DataTable,
+  Modal,
+  ProgressBar,
+} from '../primitives/Atoms';
+import type {
+  FactionId,
+  GameModeId,
+  GameSettings,
+  GraphicsPreset,
+  RoomSummaryDto,
+  WeaponId,
+} from '../../contracts/game.contracts';
+import type { LeaderboardEntryDto } from '../../services/apiClient';
+
+type MenuTab = 'DEPLOY' | 'ARMORY' | 'MULTIPLAYER' | 'LEADERBOARDS' | 'OPERATOR';
+type ArmoryFilter =
+  | 'ALL'
+  | 'ASSAULT RIFLE'
+  | 'LIGHT MACHINE GUN'
+  | 'SNIPER RIFLE'
+  | 'CQB'
+  | 'SIDEARM'
+  | 'HEAVY LAUNCHER';
+
+const FACTIONS: ReadonlyArray<{
+  id: FactionId;
+  title: string;
+  subtitle: string;
+  uniform: string;
+  roles: string;
+}> = [
+  {
+    id: 'TATMADAW',
+    title: 'MYANMAR ARMY',
+    subtitle: 'Fictionalized Standard Infantry Battalion',
+    uniform: 'Burma Woodland & Olive Uniform • PASGT Helmet / Cap • Webbing & Pack',
+    roles: 'Rifleman • Heavy RPG • Squad Leader • Support MG',
+  },
+  {
+    id: 'EAO',
+    title: 'EAO FORCES',
+    subtitle: 'Fictionalized Jungle Armed Organization',
+    uniform: 'Tiger-Stripe Jungle Camo • Boonie / FAST Helmet • Coyote MOLLE & Gloves',
+    roles: 'Rifleman • Heavy Specialist • Comms Leader • PKM Support',
+  },
+];
+
+const SOLO_MODES: ReadonlyArray<{ id: GameModeId; title: string; subtitle: string; badge: string }> = [
+  {
+    id: 'SOLO_SKIRMISH',
+    title: '6v6 FOREST VALLEY TEAM WARFARE',
+    subtitle:
+      'Fight alongside 5 allied 3D human squadmates across Rural Teak Village, River Bridges, and Military Camp.',
+    badge: '6v6 RAINFOREST WAR',
+  },
+  {
+    id: 'DOMINATION',
+    title: '6v6 SECTOR DOMINATION (VILLAGE / BRIDGE / CAMP)',
+    subtitle:
+      'Coordinate with your Squad Leader, Heavy & Support roles to hold Teak Village [A], River Bridge [B] & Camp [C].',
+    badge: 'TERRITORIAL',
+  },
+  {
+    id: 'PRACTICE_RANGE',
+    title: 'JUNGLE LIVE-FIRE & 13-WEAPON TEST RANGE',
+    subtitle:
+      'Test all 13 firearms, RPG-7 HEAT rockets, M79 40mm grenades, optical scopes, and press [0] to cycle guns.',
+    badge: 'LIVE FIRE',
+  },
+];
+
+const MP_MODES: ReadonlyArray<{ id: GameModeId; title: string; desc: string; ranked: boolean }> = [
+  {
+    id: 'TDM',
+    title: 'TEAM DEATHMATCH (MYANMAR ARMY vs EAO)',
+    desc: 'Server-authoritative 3D human squad warfare across Bago Yoma Rainforest Valley.',
+    ranked: false,
+  },
+  {
+    id: 'DOMINATION',
+    title: 'RANKED VALLEY DOMINATION',
+    desc: '3-Sector control over Teak Village, River Bridge & Forward Camp with live MMR.',
+    ranked: true,
+  },
+  {
+    id: 'CTF',
+    title: 'CAPTURE THE FLAG',
+    desc: 'Cross the jungle river bridges, infiltrate rival camp/village, and extract banner.',
+    ranked: true,
+  },
+  {
+    id: 'FFA',
+    title: 'FREE FOR ALL JUNGLE HUNT',
+    desc: 'Every operator for themselves in dense dipterocarp rainforest with lag compensation.',
+    ranked: false,
+  },
+];
+
+const WeaponInspectorViewport: React.FC<{ readonly weaponId: WeaponId }> = ({ weaponId }) => {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const controllerRef = useRef<{ setWeapon: (id: WeaponId) => void; dispose: () => void } | null>(
+    null
+  );
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctrl = weaponStudioService.mountInteractiveInspector(
+      canvas,
+      weaponId,
+      gameEngineSingleton.assets
+    );
+    controllerRef.current = ctrl;
+    return () => {
+      ctrl.dispose();
+      controllerRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    controllerRef.current?.setWeapon(weaponId);
+  }, [weaponId]);
+
+  return (
+    <div className="relative w-full h-56 rounded-sm overflow-hidden bg-bg-elevated border border-surface-border cursor-grab active:cursor-grabbing">
+      <canvas ref={canvasRef} className="w-full h-full block" />
+      <div className="absolute bottom-2 inset-x-3 flex items-center justify-between pointer-events-none font-mono text-2xs text-text-muted">
+        <span className="inline-flex items-center gap-1 text-accent">
+          <RotateCw className="w-3 h-3" /> DRAG TO ORBIT 360°
+        </span>
+        <span>SCROLL TO ZOOM</span>
+      </div>
+    </div>
+  );
+};
+
+export const SettingsModal: React.FC<{
+  readonly open: boolean;
+  readonly onClose: () => void;
+}> = ({ open, onClose }) => {
+  const [draft, setDraft] = useState<GameSettings>(gameEngineSingleton.settings);
+
+  useEffect(() => {
+    if (open) setDraft(gameEngineSingleton.settings);
+  }, [open]);
+
+  const apply = (patch: Partial<GameSettings>): void => {
+    const next = { ...draft, ...patch };
+    setDraft(next);
+    gameEngineSingleton.updateSettings(next);
+  };
+
+  return (
+    <Modal open={open} title="RAINFOREST HDR GRAPHICS & CONTROLS" onClose={onClose} size="md">
+      <div className="space-y-4">
+        <div>
+          <label className="block font-mono text-xs text-text-secondary mb-2">
+            GRAPHICS QUALITY PRESET (FOLIAGE DENSITY, SHADOWS, RIVER SHADER, HDR BLOOM)
+          </label>
+          <div className="grid grid-cols-4 gap-2">
+            {(['LOW', 'MEDIUM', 'HIGH', 'ULTRA'] as const).map((preset: GraphicsPreset) => (
+              <Button
+                key={preset}
+                variant={draft.graphicsPreset === preset ? 'primary' : 'secondary'}
+                size="sm"
+                onClick={() => apply({ graphicsPreset: preset })}
+              >
+                {preset}
+              </Button>
+            ))}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 gap-4">
+          <div>
+            <label className="block font-mono text-xs text-text-secondary mb-1">
+              FIELD OF VIEW: {draft.fov}°
+            </label>
+            <input
+              type="range"
+              min={65}
+              max={110}
+              value={draft.fov}
+              onChange={(e) => apply({ fov: Number(e.target.value) })}
+              className="w-full accent-accent"
+            />
+          </div>
+          <div>
+            <label className="block font-mono text-xs text-text-secondary mb-1">
+              MOUSE SENSITIVITY: {draft.mouseSensitivity.toFixed(2)}
+            </label>
+            <input
+              type="range"
+              min={0.2}
+              max={3.0}
+              step={0.05}
+              value={draft.mouseSensitivity}
+              onChange={(e) => apply({ mouseSensitivity: Number(e.target.value) })}
+              className="w-full accent-accent"
+            />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 gap-4">
+          <div>
+            <label className="block font-mono text-xs text-text-secondary mb-1">
+              ADS SENSITIVITY: {draft.adsSensitivityMultiplier.toFixed(2)}x
+            </label>
+            <input
+              type="range"
+              min={0.25}
+              max={1.0}
+              step={0.05}
+              value={draft.adsSensitivityMultiplier}
+              onChange={(e) => apply({ adsSensitivityMultiplier: Number(e.target.value) })}
+              className="w-full accent-accent"
+            />
+          </div>
+          <div>
+            <label className="block font-mono text-xs text-text-secondary mb-1">
+              MASTER AUDIO VOLUME: {Math.round(draft.masterVolume * 100)}%
+            </label>
+            <input
+              type="range"
+              min={0}
+              max={1}
+              step={0.05}
+              value={draft.masterVolume}
+              onChange={(e) => apply({ masterVolume: Number(e.target.value) })}
+              className="w-full accent-accent"
+            />
+          </div>
+        </div>
+
+        <div className="flex items-center justify-between pt-2 border-t border-surface-border">
+          <label className="inline-flex items-center gap-2 text-xs font-mono text-text-secondary cursor-pointer">
+            <input
+              type="checkbox"
+              checked={draft.invertY}
+              onChange={(e) => apply({ invertY: e.target.checked })}
+            />
+            INVERT VERTICAL LOOK
+          </label>
+          <label className="inline-flex items-center gap-2 text-xs font-mono text-text-secondary cursor-pointer">
+            <input
+              type="checkbox"
+              checked={draft.showFps}
+              onChange={(e) => apply({ showFps: e.target.checked })}
+            />
+            DISPLAY TELEMETRY FPS
+          </label>
+        </div>
+      </div>
+    </Modal>
+  );
+};
+
+export const MainMenuHub: React.FC = () => {
+  const hud = useHudTelemetry();
+  const lobby = useLobbyState();
+
+  const [activeTab, setActiveTab] = useState<MenuTab>('DEPLOY');
+  const [armoryFilter, setArmoryFilter] = useState<ArmoryFilter>('ALL');
+  const [inspectedWeaponId, setInspectedWeaponId] = useState<WeaponId>('rpg7_launcher');
+  const [selectedFaction, setSelectedFaction] = useState<FactionId>(
+    gameEngineSingleton.playerFaction
+  );
+  const [selectedSoloMode, setSelectedSoloMode] = useState<GameModeId>('SOLO_SKIRMISH');
+  const [selectedPrimary, setSelectedPrimary] = useState<WeaponId>(
+    gameEngineSingleton.primaryLoadout
+  );
+  const [selectedSecondary, setSelectedSecondary] = useState<WeaponId>(
+    gameEngineSingleton.secondaryLoadout
+  );
+  const [selectedHeavy, setSelectedHeavy] = useState<WeaponId>(
+    gameEngineSingleton.heavyLoadout
+  );
+  const [settingsOpen, setSettingsOpen] = useState(false);
+
+  const [authMode, setAuthMode] = useState<'LOGIN' | 'REGISTER'>('REGISTER');
+  const [username, setUsername] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [callsign, setCallsign] = useState('');
+
+  useEffect(() => {
+    if (activeTab === 'MULTIPLAYER') void lobbyStore.refreshRooms();
+    if (activeTab === 'LEADERBOARDS') void lobbyStore.refreshLeaderboards();
+  }, [activeTab]);
+
+  if (hud.screen !== 'MAIN_MENU') return null;
+
+  const chooseFaction = (faction: FactionId): void => {
+    setSelectedFaction(faction);
+    gameEngineSingleton.setPlayerFaction(faction);
+  };
+
+  const selectLoadoutWeapons = (
+    primary: WeaponId,
+    secondary: WeaponId,
+    heavy: WeaponId = selectedHeavy
+  ): void => {
+    setSelectedPrimary(primary);
+    setSelectedSecondary(secondary);
+    setSelectedHeavy(heavy);
+    gameEngineSingleton.setLoadout(primary, secondary, heavy);
+  };
+
+  const equipWeaponToSlot = (wId: WeaponId): void => {
+    const w = WEAPON_REGISTRY[wId];
+    if (w.category === 'HEAVY LAUNCHER') {
+      selectLoadoutWeapons(selectedPrimary, selectedSecondary, wId);
+    } else if (w.category === 'SIDEARM') {
+      selectLoadoutWeapons(selectedPrimary, wId, selectedHeavy);
+    } else {
+      selectLoadoutWeapons(wId, selectedSecondary, selectedHeavy);
+    }
+  };
+
+  const filteredWeaponIds = ALL_WEAPON_IDS.filter((wId) => {
+    if (armoryFilter === 'ALL') return true;
+    const cat = WEAPON_REGISTRY[wId].category;
+    if (armoryFilter === 'CQB') return cat === 'SUBMACHINE GUN' || cat === 'SHOTGUN';
+    return cat === armoryFilter;
+  });
+
+  const inspectedWeapon = WEAPON_REGISTRY[inspectedWeaponId];
+  const inspectedAccuracyScore = Math.round(
+    Math.max(18, Math.min(99, (1 - inspectedWeapon.adsSpreadRad * 18) * 100))
+  );
+  const inspectedRangeScore = Math.round(
+    Math.min(100, (inspectedWeapon.effectiveRangeMeters / 165) * 100)
+  );
+  const inspectedReloadScore = Math.round(
+    Math.max(20, Math.min(98, (1 - (inspectedWeapon.reloadDurationSec - 1.2) / 3.0) * 100))
+  );
+
+  return (
+    <div className="fixed inset-0 z-30 flex flex-col justify-between p-hud-edge bg-gradient-to-b from-bg-primary/80 via-transparent to-bg-primary/90 overflow-y-auto">
+      {/* Top Navigation Command Bar */}
+      <header className="tactical-glass rounded-sm px-5 py-3 flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-center gap-3">
+          <div className="w-3 h-8 bg-accent rounded-xs" />
+          <div>
+            <h1 className="font-display text-2xl tracking-wider uppercase text-text-primary">
+              VANGUARD <span className="text-accent">// MYANMAR FOREST WARFARE</span>
+            </h1>
+            <p className="font-mono text-2xs text-text-muted">
+              BAGO YOMA 360M RAINFOREST VALLEY // 3D RIGGED SQUADS • 13 PBR WEAPONS • RAPIER3D
+            </p>
+          </div>
+        </div>
+
+        <nav className="flex flex-wrap items-center gap-2">
+          {(
+            [
+              { id: 'DEPLOY', label: 'DEPLOY', icon: Swords },
+              { id: 'ARMORY', label: '13-GUN ARMORY', icon: Crosshair },
+              { id: 'MULTIPLAYER', label: 'ONLINE WAR', icon: Radio },
+              { id: 'LEADERBOARDS', label: 'LEADERBOARDS', icon: Award },
+              { id: 'OPERATOR', label: 'SOLDIER ID', icon: UserCheck },
+            ] as const
+          ).map(({ id, label, icon: Icon }) => (
+            <Button
+              key={id}
+              variant={activeTab === id ? 'primary' : 'secondary'}
+              size="sm"
+              onClick={() => setActiveTab(id)}
+            >
+              <Icon className="w-3.5 h-3.5" /> {label}
+            </Button>
+          ))}
+          <Button variant="ghost" size="sm" onClick={() => setSettingsOpen(true)}>
+            <Settings className="w-4 h-4" /> SETTINGS
+          </Button>
+        </nav>
+      </header>
+
+      {/* Main Content Panels */}
+      <main className="my-auto py-4 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        {activeTab === 'DEPLOY' && (
+          <>
+            <Card variant="strong" size="lg" className="lg:col-span-6 space-y-4">
+              <div>
+                <div className="flex items-center justify-between mb-2">
+                  <h2 className="font-display text-lg uppercase tracking-wider text-accent">
+                    1. SELECT FACTION & 4-ROLE HUMAN SQUAD
+                  </h2>
+                  <Badge variant="accent">11-BONE RIGGED HUMANS</Badge>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {FACTIONS.map((f) => {
+                    const active = selectedFaction === f.id;
+                    const borderClass =
+                      f.id === 'TATMADAW'
+                        ? active
+                          ? 'bg-tatmadaw-muted border-tatmadaw'
+                          : 'bg-surface-muted border-surface-border hover:border-tatmadaw'
+                        : active
+                          ? 'bg-eao-muted border-eao'
+                          : 'bg-surface-muted border-surface-border hover:border-eao';
+                    return (
+                      <button
+                        key={f.id}
+                        type="button"
+                        onClick={() => chooseFaction(f.id)}
+                        className={`text-left p-3 rounded-sm border transition-all ${borderClass}`}
+                      >
+                        <div className="flex items-center justify-between">
+                          <span
+                            className={`font-display text-base uppercase font-bold ${
+                              f.id === 'TATMADAW' ? 'text-tatmadaw' : 'text-eao'
+                            }`}
+                          >
+                            {f.title}
+                          </span>
+                          {active && <Badge variant="accent">ACTIVE</Badge>}
+                        </div>
+                        <div className="text-xs text-text-primary mt-0.5">{f.subtitle}</div>
+                        <div className="text-2xs font-mono text-text-secondary mt-1">{f.roles}</div>
+                        <div className="text-2xs font-mono text-text-muted mt-0.5">{f.uniform}</div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div>
+                <h2 className="font-display text-lg uppercase tracking-wider text-text-primary mb-2">
+                  2. SELECT FOREST BATTLEFIELD OPERATION
+                </h2>
+                <div className="space-y-2">
+                  {SOLO_MODES.map((m) => {
+                    const selected = selectedSoloMode === m.id;
+                    return (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => setSelectedSoloMode(m.id)}
+                        className={`w-full text-left p-3 rounded-sm border transition-all ${
+                          selected
+                            ? 'bg-accent-muted border-accent'
+                            : 'bg-surface-muted border-surface-border hover:border-text-muted'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between mb-0.5">
+                          <span className="font-display text-base uppercase text-text-primary">
+                            {m.title}
+                          </span>
+                          <Badge variant={selected ? 'accent' : 'neutral'}>{m.badge}</Badge>
+                        </div>
+                        <p className="text-xs text-text-secondary">{m.subtitle}</p>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="pt-1 flex flex-col sm:flex-row gap-2.5">
+                <Button
+                  variant="primary"
+                  size="lg"
+                  className="flex-1"
+                  onClick={() => gameEngineSingleton.startSoloMatch(selectedSoloMode)}
+                >
+                  DEPLOY INTO RAINFOREST ({selectedFaction === 'TATMADAW' ? 'MYANMAR ARMY' : 'EAO'})
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="md"
+                  onClick={() => setActiveTab('ARMORY')}
+                >
+                  INSPECT 13 WEAPONS
+                </Button>
+              </div>
+            </Card>
+
+            <div className="lg:col-span-2" />
+
+            <Card variant="glass" size="md" className="lg:col-span-4 space-y-3.5">
+              <div>
+                <div className="text-2xs font-mono text-text-muted">ACTIVE COMBAT LOADOUT</div>
+                <div
+                  className={`font-display text-xl font-bold ${
+                    selectedFaction === 'TATMADAW' ? 'text-tatmadaw' : 'text-eao'
+                  }`}
+                >
+                  {selectedFaction === 'TATMADAW'
+                    ? 'MYANMAR ARMY SQUAD'
+                    : 'EAO JUNGLE SQUAD'}
+                </div>
+                <div className="font-mono text-xs text-text-secondary mt-0.5 flex items-center gap-1.5">
+                  <Users className="w-3.5 h-3.5 text-accent" /> Leader • Rifleman • Heavy • Support
+                </div>
+              </div>
+
+              <div className="border-t border-surface-border pt-2.5 space-y-2">
+                {(
+                  [
+                    { slotLabel: '[1] PRIMARY RIFLE / MG', id: selectedPrimary, tone: 'text-accent' },
+                    { slotLabel: '[2] TACTICAL SIDEARM', id: selectedSecondary, tone: 'text-ally' },
+                    { slotLabel: '[3] HEAVY LAUNCHER', id: selectedHeavy, tone: 'text-hostile' },
+                  ] as const
+                ).map((slot) => {
+                  const cfg = WEAPON_REGISTRY[slot.id];
+                  const photo = weaponStudioService.getWeaponPhotograph(
+                    slot.id,
+                    gameEngineSingleton.assets
+                  );
+                  return (
+                    <div
+                      key={slot.slotLabel}
+                      className="p-2 bg-surface-muted rounded-xs border border-surface-border flex items-center justify-between gap-3"
+                    >
+                      <div className="min-w-0">
+                        <div className={`text-2xs font-mono ${slot.tone}`}>{slot.slotLabel}</div>
+                        <div className="font-display text-base truncate">{cfg.name}</div>
+                        <div className="font-mono text-2xs text-text-muted">{cfg.caliber}</div>
+                      </div>
+                      {photo ? (
+                        <img
+                          src={photo}
+                          alt={cfg.name}
+                          className="w-28 h-12 object-contain rounded-xs bg-bg-elevated border border-surface-border shrink-0"
+                        />
+                      ) : (
+                        <div className="w-28 h-12 rounded-xs bg-bg-elevated animate-pulse shrink-0" />
+                      )}
+                    </div>
+                  );
+                })}
+
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  className="w-full"
+                  onClick={() => setActiveTab('ARMORY')}
+                >
+                  <Sliders className="w-3.5 h-3.5" /> OPEN PHOTOGRAPHIC ARMORY & 3D INSPECTOR
+                </Button>
+              </div>
+            </Card>
+          </>
+        )}
+
+        {activeTab === 'ARMORY' && (
+          <div className="lg:col-span-12 grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+            {/* Left 7 Columns: Category Tabs + Studio Photographic Weapon Cards */}
+            <Card variant="strong" size="lg" className="lg:col-span-7 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="font-display text-2xl uppercase">
+                    13-WEAPON PHOTOGRAPHIC ARMORY
+                  </h2>
+                  <p className="text-xs text-text-secondary">
+                    Every firearm & launcher is studio-rendered from its exact 3D PBR model. Click any card to inspect in 360°.
+                  </p>
+                </div>
+                <Badge variant="accent">
+                  {lobby.profile ? `${lobby.profile.credits} CR` : 'ALL UNLOCKED IN SOLO'}
+                </Badge>
+              </div>
+
+              <div className="flex flex-wrap gap-1.5">
+                {(
+                  [
+                    { id: 'ALL', label: 'ALL (13)' },
+                    { id: 'ASSAULT RIFLE', label: 'ASSAULT RIFLES' },
+                    { id: 'LIGHT MACHINE GUN', label: 'MACHINE GUNS' },
+                    { id: 'SNIPER RIFLE', label: 'SNIPER / DMR' },
+                    { id: 'CQB', label: 'SMG & SHOTGUN' },
+                    { id: 'SIDEARM', label: 'PISTOLS' },
+                    { id: 'HEAVY LAUNCHER', label: 'LAUNCHERS' },
+                  ] as const
+                ).map((tab) => (
+                  <Button
+                    key={tab.id}
+                    variant={armoryFilter === tab.id ? 'primary' : 'secondary'}
+                    size="sm"
+                    onClick={() => setArmoryFilter(tab.id)}
+                  >
+                    {tab.label}
+                  </Button>
+                ))}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-h-[58vh] overflow-y-auto pr-1">
+                {filteredWeaponIds.map((wId) => {
+                  const w = WEAPON_REGISTRY[wId];
+                  const photo = weaponStudioService.getWeaponPhotograph(
+                    wId,
+                    gameEngineSingleton.assets
+                  );
+                  const isHeavy = w.category === 'HEAVY LAUNCHER';
+                  const isSidearm = w.category === 'SIDEARM';
+                  const equipped =
+                    selectedPrimary === wId ||
+                    selectedSecondary === wId ||
+                    selectedHeavy === wId;
+                  const inspected = inspectedWeaponId === wId;
+                  const unlocked =
+                    !lobby.profile ||
+                    lobby.profile.unlocked_weapons.includes(wId) ||
+                    w.unlockCostCredits === 0;
+
+                  return (
+                    <div
+                      key={wId}
+                      onClick={() => setInspectedWeaponId(wId)}
+                      role="button"
+                      tabIndex={0}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') setInspectedWeaponId(wId);
+                      }}
+                      className={`p-3 rounded-sm border transition-all cursor-pointer flex flex-col justify-between gap-2.5 ${
+                        inspected
+                          ? 'bg-surface-strong border-accent shadow-glow'
+                          : equipped
+                            ? 'bg-surface-muted border-ally'
+                            : 'bg-surface-muted border-surface-border hover:border-text-muted'
+                      }`}
+                    >
+                      <div>
+                        <div className="flex items-center justify-between mb-1.5">
+                          <Badge variant={isHeavy ? 'hostile' : equipped ? 'ally' : 'neutral'}>
+                            {w.category}
+                          </Badge>
+                          <span className="font-mono text-2xs text-text-muted">{w.caliber}</span>
+                        </div>
+
+                        {/* Dedicated Studio PBR Photograph of this Exact Weapon */}
+                        <div className="relative w-full aspect-[21/9] rounded-xs overflow-hidden bg-bg-elevated border border-surface-border mb-2 flex items-center justify-center">
+                          {photo ? (
+                            <img
+                              src={photo}
+                              alt={w.name}
+                              className="w-full h-full object-contain transition-transform duration-200 hover:scale-105"
+                            />
+                          ) : (
+                            <div className="w-full h-full animate-pulse bg-surface-muted flex items-center justify-center font-mono text-2xs text-text-muted">
+                              RENDERING STUDIO PBR...
+                            </div>
+                          )}
+                          {equipped && (
+                            <span className="absolute top-1.5 right-1.5">
+                              <Badge variant="accent">EQUIPPED</Badge>
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="flex items-baseline justify-between">
+                          <h3 className="font-display text-base text-text-primary">{w.name}</h3>
+                          <span className="font-mono text-2xs text-accent">
+                            {w.fireModes.join('/')}
+                          </span>
+                        </div>
+
+                        <div className="grid grid-cols-4 gap-1 mt-1.5 pt-1.5 border-t border-surface-border font-mono text-2xs text-text-secondary">
+                          <div>DMG {w.pellets > 1 ? `${w.damage}x${w.pellets}` : w.damage}</div>
+                          <div>RPM {w.rpm}</div>
+                          <div>RNG {w.effectiveRangeMeters}m</div>
+                          <div>RLD {w.reloadDurationSec}s</div>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        {unlocked ? (
+                          <Button
+                            variant={equipped ? 'primary' : 'secondary'}
+                            size="sm"
+                            className="flex-1"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setInspectedWeaponId(wId);
+                              equipWeaponToSlot(wId);
+                            }}
+                          >
+                            {equipped
+                              ? 'EQUIPPED'
+                              : isHeavy
+                                ? 'EQUIP [3] LAUNCHER'
+                                : isSidearm
+                                  ? 'EQUIP [2] SIDEARM'
+                                  : 'EQUIP [1] PRIMARY'}
+                          </Button>
+                        ) : (
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            className="flex-1"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              void lobbyStore.unlockWeapon(wId);
+                            }}
+                          >
+                            UNLOCK ({w.unlockCostCredits} CR)
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </Card>
+
+            {/* Right 5 Columns: Live Interactive 360° 3D Weapon Inspection Studio */}
+            <Card variant="strong" size="lg" className="lg:col-span-5 space-y-4">
+              <div className="flex items-center justify-between">
+                <div>
+                  <div className="font-mono text-2xs text-accent inline-flex items-center gap-1">
+                    <Eye className="w-3.5 h-3.5" /> 3D WEAPON STUDIO INSPECTOR
+                  </div>
+                  <h3 className="font-display text-2xl text-text-primary uppercase">
+                    {inspectedWeapon.name}
+                  </h3>
+                </div>
+                <Badge variant={inspectedWeapon.isRocketLauncher ? 'hostile' : 'accent'}>
+                  {inspectedWeapon.caliber}
+                </Badge>
+              </div>
+
+              <WeaponInspectorViewport weaponId={inspectedWeaponId} />
+
+              <div className="grid grid-cols-3 gap-2 p-2.5 rounded-xs bg-surface-muted border border-surface-border font-mono text-2xs">
+                <div>
+                  <div className="text-text-muted">CATEGORY</div>
+                  <div className="text-text-primary font-semibold">{inspectedWeapon.category}</div>
+                </div>
+                <div>
+                  <div className="text-text-muted">CAPACITY</div>
+                  <div className="text-text-primary font-semibold">
+                    {inspectedWeapon.magazineSize} / {inspectedWeapon.maxReserveAmmo} RDS
+                  </div>
+                </div>
+                <div>
+                  <div className="text-text-muted">FIRE MODES</div>
+                  <div className="text-accent font-semibold">
+                    {inspectedWeapon.fireModes.join(' • ')}
+                  </div>
+                </div>
+              </div>
+
+              <div className="space-y-2 font-mono text-2xs">
+                <div>
+                  <div className="flex justify-between text-text-secondary mb-0.5">
+                    <span>
+                      {inspectedWeapon.splashRadiusMeters
+                        ? `EXPLOSIVE BLAST (${inspectedWeapon.splashRadiusMeters}m RADIUS)`
+                        : 'TERMINAL DAMAGE'}
+                    </span>
+                    <span>
+                      {inspectedWeapon.pellets > 1
+                        ? `${inspectedWeapon.damage} × ${inspectedWeapon.pellets}`
+                        : inspectedWeapon.damage}
+                    </span>
+                  </div>
+                  <ProgressBar
+                    value={Math.min(100, inspectedWeapon.damage * inspectedWeapon.pellets * 0.65)}
+                    variant={inspectedWeapon.isRocketLauncher ? 'hostile' : 'accent'}
+                    size="sm"
+                  />
+                </div>
+
+                <div>
+                  <div className="flex justify-between text-text-secondary mb-0.5">
+                    <span>CYCLIC FIRE RATE</span>
+                    <span>{inspectedWeapon.rpm} RPM</span>
+                  </div>
+                  <ProgressBar
+                    value={Math.min(100, (inspectedWeapon.rpm / 950) * 100)}
+                    variant="ally"
+                    size="sm"
+                  />
+                </div>
+
+                <div>
+                  <div className="flex justify-between text-text-secondary mb-0.5">
+                    <span>OPTICAL / ADS PRECISION</span>
+                    <span>{inspectedAccuracyScore}%</span>
+                  </div>
+                  <ProgressBar value={inspectedAccuracyScore} variant="success" size="sm" />
+                </div>
+
+                <div>
+                  <div className="flex justify-between text-text-secondary mb-0.5">
+                    <span>EFFECTIVE COMBAT RANGE</span>
+                    <span>{inspectedWeapon.effectiveRangeMeters}m</span>
+                  </div>
+                  <ProgressBar value={inspectedRangeScore} variant="accent" size="sm" />
+                </div>
+
+                <div>
+                  <div className="flex justify-between text-text-secondary mb-0.5">
+                    <span>RELOAD & HANDLING SPEED</span>
+                    <span>{inspectedWeapon.reloadDurationSec}s</span>
+                  </div>
+                  <ProgressBar value={inspectedReloadScore} variant="ally" size="sm" />
+                </div>
+              </div>
+
+              <Button
+                variant="primary"
+                size="md"
+                className="w-full"
+                onClick={() => equipWeaponToSlot(inspectedWeaponId)}
+              >
+                EQUIP {inspectedWeapon.name} TO LOADOUT
+              </Button>
+            </Card>
+          </div>
+        )}
+
+        {activeTab === 'MULTIPLAYER' && (
+          <Card variant="strong" size="lg" className="lg:col-span-12 space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="font-display text-2xl uppercase">
+                  ONLINE MULTIPLAYER // MYANMAR ARMY vs EAO FORCES
+                </h2>
+                <p className="text-xs text-text-secondary">
+                  Choose your faction below and deploy into real WebSocket server-authoritative rainforest rooms.
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <Button
+                  variant={selectedFaction === 'TATMADAW' ? 'primary' : 'secondary'}
+                  size="sm"
+                  onClick={() => chooseFaction('TATMADAW')}
+                >
+                  JOIN AS MYANMAR ARMY
+                </Button>
+                <Button
+                  variant={selectedFaction === 'EAO' ? 'primary' : 'secondary'}
+                  size="sm"
+                  onClick={() => chooseFaction('EAO')}
+                >
+                  JOIN AS EAO FORCES
+                </Button>
+                <Button variant="ghost" size="sm" onClick={() => void lobbyStore.refreshRooms()}>
+                  REFRESH
+                </Button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+              {MP_MODES.map((m) => (
+                <Card key={m.id} variant="muted" size="md" className="flex flex-col justify-between gap-3">
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <Badge variant={m.ranked ? 'accent' : 'ally'}>
+                        {m.ranked ? 'RANKED MMR' : 'TEAM WAR'}
+                      </Badge>
+                    </div>
+                    <h3 className="font-display text-lg">{m.title}</h3>
+                    <p className="text-xs text-text-secondary mt-1">{m.desc}</p>
+                  </div>
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    loading={lobby.matchmakingBusy}
+                    onClick={() =>
+                      void lobbyStore.quickDeployMultiplayer(m.id, m.ranked, selectedFaction)
+                    }
+                  >
+                    DEPLOY ({selectedFaction})
+                  </Button>
+                </Card>
+              ))}
+            </div>
+
+            <div>
+              <h3 className="font-mono text-xs text-text-muted uppercase mb-2">
+                ACTIVE SERVER ROOMS
+              </h3>
+              <DataTable<RoomSummaryDto>
+                loading={lobby.roomsLoading}
+                error={lobby.roomsError}
+                emptyMessage="No open rooms yet — click Deploy above to launch an authoritative Forest Valley room."
+                rows={lobby.rooms}
+                rowKey={(r) => r.id}
+                columns={[
+                  { key: 'code', header: 'ROOM CODE', render: (r) => r.room_code },
+                  { key: 'mode', header: 'MODE', render: (r) => r.mode },
+                  { key: 'map', header: 'CONFLICT ZONE', render: () => 'BAGO YOMA FOREST VALLEY' },
+                  {
+                    key: 'players',
+                    header: 'SOLDIERS',
+                    align: 'center',
+                    render: (r) => `${r.current_players} / ${r.max_players}`,
+                  },
+                  {
+                    key: 'action',
+                    header: 'ACTION',
+                    align: 'right',
+                    render: (r) => (
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        loading={lobby.matchmakingBusy}
+                        onClick={() => void lobbyStore.joinRoomById(r, selectedFaction)}
+                      >
+                        JOIN AS {selectedFaction}
+                      </Button>
+                    ),
+                  },
+                ]}
+              />
+            </div>
+          </Card>
+        )}
+
+        {activeTab === 'LEADERBOARDS' && (
+          <Card variant="strong" size="lg" className="lg:col-span-12 space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="font-display text-2xl uppercase">GLOBAL RANKED LEADERBOARDS</h2>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => void lobbyStore.refreshLeaderboards()}
+              >
+                REFRESH
+              </Button>
+            </div>
+            <DataTable<LeaderboardEntryDto>
+              loading={lobby.leaderboardsLoading}
+              error={lobby.leaderboardsError}
+              emptyMessage="No ranked soldiers recorded yet."
+              rows={lobby.leaderboards}
+              rowKey={(r) => `${r.rank}_${r.callsign}`}
+              columns={[
+                { key: 'rank', header: '#', render: (r) => `#${r.rank}` },
+                { key: 'callsign', header: 'CALLSIGN', render: (r) => r.callsign },
+                { key: 'tier', header: 'TIER', render: (r) => r.rank_tier },
+                { key: 'mmr', header: 'MMR', align: 'right', render: (r) => r.mmr },
+                { key: 'kills', header: 'KILLS', align: 'right', render: (r) => r.kills },
+                { key: 'wins', header: 'WINS', align: 'right', render: (r) => r.wins },
+              ]}
+            />
+          </Card>
+        )}
+
+        {activeTab === 'OPERATOR' && (
+          <Card variant="strong" size="lg" className="lg:col-span-6 lg:col-start-4 space-y-4">
+            <h2 className="font-display text-2xl uppercase">SOLDIER AUTHENTICATION & PROFILE</h2>
+            {lobby.profile ? (
+              <div className="space-y-3">
+                <div className="p-4 bg-surface-muted rounded-sm border border-surface-border space-y-1 font-mono text-xs">
+                  <div className="text-base font-display text-accent">
+                    CALLSIGN: {lobby.profile.callsign}
+                  </div>
+                  <div>
+                    LEVEL {lobby.profile.level} // XP {lobby.profile.xp} // CREDITS{' '}
+                    {lobby.profile.credits} CR
+                  </div>
+                  <div>
+                    RANK: {lobby.profile.rank_tier} ({lobby.profile.mmr} MMR)
+                  </div>
+                  <div>
+                    RECORD: {lobby.profile.kills} K / {lobby.profile.deaths} D /{' '}
+                    {lobby.profile.wins} WINS
+                  </div>
+                </div>
+                <Button variant="danger" size="sm" onClick={() => lobbyStore.logout()}>
+                  SIGN OUT
+                </Button>
+              </div>
+            ) : (
+              <form
+                className="space-y-3"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (authMode === 'REGISTER') {
+                    void lobbyStore.registerOperator(username, email, password, callsign);
+                  } else {
+                    void lobbyStore.loginOperator(username, password);
+                  }
+                }}
+              >
+                <div className="flex gap-2">
+                  <Button
+                    type="button"
+                    variant={authMode === 'REGISTER' ? 'primary' : 'secondary'}
+                    size="sm"
+                    onClick={() => setAuthMode('REGISTER')}
+                  >
+                    ENLIST NEW SOLDIER
+                  </Button>
+                  <Button
+                    type="button"
+                    variant={authMode === 'LOGIN' ? 'primary' : 'secondary'}
+                    size="sm"
+                    onClick={() => setAuthMode('LOGIN')}
+                  >
+                    SIGN IN
+                  </Button>
+                </div>
+
+                {lobby.authError && (
+                  <div className="p-2.5 bg-hostile-muted border border-hostile text-hostile text-xs rounded-xs flex items-center gap-2">
+                    <ShieldAlert className="w-4 h-4" /> {lobby.authError}
+                  </div>
+                )}
+
+                <input
+                  required
+                  placeholder={authMode === 'LOGIN' ? 'Username or Email' : 'Username (3-24 chars)'}
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  className="w-full px-3 py-2 bg-bg-elevated border border-surface-border rounded-xs text-sm text-text-primary focus:outline-none focus:border-accent"
+                />
+                {authMode === 'REGISTER' && (
+                  <>
+                    <input
+                      required
+                      type="email"
+                      placeholder="Email Address"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      className="w-full px-3 py-2 bg-bg-elevated border border-surface-border rounded-xs text-sm text-text-primary focus:outline-none focus:border-accent"
+                    />
+                    <input
+                      required
+                      placeholder="Soldier Callsign (e.g. AUNG-01)"
+                      value={callsign}
+                      onChange={(e) => setCallsign(e.target.value)}
+                      className="w-full px-3 py-2 bg-bg-elevated border border-surface-border rounded-xs text-sm text-text-primary focus:outline-none focus:border-accent"
+                    />
+                  </>
+                )}
+                <input
+                  required
+                  type="password"
+                  minLength={8}
+                  placeholder="Password (min 8 chars)"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  className="w-full px-3 py-2 bg-bg-elevated border border-surface-border rounded-xs text-sm text-text-primary focus:outline-none focus:border-accent"
+                />
+                <Button
+                  type="submit"
+                  variant="primary"
+                  size="md"
+                  className="w-full"
+                  loading={lobby.authStatus === 'LOADING'}
+                >
+                  {authMode === 'REGISTER' ? 'ENLIST & SYNC PROFILE' : 'AUTHENTICATE SOLDIER'}
+                </Button>
+              </form>
+            )}
+          </Card>
+        )}
+      </main>
+
+      {/* Bottom Controls Hint Bar */}
+      <footer className="tactical-glass rounded-sm px-5 py-2 flex flex-wrap items-center justify-between gap-2 font-mono text-2xs text-text-muted">
+        <span>
+          CONTROLS: [WASD] MOVE • [SHIFT] SPRINT • [C] CROUCH • [SPACE] JUMP • [RMB] ADS • [R] RELOAD • [1-3 / 0] WEAPONS
+        </span>
+        <span className="text-accent">PRESET: {gameEngineSingleton.settings.graphicsPreset}</span>
+      </footer>
+
+      <SettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} />
+    </div>
+  );
+};

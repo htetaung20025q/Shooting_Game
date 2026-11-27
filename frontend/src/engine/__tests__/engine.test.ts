@@ -1,0 +1,342 @@
+import { describe, expect, it } from 'vitest';
+import * as THREE from 'three';
+import { ALL_WEAPON_IDS, WEAPON_REGISTRY } from '../weapons/WeaponRegistry';
+import { WeaponSystem } from '../weapons/WeaponSystem';
+import { buildSectorZeroMapDefinition } from '../map/SectorZeroMap';
+import {
+  LANDMARKS,
+  sampleRegionName,
+  sampleRiverCenterX,
+  sampleTerrainHeight,
+  sampleWalkableSurfaceHeight,
+} from '../map/TerrainHeightfield';
+import { QUALITY_PROFILES } from '../core/QualityManager';
+import { PhysicsWorld } from '../physics/PhysicsWorld';
+import { FPSController } from '../player/FPSController';
+import { AssetRegistry } from '../renderer/AssetRegistry';
+import { OperatorRigVisual } from '../combat/OperatorRigVisual';
+import { EnemyAISystem } from '../ai/EnemyAISystem';
+import { WeaponViewModel } from '../weapons/WeaponViewModel';
+
+function createMock11BoneSoldierGroup(): THREE.Group {
+  const root = new THREE.Group();
+  const pelvis = new THREE.Group();
+  pelvis.name = 'Pelvis';
+  const torso = new THREE.Group();
+  torso.name = 'Torso';
+  const head = new THREE.Group();
+  head.name = 'Head';
+  const leftArm = new THREE.Group();
+  leftArm.name = 'LeftArm';
+  const leftForeArm = new THREE.Group();
+  leftForeArm.name = 'LeftForeArm';
+  leftArm.add(leftForeArm);
+
+  const rightArm = new THREE.Group();
+  rightArm.name = 'RightArm';
+  const rightForeArm = new THREE.Group();
+  rightForeArm.name = 'RightForeArm';
+  rightArm.add(rightForeArm);
+
+  torso.add(head, leftArm, rightArm);
+
+  const leftLeg = new THREE.Group();
+  leftLeg.name = 'LeftLeg';
+  const leftShin = new THREE.Group();
+  leftShin.name = 'LeftShin';
+  leftLeg.add(leftShin);
+
+  const rightLeg = new THREE.Group();
+  rightLeg.name = 'RightLeg';
+  const rightShin = new THREE.Group();
+  rightShin.name = 'RightShin';
+  rightLeg.add(rightShin);
+
+  pelvis.add(torso, leftLeg, rightLeg);
+  root.add(pelvis);
+  return root;
+}
+
+describe('Vanguard Myanmar Forest Warfare Gameplay, Physics & Weapon Mechanics', () => {
+  it('defines all 13 firearms & heavy launchers (RPG-7 & M79) with valid ballistics, calibers, and .glb models', () => {
+    expect(ALL_WEAPON_IDS).toEqual([
+      'ma1_carbine',
+      'ak47_kalashnikov',
+      'm4a1_tactical',
+      'm249_saw',
+      'pkm_mg',
+      'mp7_pdw',
+      'awm_sniper',
+      'svd_marksman',
+      'm1014_shotgun',
+      'usp45_pistol',
+      'glock19_pistol',
+      'rpg7_launcher',
+      'm79_launcher',
+    ]);
+    for (const id of ALL_WEAPON_IDS) {
+      const cfg = WEAPON_REGISTRY[id];
+      expect(cfg.damage).toBeGreaterThan(0);
+      expect(cfg.rpm).toBeGreaterThan(20);
+      expect(cfg.magazineSize).toBeGreaterThan(0);
+      expect(cfg.caliber.length).toBeGreaterThan(3);
+      expect(cfg.modelPath.endsWith('.glb')).toBe(true);
+    }
+    expect(WEAPON_REGISTRY.rpg7_launcher.isRocketLauncher).toBe(true);
+    expect(WEAPON_REGISTRY.rpg7_launcher.splashRadiusMeters).toBe(9.5);
+    expect(WEAPON_REGISTRY.m79_launcher.projectileType).toBe('GRENADE');
+    expect(WEAPON_REGISTRY.m79_launcher.splashRadiusMeters).toBe(6.8);
+  });
+
+  it('supports 3-slot loadout ([1] Primary, [2] Sidearm, [3] Heavy Launcher) and MA-1 3-round BURST mode', () => {
+    const ws = new WeaponSystem('ma1_carbine', 'glock19_pistol', 'rpg7_launcher');
+    const cam = new THREE.PerspectiveCamera();
+
+    expect(ws.cycleFireMode()).toBe('BURST');
+    const b1 = ws.tryFire(false, true, cam, 1, 0, false);
+    expect(b1.fired).toBe(true);
+    ws.update(0.1, () => {});
+    const b2 = ws.tryFire(false, false, cam, 1, 0, false);
+    expect(b2.fired).toBe(true);
+    ws.update(0.1, () => {});
+    const b3 = ws.tryFire(false, false, cam, 1, 0, false);
+    expect(b3.fired).toBe(true);
+    expect(ws.activeState.ammoInMag).toBe(32);
+
+    // Switch to Slot 2 (RPG-7 Launcher) & complete 0.22s equip draw
+    expect(ws.switchSlot(2)).toBe(true);
+    expect(ws.activeConfig.id).toBe('rpg7_launcher');
+    ws.update(0.25, () => {});
+    const rocketShot = ws.tryFire(false, true, cam, 0, 0, false);
+    expect(rocketShot.fired).toBe(true);
+    expect(ws.activeState.ammoInMag).toBe(0);
+    expect(ws.startReload()).toBe(true);
+    ws.update(3.25, () => {});
+    expect(ws.activeState.ammoInMag).toBe(1);
+    expect(ws.activeState.ammoReserve).toBe(3);
+  });
+
+  it('tracks ammunition, firing modes, spread reduction in ADS, and full reload cycle', () => {
+    const ws = new WeaponSystem('m4a1_tactical', 'usp45_pistol');
+    const cam = new THREE.PerspectiveCamera();
+
+    const hipSpread = ws.computeCurrentSpreadRad(0, 5.0, false);
+    const adsCrouchSpread = ws.computeCurrentSpreadRad(1, 0.0, true);
+    expect(adsCrouchSpread).toBeLessThan(hipSpread * 0.25);
+
+    const shot = ws.tryFire(true, true, cam, 1, 0, false);
+    expect(shot.fired).toBe(true);
+    expect(shot.rays).toHaveLength(1);
+    expect(ws.activeState.ammoInMag).toBe(29);
+
+    expect(ws.cycleFireMode()).toBe('SEMI');
+    expect(ws.startReload()).toBe(true);
+
+    const playedStages: string[] = [];
+    ws.update(2.25, (snd) => playedStages.push(snd));
+    expect(ws.activeState.isReloading).toBe(false);
+    expect(ws.activeState.ammoInMag).toBe(30);
+    expect(ws.activeState.ammoReserve).toBe(149);
+    expect(playedStages).toEqual(['reload_mag_out', 'reload_mag_in', 'reload_bolt']);
+  });
+
+  it('spawns 8 pellets per shot for the M1014 combat shotgun', () => {
+    const ws = new WeaponSystem('m1014_shotgun', 'usp45_pistol');
+    const cam = new THREE.PerspectiveCamera();
+    const shot = ws.tryFire(true, true, cam, 0, 0, false);
+    expect(shot.fired).toBe(true);
+    expect(shot.rays).toHaveLength(8);
+  });
+
+  it('builds 360m x 360m Bago Yoma Myanmar Forest Valley terrain, river channel, bridges, village, and camp', () => {
+    const map = buildSectorZeroMapDefinition();
+    expect(map.boundsHalfExtent).toBeGreaterThan(150);
+    expect(map.blocks.length).toBeGreaterThan(20);
+    expect(map.props.length).toBeGreaterThan(35);
+    expect(map.coverNodes.length).toBeGreaterThanOrEqual(10);
+    expect(map.patrolRoutes.length).toBeGreaterThanOrEqual(4);
+    expect(map.dominationZones).toHaveLength(3);
+    expect(QUALITY_PROFILES.ULTRA.vegetationDensityMultiplier).toBeGreaterThan(
+      QUALITY_PROFILES.LOW.vegetationDensityMultiplier
+    );
+
+    // River channel is carved below water level while bridges provide walkable deck elevation
+    const southBridgeX = sampleRiverCenterX(LANDMARKS.SOUTH_BRIDGE_Z);
+    expect(sampleTerrainHeight(southBridgeX, LANDMARKS.SOUTH_BRIDGE_Z)).toBeLessThan(-0.8);
+    expect(sampleWalkableSurfaceHeight(southBridgeX, LANDMARKS.SOUTH_BRIDGE_Z)).toBeGreaterThan(0.6);
+    expect(sampleRegionName(LANDMARKS.VILLAGE_CENTER[0], LANDMARKS.VILLAGE_CENTER[1])).toBe(
+      'RURAL TEAK VILLAGE'
+    );
+    expect(
+      sampleRegionName(LANDMARKS.MILITARY_CAMP_CENTER[0], LANDMARKS.MILITARY_CAMP_CENTER[1])
+    ).toBe('FORWARD MILITARY CAMP');
+  });
+
+  it('initializes Rapier3D WASM trimesh terrain physics, character movement, and raycasts', async () => {
+    await PhysicsWorld.ensureInitialized();
+    const map = buildSectorZeroMapDefinition();
+    const physics = new PhysicsWorld();
+    physics.buildFromMap(map);
+
+    const [vx, vz] = LANDMARKS.VILLAGE_CENTER;
+    const startY = sampleTerrainHeight(vx, vz) + 0.5;
+    const controller = new FPSController();
+    controller.resetAt([vx, startY, vz], physics);
+    controller.input.forward = true;
+    controller.input.sprint = true;
+
+    for (let i = 0; i < 45; i++) {
+      controller.stepPhysics(
+        1 / 60,
+        0,
+        1.0,
+        false,
+        physics,
+        () => {},
+        () => {}
+      );
+      physics.step();
+    }
+
+    expect(controller.feetPos.z).toBeLessThan(vz - 2.0);
+    expect(controller.grounded).toBe(true);
+    expect(controller.stamina).toBeLessThan(100);
+
+    // Downward raycast hits the 3D terrain trimesh with 'dirt' surface classification
+    const groundHit = physics.castWorldRay(
+      new THREE.Vector3(vx + 8, startY + 5, vz + 8),
+      new THREE.Vector3(0, -1, 0),
+      20
+    );
+    expect(groundHit).not.toBeNull();
+    expect(groundHit!.surfaceType).toBe('dirt');
+  });
+
+  it('validates 11-bone multi-joint soldier animation, 3-zone hitboxes, and 4-role squad AI', async () => {
+    await PhysicsWorld.ensureInitialized();
+    const map = buildSectorZeroMapDefinition();
+    const physics = new PhysicsWorld();
+    physics.buildFromMap(map);
+
+    const mockAssets = new AssetRegistry();
+    mockAssets.cloneModel = () => new THREE.Group();
+    mockAssets.cloneSoldierRoleModel = () => createMock11BoneSoldierGroup();
+
+    const rig = new OperatorRigVisual(mockAssets, 'EAO', false, 'SQUAD_LEADER');
+    expect(rig.jointCount).toBe(11);
+
+    // Stride-locked locomotion bends knee & swings hips when soldier moves across terrain
+    rig.updateAnimation(0.05, new THREE.Vector3(0, 0, -15), 0, 4.5, false, false, true, false);
+    rig.updateAnimation(0.05, new THREE.Vector3(0, 0, -14.75), 0, 4.5, false, false, true, false);
+
+    const headHit = rig.intersectRay(
+      new THREE.Vector3(0, 1.62, 0),
+      new THREE.Vector3(0, 0, -1),
+      30,
+      false
+    );
+    expect(headHit?.region).toBe('HEAD');
+
+    const torsoHit = rig.intersectRay(
+      new THREE.Vector3(0, 1.2, 0),
+      new THREE.Vector3(0, 0, -1),
+      30,
+      false
+    );
+    expect(torsoHit?.region).toBe('TORSO');
+
+    const limbHit = rig.intersectRay(
+      new THREE.Vector3(0, 0.45, 0),
+      new THREE.Vector3(0, 0, -1),
+      30,
+      false
+    );
+    expect(limbHit?.region).toBe('LIMB');
+
+    // Verify 6v6 Two-Faction Squad AI with distinct roles (SQUAD_LEADER, RIFLEMAN, HEAVY, SUPPORT)
+    const sceneRoot = new THREE.Group();
+    const ai = new EnemyAISystem(mockAssets, sceneRoot);
+    ai.spawnTeamSquads('EAO', 5, 6, map);
+    const counts = ai.getSquadAliveCounts();
+    expect(counts.alliesAlive).toBe(5);
+    expect(counts.enemiesAlive).toBe(6);
+
+    const friendlyRoles = ai.getFriendlySquadRoles().map((r) => r.role);
+    expect(friendlyRoles).toContain('SQUAD_LEADER');
+    expect(friendlyRoles).toContain('HEAVY');
+    expect(friendlyRoles).toContain('SUPPORT');
+
+    const enemyBot = ai.bots.find((b) => !b.isAllyToPlayer)!;
+    expect(enemyBot.faction).toBe('TATMADAW');
+    expect(enemyBot.state).toBe('PATROL');
+
+    ai.notifySoundStimulus(enemyBot.pos.clone().add(new THREE.Vector3(5, 0, 5)), 30, 'EAO');
+    expect(enemyBot.state).toBe('INVESTIGATE');
+
+    const dmgRes = ai.applyDamageToBot(
+      enemyBot,
+      65,
+      'TORSO',
+      enemyBot.pos.clone().add(new THREE.Vector3(12, 1.5, 12)),
+      map,
+      physics
+    );
+    expect(dmgRes.fatal).toBe(false);
+    expect(['SEEK_COVER', 'ATTACK']).toContain(enemyBot.state);
+
+    const killRes = ai.applyDamageToBot(
+      enemyBot,
+      100,
+      'HEAD',
+      enemyBot.pos.clone().add(new THREE.Vector3(12, 1.5, 12)),
+      map,
+      physics
+    );
+    expect(killRes.fatal).toBe(true);
+    expect(enemyBot.state).toBe('DEAD');
+  });
+
+  it('animates LeftArm and RightArm human hands grabbing magazine and racking bolt during reload', () => {
+    const mockAssets = new AssetRegistry();
+    mockAssets.cloneWeaponModel = () => {
+      const g = new THREE.Group();
+      const mag = new THREE.Group();
+      mag.name = 'Magazine';
+      mag.position.set(0, -0.04, -0.03);
+      const bolt = new THREE.Group();
+      bolt.name = 'SlideOrBolt';
+      bolt.position.set(0, 0.02, 0.01);
+      g.add(mag, bolt);
+      return g;
+    };
+    mockAssets.cloneFirstPersonArms = () => {
+      const arms = new THREE.Group();
+      const l = new THREE.Group();
+      l.name = 'LeftArm';
+      const r = new THREE.Group();
+      r.name = 'RightArm';
+      arms.add(l, r);
+      return arms;
+    };
+
+    const vm = new WeaponViewModel(mockAssets);
+    vm.setFaction('TATMADAW');
+    const cfg = WEAPON_REGISTRY.m4a1_tactical;
+    vm.equipWeapon(cfg);
+
+    const leftArm = vm.rig.getObjectByName('LeftArm')!;
+    const magNode = vm.rig.getObjectByName('Magazine')!;
+    const boltNode = vm.rig.getObjectByName('SlideOrBolt')!;
+
+    vm.update(0.016, cfg, false, false, 0, false, 0, 0, new THREE.Vector3());
+    expect(leftArm.position.z).toBeCloseTo(-0.215, 2);
+
+    vm.update(0.016, cfg, false, true, 0.38, false, 0, 0, new THREE.Vector3());
+    expect(magNode.position.y).toBeLessThan(-0.2);
+    expect(leftArm.position.y).toBeLessThan(-0.25);
+
+    vm.update(0.016, cfg, false, true, 0.79, false, 0, 0, new THREE.Vector3());
+    expect(boltNode.position.z).toBeGreaterThan(0.05);
+    expect(leftArm.position.y).toBeGreaterThan(0.02);
+  });
+});

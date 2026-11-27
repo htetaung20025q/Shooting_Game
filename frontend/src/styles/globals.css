@@ -1,0 +1,121 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  /* Core Surfaces — Single Source of Truth Design Tokens */
+  --bg-primary: #070a0e;
+  --bg-elevated: #0d131a;
+  --surface: rgba(13, 19, 27, 0.78);
+  --surface-strong: rgba(16, 24, 34, 0.94);
+  --surface-muted: rgba(26, 38, 52, 0.52);
+  --surface-border: rgba(148, 179, 204, 0.18);
+
+  /* Tactical Palette */
+  --accent: #e69d24;
+  --accent-hover: #f5b342;
+  --accent-muted: rgba(230, 157, 36, 0.18);
+  --accent-contrast: #070a0e;
+
+  --ally: #38bdf8;
+  --ally-muted: rgba(56, 189, 248, 0.18);
+  --hostile: #ef4444;
+  --hostile-muted: rgba(239, 68, 68, 0.2);
+  --success: #22c55e;
+  --success-muted: rgba(34, 197, 94, 0.18);
+  --warning: #f59e0b;
+
+  --faction-tatmadaw: #65a34e;
+  --faction-tatmadaw-muted: rgba(101, 163, 78, 0.22);
+  --faction-eao: #e05246;
+  --faction-eao-muted: rgba(224, 82, 70, 0.22);
+
+  /* Armory Studio Vignette & Topographic Radar Tokens */
+  --armory-studio-center: #252930;
+  --armory-studio-mid: #16191e;
+  --armory-studio-edge: #0c0e12;
+  --radar-water: rgba(45, 138, 158, 0.55);
+  --radar-forest: rgba(42, 78, 44, 0.35);
+  --radar-bridge: #c89d66;
+
+  /* Typography */
+  --text-primary: #f1f5f9;
+  --text-secondary: #cbd5e1;
+  --text-muted: #7c8ea3;
+
+  --font-display: 'Bahnschrift', 'DIN Alternate', 'Franklin Gothic Medium', system-ui, sans-serif;
+  --font-sans: 'Inter', 'Segoe UI', Roboto, system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, monospace;
+
+  /* Type Scale */
+  --text-2xs: 0.6875rem;
+  --text-xs: 0.75rem;
+  --text-sm: 0.875rem;
+  --text-base: 1rem;
+  --text-lg: 1.125rem;
+  --text-xl: 1.35rem;
+  --text-2xl: 1.75rem;
+  --text-3xl: 2.25rem;
+  --text-4xl: 3rem;
+
+  /* Radii & Spacing */
+  --radius-xs: 0.125rem;
+  --radius-sm: 0.25rem;
+  --radius-md: 0.375rem;
+  --radius-lg: 0.5rem;
+
+  --space-hud-edge: 1.5rem;
+  --space-panel-pad: 1.125rem;
+  --space-gap-tight: 0.375rem;
+  --space-gap-std: 0.75rem;
+
+  /* Shadows */
+  --shadow-panel: 0 16px 40px rgba(0, 0, 0, 0.62);
+  --shadow-glow: 0 0 20px rgba(230, 157, 36, 0.28);
+}
+
+* {
+  box-sizing: border-box;
+  user-select: none;
+}
+
+html,
+body,
+#root {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  background-color: var(--bg-primary);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+}
+
+@layer utilities {
+  .tactical-glass {
+    background-color: var(--surface);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border: 1px solid var(--surface-border);
+    box-shadow: var(--shadow-panel);
+  }
+
+  .tactical-glass-strong {
+    background-color: var(--surface-strong);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    border: 1px solid var(--surface-border);
+    box-shadow: var(--shadow-panel);
+  }
+
+  .tactical-chamfer {
+    clip-path: polygon(
+      0 0,
+      calc(100% - 10px) 0,
+      100% 10px,
+      100% 100%,
+      10px 100%,
+      0 calc(100% - 10px)
+    );
+  }
+}

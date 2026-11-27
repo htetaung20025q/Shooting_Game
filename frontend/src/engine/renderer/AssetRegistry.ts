@@ -1,0 +1,327 @@
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import type { FactionId, SoldierRole, WeaponId } from '../../contracts/game.contracts';
+
+export type PbrSurfaceName =
+  | 'asphalt'
+  | 'concrete'
+  | 'brick'
+  | 'gunmetal'
+  | 'corrugated'
+  | 'laterite'
+  | 'timber'
+  | 'tatmadaw_camo'
+  | 'eao_camo'
+  | 'forest_floor';
+
+export class AssetRegistry {
+  private readonly gltfLoader = new GLTFLoader();
+  private readonly texLoader = new THREE.TextureLoader();
+  private readonly models = new Map<string, THREE.Group>();
+  private readonly materials = new Map<string, THREE.MeshStandardMaterial>();
+  private readonly decalTextures = new Map<'concrete' | 'metal' | 'crater', THREE.Texture>();
+  private loaded = false;
+
+  public get isLoaded(): boolean {
+    return this.loaded;
+  }
+
+  public async preloadAll(anisotropy = 8): Promise<void> {
+    if (this.loaded) return;
+
+    const modelPaths: readonly string[] = [
+      '/assets/models/ma1_carbine.glb',
+      '/assets/models/ak47_kalashnikov.glb',
+      '/assets/models/m4a1_tactical.glb',
+      '/assets/models/m249_saw.glb',
+      '/assets/models/pkm_mg.glb',
+      '/assets/models/mp7_pdw.glb',
+      '/assets/models/awm_sniper.glb',
+      '/assets/models/svd_marksman.glb',
+      '/assets/models/m1014_shotgun.glb',
+      '/assets/models/usp45_pistol.glb',
+      '/assets/models/glock19_pistol.glb',
+      '/assets/models/rpg7_launcher.glb',
+      '/assets/models/pg7_rocket.glb',
+      '/assets/models/m79_launcher.glb',
+      '/assets/models/m79_grenade.glb',
+      '/assets/models/myanmar_soldier.glb',
+      '/assets/models/myanmar_rifleman.glb',
+      '/assets/models/myanmar_heavy.glb',
+      '/assets/models/myanmar_leader.glb',
+      '/assets/models/myanmar_support.glb',
+      '/assets/models/eao_soldier.glb',
+      '/assets/models/eao_rifleman.glb',
+      '/assets/models/eao_heavy.glb',
+      '/assets/models/eao_leader.glb',
+      '/assets/models/eao_support.glb',
+      '/assets/models/fp_human_arms.glb',
+      '/assets/models/apc_vehicle.glb',
+      '/assets/models/military_truck.glb',
+      '/assets/models/sandbag_bunker.glb',
+      '/assets/models/jungle_tree.glb',
+      '/assets/models/tropical_palm.glb',
+      '/assets/models/shipping_container.glb',
+      '/assets/models/jersey_barrier.glb',
+      '/assets/models/destructible_crate.glb',
+      '/assets/models/explosive_barrel.glb',
+      '/assets/models/stilt_house.glb',
+      '/assets/models/wooden_bridge.glb',
+      '/assets/models/watchtower.glb',
+      '/assets/models/military_tent.glb',
+      '/assets/models/stone_well.glb',
+    ];
+
+    const surfaces: readonly PbrSurfaceName[] = [
+      'asphalt',
+      'concrete',
+      'brick',
+      'gunmetal',
+      'corrugated',
+      'laterite',
+      'timber',
+      'tatmadaw_camo',
+      'eao_camo',
+      'forest_floor',
+    ];
+
+    const decalFiles: ReadonlyArray<['concrete' | 'metal' | 'crater', string]> = [
+      ['concrete', '/assets/textures/bullet_hole_concrete.png'],
+      ['metal', '/assets/textures/bullet_hole_metal.png'],
+      ['crater', '/assets/textures/blast_crater.png'],
+    ];
+
+    await Promise.all([
+      ...modelPaths.map(async (p) => {
+        const gltf = await this.gltfLoader.loadAsync(p);
+        gltf.scene.traverse((obj) => {
+          if (obj instanceof THREE.Mesh) {
+            obj.castShadow = true;
+            obj.receiveShadow = true;
+          }
+        });
+        this.models.set(p, gltf.scene);
+      }),
+      ...surfaces.map(async (surf) => {
+        const [albedo, normal, roughness] = await Promise.all([
+          this.texLoader.loadAsync(`/assets/textures/${surf}_albedo.png`),
+          this.texLoader.loadAsync(`/assets/textures/${surf}_normal.png`),
+          this.texLoader.loadAsync(`/assets/textures/${surf}_roughness.png`),
+        ]);
+        albedo.colorSpace = THREE.SRGBColorSpace;
+        for (const t of [albedo, normal, roughness]) {
+          t.wrapS = THREE.RepeatWrapping;
+          t.wrapT = THREE.RepeatWrapping;
+          t.anisotropy = anisotropy;
+        }
+        const metalness = surf === 'gunmetal' ? 0.86 : surf === 'corrugated' ? 0.56 : 0.04;
+        const nScale = surf === 'asphalt' ? 0.36 : surf.endsWith('_camo') ? 0.65 : 1.05;
+        const mat = new THREE.MeshStandardMaterial({
+          map: albedo,
+          normalMap: normal,
+          normalScale: new THREE.Vector2(nScale, nScale),
+          roughnessMap: roughness,
+          metalness,
+          roughness: 1.0,
+        });
+        this.materials.set(surf, mat);
+      }),
+      ...decalFiles.map(async ([key, url]) => {
+        const tex = await this.texLoader.loadAsync(url);
+        tex.colorSpace = THREE.SRGBColorSpace;
+        tex.anisotropy = anisotropy;
+        this.decalTextures.set(key, tex);
+      }),
+    ]);
+
+    this.loaded = true;
+  }
+
+  public getDecalTexture(kind: 'concrete' | 'metal' | 'crater'): THREE.Texture | null {
+    return this.decalTextures.get(kind) ?? null;
+  }
+
+  public getFactionCamoTextures(faction: FactionId): {
+    map: THREE.Texture | null;
+    normalMap: THREE.Texture | null;
+    roughnessMap: THREE.Texture | null;
+  } {
+    const mat = this.materials.get(faction === 'TATMADAW' ? 'tatmadaw_camo' : 'eao_camo');
+    return {
+      map: mat?.map ?? null,
+      normalMap: mat?.normalMap ?? null,
+      roughnessMap: mat?.roughnessMap ?? null,
+    };
+  }
+
+  public cloneModel(path: string): THREE.Group {
+    const src = this.models.get(path);
+    if (!src) {
+      throw new Error(`Model not preloaded: ${path}`);
+    }
+    const cloned = src.clone(true);
+
+    // Enhance concrete, burlap, stone & teak timber props with real PBR normal/roughness maps
+    const conc = this.materials.get('concrete');
+    const timb = this.materials.get('timber');
+    if (
+      conc &&
+      (path.includes('jersey_barrier') ||
+        path.includes('sandbag_bunker') ||
+        path.includes('stone_well'))
+    ) {
+      cloned.traverse((obj) => {
+        if (obj instanceof THREE.Mesh && obj.material instanceof THREE.MeshStandardMaterial) {
+          if (obj.material.metalness < 0.3) {
+            const m = obj.material.clone();
+            m.normalMap = conc.normalMap;
+            m.roughnessMap = conc.roughnessMap;
+            m.normalScale = new THREE.Vector2(0.88, 0.88);
+            obj.material = m;
+          }
+        }
+      });
+    } else if (
+      timb &&
+      (path.includes('stilt_house') ||
+        path.includes('wooden_bridge') ||
+        path.includes('watchtower'))
+    ) {
+      cloned.traverse((obj) => {
+        if (obj instanceof THREE.Mesh && obj.material instanceof THREE.MeshStandardMaterial) {
+          if (obj.material.metalness < 0.25) {
+            const m = obj.material.clone();
+            m.normalMap = timb.normalMap;
+            m.roughnessMap = timb.roughnessMap;
+            m.normalScale = new THREE.Vector2(0.95, 0.95);
+            obj.material = m;
+          }
+        }
+      });
+    }
+    return cloned;
+  }
+
+  public cloneSoldierRoleModel(faction: FactionId, role: SoldierRole): THREE.Group {
+    const prefix = faction === 'TATMADAW' ? 'myanmar' : 'eao';
+    const roleSuffix =
+      role === 'HEAVY'
+        ? 'heavy'
+        : role === 'SQUAD_LEADER'
+          ? 'leader'
+          : role === 'SUPPORT'
+            ? 'support'
+            : 'rifleman';
+    const cloned = this.cloneModel(`/assets/models/${prefix}_${roleSuffix}.glb`);
+    const camo = this.getFactionCamoTextures(faction);
+    if (camo.map) {
+      cloned.traverse((obj) => {
+        if (obj instanceof THREE.Mesh && obj.material instanceof THREE.MeshStandardMaterial) {
+          const applyToBoonie = obj.material.name === 'JungleBoonieHat' && role !== 'SUPPORT';
+          if (obj.material.name.includes('CamoUniform') || applyToBoonie) {
+            const m = obj.material.clone();
+            m.map = camo.map;
+            m.normalMap = camo.normalMap;
+            m.roughnessMap = camo.roughnessMap;
+            m.needsUpdate = true;
+            obj.material = m;
+          }
+        }
+      });
+    }
+    return cloned;
+  }
+
+  public cloneSoldierModel(faction: FactionId): THREE.Group {
+    return this.cloneSoldierRoleModel(faction, 'RIFLEMAN');
+  }
+
+  public cloneWeaponModel(weaponId: WeaponId): THREE.Group {
+    const cloned = this.cloneModel(`/assets/models/${weaponId}.glb`);
+    const gunmetalBase = this.materials.get('gunmetal');
+    if (gunmetalBase?.normalMap && gunmetalBase?.roughnessMap) {
+      cloned.traverse((obj) => {
+        if (obj instanceof THREE.Mesh && obj.material instanceof THREE.MeshStandardMaterial) {
+          if (obj.material.metalness > 0.5) {
+            const m = obj.material.clone();
+            m.normalMap = gunmetalBase.normalMap;
+            m.normalScale = new THREE.Vector2(0.42, 0.42);
+            m.envMapIntensity = 1.35;
+            obj.material = m;
+          }
+        }
+      });
+    }
+    return cloned;
+  }
+
+  public cloneFirstPersonArms(): THREE.Group {
+    return this.cloneModel('/assets/models/fp_human_arms.glb');
+  }
+
+  public createTiledMaterial(
+    surface: PbrSurfaceName,
+    repeatX: number,
+    repeatY: number,
+    tintHex?: number
+  ): THREE.MeshStandardMaterial {
+    const base = this.materials.get(surface);
+    if (!base) {
+      return new THREE.MeshStandardMaterial({ color: tintHex ?? 0x666666 });
+    }
+    const cloned = base.clone();
+    if (base.map) {
+      cloned.map = base.map.clone();
+      cloned.map.repeat.set(repeatX, repeatY);
+      cloned.map.needsUpdate = true;
+    }
+    if (base.normalMap) {
+      cloned.normalMap = base.normalMap.clone();
+      cloned.normalMap.repeat.set(repeatX, repeatY);
+      cloned.normalMap.needsUpdate = true;
+    }
+    if (base.roughnessMap) {
+      cloned.roughnessMap = base.roughnessMap.clone();
+      cloned.roughnessMap.repeat.set(repeatX, repeatY);
+      cloned.roughnessMap.needsUpdate = true;
+    }
+    if (tintHex !== undefined) {
+      cloned.color.setHex(tintHex);
+    }
+    return cloned;
+  }
+
+  public buildEnvironmentMap(renderer: THREE.WebGLRenderer): THREE.Texture {
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const envScene = new THREE.Scene();
+    const sky = new THREE.Mesh(
+      new THREE.SphereGeometry(24, 20, 14),
+      new THREE.MeshBasicMaterial({ color: 0x6f8ba6, side: THREE.BackSide })
+    );
+    const sunCard = new THREE.Mesh(
+      new THREE.PlaneGeometry(10, 10),
+      new THREE.MeshBasicMaterial({ color: 0xffdf9e, side: THREE.DoubleSide })
+    );
+    sunCard.position.set(10, 8, -11);
+    sunCard.lookAt(0, 0, 0);
+
+    const canopyBounce = new THREE.Mesh(
+      new THREE.PlaneGeometry(26, 12),
+      new THREE.MeshBasicMaterial({ color: 0x2e4a29, side: THREE.DoubleSide })
+    );
+    canopyBounce.position.set(-12, 2, 0);
+    canopyBounce.lookAt(0, 0, 0);
+
+    const ground = new THREE.Mesh(
+      new THREE.PlaneGeometry(45, 45),
+      new THREE.MeshBasicMaterial({ color: 0x3b2c22 })
+    );
+    ground.rotation.x = -Math.PI / 2;
+    ground.position.y = -3;
+
+    envScene.add(sky, sunCard, canopyBounce, ground);
+    const rt = pmrem.fromScene(envScene, 0.035);
+    pmrem.dispose();
+    return rt.texture;
+  }
+}

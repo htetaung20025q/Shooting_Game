@@ -1,0 +1,2663 @@
+#!/usr/bin/env node
+/**
+ * Deterministic Offline CAD Binary GLTF 2.0 (.glb) & PBR Texture Map Compiler
+ * Generates articulated multi-node 3D weapon models, rigged tactical operator,
+ * battlefield vehicles/props, and tileable Albedo/Normal/Roughness PNG textures.
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import zlib from 'node:zlib';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const MODELS_DIR = path.resolve(__dirname, '../frontend/public/assets/models');
+const TEXTURES_DIR = path.resolve(__dirname, '../frontend/public/assets/textures');
+
+fs.mkdirSync(MODELS_DIR, { recursive: true });
+fs.mkdirSync(TEXTURES_DIR, { recursive: true });
+
+// ============================================================================
+// 1. Geometry & Parametric CAD Mesh Primitives (Beveled, Smooth-Normal, UVed)
+// ============================================================================
+class MeshPartBuilder {
+  constructor() {
+    this.positions = [];
+    this.normals = [];
+    this.uvs = [];
+    this.indices = [];
+  }
+
+  pushVertex(px, py, pz, nx, ny, nz, u, v) {
+    const idx = this.positions.length / 3;
+    this.positions.push(px, py, pz);
+    const len = Math.hypot(nx, ny, nz) || 1;
+    this.normals.push(nx / len, ny / len, nz / len);
+    this.uvs.push(u, v);
+    return idx;
+  }
+
+  addQuad(v0, v1, v2, v3, uScale = 1, vScale = 1) {
+    const ax = v1[0] - v0[0], ay = v1[1] - v0[1], az = v1[2] - v0[2];
+    const bx = v2[0] - v0[0], by = v2[1] - v0[1], bz = v2[2] - v0[2];
+    const nx = ay * bz - az * by;
+    const ny = az * bx - ax * bz;
+    const nz = ax * by - ay * bx;
+    const i0 = this.pushVertex(v0[0], v0[1], v0[2], nx, ny, nz, 0, 0);
+    const i1 = this.pushVertex(v1[0], v1[1], v1[2], nx, ny, nz, uScale, 0);
+    const i2 = this.pushVertex(v2[0], v2[1], v2[2], nx, ny, nz, uScale, vScale);
+    const i3 = this.pushVertex(v3[0], v3[1], v3[2], nx, ny, nz, 0, vScale);
+    this.indices.push(i0, i1, i2, i0, i2, i3);
+  }
+
+  /**
+   * Chamfered / Beveled Tactical Box (avoids sharp placeholder cubes)
+   */
+  addChamferBox(cx, cy, cz, sx, sy, sz, bevel = 0.004, rotX = 0, rotY = 0, rotZ = 0) {
+    const hx = sx * 0.5;
+    const hy = sy * 0.5;
+    const hz = sz * 0.5;
+    const b = Math.min(bevel, hx * 0.35, hy * 0.35, hz * 0.35);
+    const ix = hx - b;
+    const iy = hy - b;
+    const iz = hz - b;
+
+    const xform = (x, y, z) => {
+      let rx = x, ry = y, rz = z;
+      if (rotX !== 0) {
+        const c = Math.cos(rotX), s = Math.sin(rotX);
+        const ny = ry * c - rz * s, nz = ry * s + rz * c;
+        ry = ny; rz = nz;
+      }
+      if (rotY !== 0) {
+        const c = Math.cos(rotY), s = Math.sin(rotY);
+        const nx = rx * c + rz * s, nz = -rx * s + rz * c;
+        rx = nx; rz = nz;
+      }
+      if (rotZ !== 0) {
+        const c = Math.cos(rotZ), s = Math.sin(rotZ);
+        const nx = rx * c - ry * s, ny = rx * s + ry * c;
+        rx = nx; ry = ny;
+      }
+      return [cx + rx, cy + ry, cz + rz];
+    };
+
+    // 6 Primary Faces
+    // Front (+Z) & Back (-Z)
+    this.addQuad(xform(-ix, -iy, hz), xform(ix, -iy, hz), xform(ix, iy, hz), xform(-ix, iy, hz), sx * 4, sy * 4);
+    this.addQuad(xform(ix, -iy, -hz), xform(-ix, -iy, -hz), xform(-ix, iy, -hz), xform(ix, iy, -hz), sx * 4, sy * 4);
+    // Right (+X) & Left (-X)
+    this.addQuad(xform(hx, -iy, iz), xform(hx, -iy, -iz), xform(hx, iy, -iz), xform(hx, iy, iz), sz * 4, sy * 4);
+    this.addQuad(xform(-hx, -iy, -iz), xform(-hx, -iy, iz), xform(-hx, iy, iz), xform(-hx, iy, -iz), sz * 4, sy * 4);
+    // Top (+Y) & Bottom (-Y)
+    this.addQuad(xform(-ix, hy, iz), xform(ix, hy, iz), xform(ix, hy, -iz), xform(-ix, hy, -iz), sx * 4, sz * 4);
+    this.addQuad(xform(-ix, -hy, -iz), xform(ix, -hy, -iz), xform(ix, -hy, iz), xform(-ix, -hy, iz), sx * 4, sz * 4);
+
+    if (b > 0.0002) {
+      // 12 Bevel Edge Strips
+      // Top edges
+      this.addQuad(xform(-ix, iy, hz), xform(ix, iy, hz), xform(ix, hy, iz), xform(-ix, hy, iz));
+      this.addQuad(xform(ix, iy, -hz), xform(-ix, iy, -hz), xform(-ix, hy, -iz), xform(ix, hy, -iz));
+      this.addQuad(xform(hx, iy, iz), xform(hx, iy, -iz), xform(ix, hy, -iz), xform(ix, hy, iz));
+      this.addQuad(xform(-hx, iy, -iz), xform(-hx, iy, iz), xform(-ix, hy, iz), xform(-ix, hy, -iz));
+      // Bottom edges
+      this.addQuad(xform(-ix, -hy, iz), xform(ix, -hy, iz), xform(ix, -iy, hz), xform(-ix, -iy, hz));
+      this.addQuad(xform(ix, -hy, -iz), xform(-ix, -hy, -iz), xform(-ix, -iy, -hz), xform(ix, -iy, -hz));
+      this.addQuad(xform(ix, -hy, iz), xform(ix, -hy, -iz), xform(hx, -iy, -iz), xform(hx, -iy, iz));
+      this.addQuad(xform(-ix, -hy, -iz), xform(-ix, -hy, iz), xform(-hx, -iy, iz), xform(-hx, -iy, -iz));
+      // Vertical edges
+      this.addQuad(xform(ix, -iy, hz), xform(hx, -iy, iz), xform(hx, iy, iz), xform(ix, iy, hz));
+      this.addQuad(xform(hx, -iy, -iz), xform(ix, -iy, -hz), xform(ix, iy, -hz), xform(hx, iy, -iz));
+      this.addQuad(xform(-ix, -iy, -hz), xform(-hx, -iy, -iz), xform(-hx, iy, -iz), xform(-ix, iy, -hz));
+      this.addQuad(xform(-hx, -iy, iz), xform(-ix, -iy, hz), xform(-ix, iy, hz), xform(-hx, iy, iz));
+
+      // 8 Corner Triangles
+      const corners = [
+        [[ix, hy, iz], [ix, iy, hz], [hx, iy, iz]],
+        [[-ix, hy, iz], [-hx, iy, iz], [-ix, iy, hz]],
+        [[ix, hy, -iz], [hx, iy, -iz], [ix, iy, -hz]],
+        [[-ix, hy, -iz], [-ix, iy, -hz], [-hx, iy, -iz]],
+        [[ix, -hy, iz], [hx, -iy, iz], [ix, -iy, hz]],
+        [[-ix, -hy, iz], [-ix, -iy, hz], [-hx, -iy, iz]],
+        [[ix, -hy, -iz], [ix, -iy, -hz], [hx, -iy, -iz]],
+        [[-ix, -hy, -iz], [-hx, -iy, -iz], [-ix, -iy, -hz]],
+      ];
+      for (const [c0, c1, c2] of corners) {
+        const p0 = xform(...c0), p1 = xform(...c1), p2 = xform(...c2);
+        const ax = p1[0] - p0[0], ay = p1[1] - p0[1], az = p1[2] - p0[2];
+        const bx = p2[0] - p0[0], by = p2[1] - p0[1], bz = p2[2] - p0[2];
+        const nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx;
+        const i0 = this.pushVertex(p0[0], p0[1], p0[2], nx, ny, nz, 0, 0);
+        const i1 = this.pushVertex(p1[0], p1[1], p1[2], nx, ny, nz, 1, 0);
+        const i2 = this.pushVertex(p2[0], p2[1], p2[2], nx, ny, nz, 0.5, 1);
+        this.indices.push(i0, i1, i2);
+      }
+    }
+  }
+
+  /**
+   * Smooth Cylindrical / Tapered Barrel or Tube along Z, Y, or X axis
+   */
+  addCylinder(cx, cy, cz, r0, r1, length, segments = 20, axis = 'z', hollowRatio = 0) {
+    const half = length * 0.5;
+    const mapAxis = (u, v, w) => {
+      if (axis === 'z') return [cx + u, cy + v, cz + w];
+      if (axis === 'y') return [cx + u, cy + w, cz - v];
+      return [cx + w, cy + v, cz - u];
+    };
+    const mapNorm = (u, v, w) => {
+      if (axis === 'z') return [u, v, w];
+      if (axis === 'y') return [u, w, -v];
+      return [w, v, -u];
+    };
+
+    const ring0 = [];
+    const ring1 = [];
+    const slope = (r0 - r1) / (length || 1);
+    for (let i = 0; i <= segments; i++) {
+      const a = (i / segments) * Math.PI * 2;
+      const ca = Math.cos(a), sa = Math.sin(a);
+      const p0 = mapAxis(ca * r0, sa * r0, -half);
+      const p1 = mapAxis(ca * r1, sa * r1, half);
+      const n = mapNorm(ca, sa, slope);
+      ring0.push(this.pushVertex(p0[0], p0[1], p0[2], n[0], n[1], n[2], i / segments, 0));
+      ring1.push(this.pushVertex(p1[0], p1[1], p1[2], n[0], n[1], n[2], i / segments, 1));
+    }
+    for (let i = 0; i < segments; i++) {
+      this.indices.push(ring0[i], ring1[i], ring1[i + 1], ring0[i], ring1[i + 1], ring0[i + 1]);
+    }
+
+    // End caps (or hollow bore ring for barrels/scopes)
+    const ir0 = r0 * hollowRatio;
+    const ir1 = r1 * hollowRatio;
+    for (const [zOff, rOut, rIn, dir] of [[-half, r0, ir0, -1], [half, r1, ir1, 1]]) {
+      const nCap = mapNorm(0, 0, dir);
+      if (rIn <= 0.0001) {
+        const cPos = mapAxis(0, 0, zOff);
+        const cIdx = this.pushVertex(cPos[0], cPos[1], cPos[2], nCap[0], nCap[1], nCap[2], 0.5, 0.5);
+        const capVerts = [];
+        for (let i = 0; i <= segments; i++) {
+          const a = (i / segments) * Math.PI * 2;
+          const p = mapAxis(Math.cos(a) * rOut, Math.sin(a) * rOut, zOff);
+          capVerts.push(this.pushVertex(p[0], p[1], p[2], nCap[0], nCap[1], nCap[2], 0.5 + 0.5 * Math.cos(a), 0.5 + 0.5 * Math.sin(a)));
+        }
+        for (let i = 0; i < segments; i++) {
+          if (dir > 0) this.indices.push(cIdx, capVerts[i], capVerts[i + 1]);
+          else this.indices.push(cIdx, capVerts[i + 1], capVerts[i]);
+        }
+      } else {
+        const outRing = [], inRing = [];
+        for (let i = 0; i <= segments; i++) {
+          const a = (i / segments) * Math.PI * 2;
+          const ca = Math.cos(a), sa = Math.sin(a);
+          const po = mapAxis(ca * rOut, sa * rOut, zOff);
+          const pi = mapAxis(ca * rIn, sa * rIn, zOff);
+          outRing.push(this.pushVertex(po[0], po[1], po[2], nCap[0], nCap[1], nCap[2], 0, 0));
+          inRing.push(this.pushVertex(pi[0], pi[1], pi[2], nCap[0], nCap[1], nCap[2], 1, 1));
+        }
+        for (let i = 0; i < segments; i++) {
+          if (dir > 0) {
+            this.indices.push(inRing[i], outRing[i], outRing[i + 1], inRing[i], outRing[i + 1], inRing[i + 1]);
+          } else {
+            this.indices.push(inRing[i], outRing[i + 1], outRing[i], inRing[i], inRing[i + 1], outRing[i + 1]);
+          }
+        }
+      }
+    }
+  }
+
+  /**
+   * Machined Picatinny Rail Lugs along Z
+   */
+  addPicatinnyRail(cx, cy, czStart, czEnd, width = 0.021) {
+    const len = Math.abs(czEnd - czStart);
+    const midZ = (czStart + czEnd) * 0.5;
+    this.addChamferBox(cx, cy, midZ, width, 0.005, len, 0.001);
+    const step = 0.01;
+    const minZ = Math.min(czStart, czEnd) + 0.004;
+    const maxZ = Math.max(czStart, czEnd) - 0.004;
+    for (let z = minZ; z <= maxZ; z += step) {
+      this.addChamferBox(cx, cy + 0.004, z, width * 1.08, 0.004, 0.0052, 0.0008);
+    }
+  }
+
+  /**
+   * Curved STANAG Rifle Magazine
+   */
+  addCurvedMagazine(cx, cyTop, czTop, width, depth, length, curveAngle = 0.26) {
+    const slices = 7;
+    let curY = cyTop;
+    let curZ = czTop;
+    const segLen = length / slices;
+    for (let i = 0; i < slices; i++) {
+      const t = (i + 0.5) / slices;
+      const pitch = curveAngle * t;
+      curY -= Math.cos(pitch) * segLen;
+      curZ -= Math.sin(pitch) * segLen;
+      this.addChamferBox(cx, curY + segLen * 0.5, curZ, width, segLen * 1.08, depth, 0.002, pitch, 0, 0);
+      // Reinforcing rib
+      this.addChamferBox(cx, curY + segLen * 0.5, curZ, width * 1.06, 0.003, depth * 0.75, 0.0008, pitch, 0, 0);
+    }
+  }
+
+  /**
+   * Sphere / Dome (for ballistic helmets, joints, grenades)
+   */
+  addEllipsoid(cx, cy, cz, rx, ry, rz, latSeg = 12, lonSeg = 18, yMinRatio = -1, yMaxRatio = 1) {
+    const rings = [];
+    for (let i = 0; i <= latSeg; i++) {
+      const v = i / latSeg;
+      const sinPhi = yMinRatio + (yMaxRatio - yMinRatio) * v;
+      const phi = Math.asin(Math.max(-1, Math.min(1, sinPhi)));
+      const cosPhi = Math.cos(phi);
+      const row = [];
+      for (let j = 0; j <= lonSeg; j++) {
+        const u = j / lonSeg;
+        const theta = u * Math.PI * 2;
+        const nx = cosPhi * Math.cos(theta);
+        const ny = Math.sin(phi);
+        const nz = cosPhi * Math.sin(theta);
+        row.push(this.pushVertex(cx + nx * rx, cy + ny * ry, cz + nz * rz, nx / rx, ny / ry, nz / rz, u, v));
+      }
+      rings.push(row);
+    }
+    for (let i = 0; i < latSeg; i++) {
+      for (let j = 0; j < lonSeg; j++) {
+        const a = rings[i][j], b = rings[i][j + 1];
+        const c = rings[i + 1][j + 1], d = rings[i + 1][j];
+        this.indices.push(a, b, c, a, c, d);
+      }
+    }
+  }
+
+  /**
+   * Continuous Smooth-Normal Organic Lofted Mesh along Cross-Section Rings!
+   * Used for anatomical 3D human torsos, shoulders, muscular limbs, and tapered warheads.
+   * sections: Array of { x, y, z, rx, rz, uScale?, vCoord? }
+   */
+  addLoftedLimb(sections, radialSegs = 16, capEnds = true) {
+    if (sections.length < 2) return;
+    const rings = [];
+    for (let s = 0; s < sections.length; s++) {
+      const sec = sections[s];
+      const prev = sections[Math.max(0, s - 1)];
+      const next = sections[Math.min(sections.length - 1, s + 1)];
+      const dy = (next.y - prev.y) || 0.001;
+      const drx = (prev.rx - next.rx) / dy;
+      const drz = (prev.rz - next.rz) / dy;
+      const v = sec.vCoord !== undefined ? sec.vCoord : s / (sections.length - 1);
+      const row = [];
+      for (let j = 0; j <= radialSegs; j++) {
+        const u = j / radialSegs;
+        const theta = u * Math.PI * 2;
+        const ct = Math.cos(theta);
+        const st = Math.sin(theta);
+        const px = sec.x + ct * sec.rx;
+        const py = sec.y + (sec.ryOffset ? st * sec.ryOffset : 0);
+        const pz = sec.z + st * sec.rz;
+        const nx = ct / Math.max(0.01, sec.rx);
+        const nz = st / Math.max(0.01, sec.rz);
+        const ny = (ct * drx + st * drz) * 0.5;
+        row.push(this.pushVertex(px, py, pz, nx, ny, nz, u * 2.0, v * 2.0));
+      }
+      rings.push(row);
+    }
+    for (let s = 0; s < sections.length - 1; s++) {
+      for (let j = 0; j < radialSegs; j++) {
+        const a = rings[s][j], b = rings[s][j + 1];
+        const c = rings[s + 1][j + 1], d = rings[s + 1][j];
+        this.indices.push(a, d, c, a, c, b);
+      }
+    }
+    if (capEnds) {
+      for (const [sec, ring, dir] of [
+        [sections[0], rings[0], -1],
+        [sections[sections.length - 1], rings[rings.length - 1], 1],
+      ]) {
+        const cIdx = this.pushVertex(sec.x, sec.y, sec.z, 0, dir, 0, 0.5, 0.5);
+        for (let j = 0; j < radialSegs; j++) {
+          if (dir < 0) this.indices.push(cIdx, ring[j], ring[j + 1]);
+          else this.indices.push(cIdx, ring[j + 1], ring[j]);
+        }
+      }
+    }
+  }
+}
+
+// ============================================================================
+// 2. Binary GLB (GLTF 2.0) Serializer
+// ============================================================================
+class GlbSceneBuilder {
+  constructor() {
+    this.materials = [];
+    this.nodes = [];
+    this.meshes = [];
+    this.rootNodes = [];
+  }
+
+  addMaterial(name, baseColor, metallic = 0.2, roughness = 0.5, emissive = [0, 0, 0], alphaBlend = false) {
+    const idx = this.materials.length;
+    const mat = {
+      name,
+      pbrMetallicRoughness: {
+        baseColorFactor: baseColor,
+        metallicFactor: metallic,
+        roughnessFactor: roughness,
+      },
+      emissiveFactor: emissive,
+    };
+    if (alphaBlend) {
+      mat.alphaMode = 'BLEND';
+      mat.doubleSided = true;
+    }
+    this.materials.push(mat);
+    return idx;
+  }
+
+  /**
+   * Adds a named node with optional mesh primitives ([{ part, material }]) and transform
+   */
+  addNode(name, primitives = [], options = {}) {
+    const nodeIdx = this.nodes.length;
+    const node = { name };
+    if (options.translation) node.translation = options.translation;
+    if (options.rotation) node.rotation = options.rotation;
+    if (options.scale) node.scale = options.scale;
+    if (options.children && options.children.length > 0) node.children = options.children;
+
+    if (primitives.length > 0) {
+      const meshIdx = this.meshes.length;
+      this.meshes.push({ name: `${name}_Mesh`, _primitives: primitives });
+      node.mesh = meshIdx;
+    }
+
+    this.nodes.push(node);
+    if (options.isRoot !== false) {
+      this.rootNodes.push(nodeIdx);
+    }
+    return nodeIdx;
+  }
+
+  writeGlb(filePath) {
+    const bufferViews = [];
+    const accessors = [];
+    const binChunks = [];
+    let byteOffset = 0;
+
+    const appendBuffer = (typedArray, target) => {
+      const raw = Buffer.from(typedArray.buffer, typedArray.byteOffset, typedArray.byteLength);
+      const pad = (4 - (raw.length % 4)) % 4;
+      const padded = pad > 0 ? Buffer.concat([raw, Buffer.alloc(pad)]) : raw;
+      const viewIdx = bufferViews.length;
+      bufferViews.push({
+        buffer: 0,
+        byteOffset,
+        byteLength: raw.length,
+        target,
+      });
+      binChunks.push(padded);
+      byteOffset += padded.length;
+      return viewIdx;
+    };
+
+    const gltfMeshes = this.meshes.map((m) => {
+      const gltfPrims = m._primitives.map(({ part, material }) => {
+        const posArr = new Float32Array(part.positions);
+        const normArr = new Float32Array(part.normals);
+        const uvArr = new Float32Array(part.uvs);
+        const useU32 = part.positions.length / 3 > 65535;
+        const idxArr = useU32 ? new Uint32Array(part.indices) : new Uint16Array(part.indices);
+
+        let minX = Infinity, minY = Infinity, minZ = Infinity;
+        let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+        for (let i = 0; i < posArr.length; i += 3) {
+          if (posArr[i] < minX) minX = posArr[i];
+          if (posArr[i + 1] < minY) minY = posArr[i + 1];
+          if (posArr[i + 2] < minZ) minZ = posArr[i + 2];
+          if (posArr[i] > maxX) maxX = posArr[i];
+          if (posArr[i + 1] > maxY) maxY = posArr[i + 1];
+          if (posArr[i + 2] > maxZ) maxZ = posArr[i + 2];
+        }
+
+        const posView = appendBuffer(posArr, 34962);
+        const normView = appendBuffer(normArr, 34962);
+        const uvView = appendBuffer(uvArr, 34962);
+        const idxView = appendBuffer(idxArr, 34963);
+
+        const posAcc = accessors.length;
+        accessors.push({
+          bufferView: posView,
+          componentType: 5126,
+          count: posArr.length / 3,
+          type: 'VEC3',
+          min: [minX, minY, minZ],
+          max: [maxX, maxY, maxZ],
+        });
+        const normAcc = accessors.length;
+        accessors.push({
+          bufferView: normView,
+          componentType: 5126,
+          count: normArr.length / 3,
+          type: 'VEC3',
+        });
+        const uvAcc = accessors.length;
+        accessors.push({
+          bufferView: uvView,
+          componentType: 5126,
+          count: uvArr.length / 2,
+          type: 'VEC2',
+        });
+        const idxAcc = accessors.length;
+        accessors.push({
+          bufferView: idxView,
+          componentType: useU32 ? 5125 : 5123,
+          count: idxArr.length,
+          type: 'SCALAR',
+        });
+
+        return {
+          attributes: { POSITION: posAcc, NORMAL: normAcc, TEXCOORD_0: uvAcc },
+          indices: idxAcc,
+          material,
+        };
+      });
+      return { name: m.name, primitives: gltfPrims };
+    });
+
+    const gltf = {
+      asset: { version: '2.0', generator: 'Vanguard-CAD-GLB-Compiler-1.0' },
+      scene: 0,
+      scenes: [{ name: 'RootScene', nodes: this.rootNodes }],
+      nodes: this.nodes,
+      meshes: gltfMeshes,
+      materials: this.materials,
+      accessors,
+      bufferViews,
+      buffers: [{ byteLength: byteOffset }],
+    };
+
+    const jsonRaw = Buffer.from(JSON.stringify(gltf), 'utf8');
+    const jsonPad = (4 - (jsonRaw.length % 4)) % 4;
+    const jsonChunk = jsonPad > 0
+      ? Buffer.concat([jsonRaw, Buffer.alloc(jsonPad, 0x20)])
+      : jsonRaw;
+
+    const binBuffer = Buffer.concat(binChunks);
+    const totalLength = 12 + 8 + jsonChunk.length + 8 + binBuffer.length;
+
+    const header = Buffer.alloc(12);
+    header.writeUInt32LE(0x46546c67, 0); // "glTF"
+    header.writeUInt32LE(2, 4);          // version 2
+    header.writeUInt32LE(totalLength, 8);
+
+    const jsonHeader = Buffer.alloc(8);
+    jsonHeader.writeUInt32LE(jsonChunk.length, 0);
+    jsonHeader.writeUInt32LE(0x4e4f534a, 4); // "JSON"
+
+    const binHeader = Buffer.alloc(8);
+    binHeader.writeUInt32LE(binBuffer.length, 0);
+    binHeader.writeUInt32LE(0x004e4942, 4); // "BIN\0"
+
+    fs.writeFileSync(filePath, Buffer.concat([header, jsonHeader, jsonChunk, binHeader, binBuffer]));
+  }
+}
+
+// ============================================================================
+// 3. Weapon Models (Right-handed view convention: -Z forward muzzle, +Y up)
+// ============================================================================
+function createWeaponMaterials(scene) {
+  return {
+    gunmetal: scene.addMaterial('ParkerizedGunmetal', [0.16, 0.175, 0.19, 1.0], 0.88, 0.34),
+    darkSteel: scene.addMaterial('ForgedBarrelSteel', [0.1, 0.11, 0.125, 1.0], 0.94, 0.26),
+    polymer: scene.addMaterial('MatteTacticalPolymer', [0.09, 0.095, 0.1, 1.0], 0.08, 0.74),
+    fdeTan: scene.addMaterial('CoyoteFDEPolymer', [0.38, 0.32, 0.23, 1.0], 0.12, 0.68),
+    chromeBolt: scene.addMaterial('NitrideBoltCarrier', [0.42, 0.44, 0.47, 1.0], 0.95, 0.18),
+    brass: scene.addMaterial('CartridgeBrass', [0.78, 0.61, 0.24, 1.0], 0.92, 0.24),
+    opticGlass: scene.addMaterial('CollimatorLens', [0.08, 0.35, 0.42, 0.28], 0.1, 0.06, [0.0, 0.08, 0.1], true),
+    reticleGlow: scene.addMaterial('ReticleEmitter', [1.0, 0.22, 0.12, 0.95], 0.0, 0.1, [2.4, 0.35, 0.15], true),
+    tritium: scene.addMaterial('TritiumSightDot', [0.2, 1.0, 0.45, 1.0], 0.0, 0.15, [0.35, 1.8, 0.55]),
+  };
+}
+
+function buildM4A1() {
+  const s = new GlbSceneBuilder();
+  const m = createWeaponMaterials(s);
+
+  // Receiver + M-LOK Handguard + Barrel + SOPMOD Stock + Holographic Sight Housing
+  const metal = new MeshPartBuilder();
+  const poly = new MeshPartBuilder();
+  const fde = new MeshPartBuilder();
+  const steel = new MeshPartBuilder();
+  const glass = new MeshPartBuilder();
+  const reticle = new MeshPartBuilder();
+
+  // Upper & Lower Receiver
+  metal.addChamferBox(0, 0.015, 0.0, 0.044, 0.048, 0.21, 0.005);
+  metal.addChamferBox(0, -0.022, 0.02, 0.042, 0.038, 0.15, 0.004);
+  // Magwell flared lip
+  metal.addChamferBox(0, -0.045, -0.032, 0.046, 0.02, 0.072, 0.003);
+  // Brass deflector & forward assist
+  metal.addChamferBox(0.025, 0.02, 0.045, 0.012, 0.016, 0.028, 0.002);
+  // M-LOK Octagonal Handguard + Cooling Slots
+  fde.addChamferBox(0, 0.018, -0.225, 0.045, 0.046, 0.25, 0.007);
+  // Top Picatinny Rail (Receiver to Front Sight)
+  metal.addPicatinnyRail(0, 0.043, 0.095, -0.34, 0.022);
+  // Free-float 14.5" Barrel + Gas Block + Birdcage Compensator
+  steel.addCylinder(0, 0.018, -0.36, 0.0105, 0.0105, 0.34, 20, 'z', 0.55);
+  steel.addCylinder(0, 0.018, -0.545, 0.013, 0.013, 0.042, 18, 'z', 0.62);
+  // Angled Tactical Pistol Grip & Trigger Guard
+  poly.addChamferBox(0, -0.082, 0.068, 0.034, 0.098, 0.044, 0.005, 0.28, 0, 0);
+  poly.addChamferBox(0, -0.048, 0.022, 0.014, 0.006, 0.048, 0.0015);
+  // Angled Foregrip under handguard
+  poly.addChamferBox(0, -0.02, -0.22, 0.03, 0.036, 0.085, 0.004, -0.22, 0, 0);
+  // Buffer tube & SOPMOD Collapsible Stock
+  steel.addCylinder(0, 0.015, 0.19, 0.016, 0.016, 0.17, 16, 'z');
+  fde.addChamferBox(0, 0.005, 0.235, 0.046, 0.095, 0.135, 0.006);
+  poly.addChamferBox(0, -0.01, 0.306, 0.048, 0.118, 0.018, 0.004); // Rubber buttpad
+
+  // EOTech Holographic Sight Hood + Base
+  metal.addChamferBox(0, 0.056, -0.02, 0.038, 0.018, 0.078, 0.003);
+  metal.addChamferBox(-0.019, 0.078, -0.015, 0.005, 0.034, 0.058, 0.0015);
+  metal.addChamferBox(0.019, 0.078, -0.015, 0.005, 0.034, 0.058, 0.0015);
+  metal.addChamferBox(0, 0.096, -0.015, 0.042, 0.005, 0.058, 0.0015);
+  // Backup folding front sight
+  metal.addChamferBox(0, 0.054, -0.33, 0.024, 0.018, 0.018, 0.002);
+  // Holographic Glass & Glowing Reticle Ring/Dot (at Y = 0.077)
+  glass.addChamferBox(0, 0.077, -0.015, 0.032, 0.026, 0.002, 0.0003);
+  reticle.addCylinder(0, 0.077, -0.017, 0.0065, 0.0065, 0.0008, 20, 'z', 0.82);
+  reticle.addCylinder(0, 0.077, -0.017, 0.0011, 0.0011, 0.001, 10, 'z');
+
+  // Bolt Carrier & Charging Handle (Animated on fire/reload)
+  const bolt = new MeshPartBuilder();
+  bolt.addChamferBox(0.019, 0.022, 0.01, 0.008, 0.016, 0.058, 0.001);
+  bolt.addChamferBox(0, 0.038, 0.098, 0.042, 0.01, 0.022, 0.002);
+
+  // Detachable STANAG Magazine (Animated on reload)
+  const mag = new MeshPartBuilder();
+  mag.addCurvedMagazine(0, -0.04, -0.032, 0.026, 0.062, 0.155, 0.24);
+  const brass = new MeshPartBuilder();
+  brass.addCylinder(0, -0.038, -0.032, 0.005, 0.005, 0.042, 10, 'z');
+
+  // Trigger
+  const trig = new MeshPartBuilder();
+  trig.addChamferBox(0, -0.034, 0.025, 0.006, 0.022, 0.008, 0.001, 0.25, 0, 0);
+
+  const boltIdx = s.addNode('SlideOrBolt', [{ part: bolt, material: m.chromeBolt }], { isRoot: false });
+  const magIdx = s.addNode('Magazine', [
+    { part: mag, material: m.fdeTan },
+    { part: brass, material: m.brass },
+  ], { isRoot: false });
+  const trigIdx = s.addNode('Trigger', [{ part: trig, material: m.darkSteel }], { isRoot: false });
+  const muzzleIdx = s.addNode('Muzzle', [], { translation: [0, 0.018, -0.57], isRoot: false });
+  const adsIdx = s.addNode('ADS_Anchor', [], { translation: [0, 0.077, 0.12], isRoot: false });
+
+  s.addNode('Receiver', [
+    { part: metal, material: m.gunmetal },
+    { part: fde, material: m.fdeTan },
+    { part: poly, material: m.polymer },
+    { part: steel, material: m.darkSteel },
+    { part: glass, material: m.opticGlass },
+    { part: reticle, material: m.reticleGlow },
+  ], { children: [boltIdx, magIdx, trigIdx, muzzleIdx, adsIdx] });
+
+  s.writeGlb(path.join(MODELS_DIR, 'm4a1_tactical.glb'));
+}
+
+function buildMP7() {
+  const s = new GlbSceneBuilder();
+  const m = createWeaponMaterials(s);
+
+  const poly = new MeshPartBuilder();
+  const metal = new MeshPartBuilder();
+  const steel = new MeshPartBuilder();
+  const glass = new MeshPartBuilder();
+  const reticle = new MeshPartBuilder();
+
+  // Compact MP7 Monolithic Polymer Body
+  poly.addChamferBox(0, 0.016, -0.03, 0.04, 0.052, 0.28, 0.006);
+  // Grip-integrated magwell (signature MP7 center-grip layout)
+  poly.addChamferBox(0, -0.068, 0.02, 0.034, 0.115, 0.048, 0.005, 0.12, 0, 0);
+  // Folding Vertical Foregrip
+  poly.addChamferBox(0, -0.045, -0.135, 0.024, 0.078, 0.028, 0.004, -0.05, 0, 0);
+  // Collapsible Wire Stock Rails + Buttpad
+  steel.addCylinder(-0.021, 0.018, 0.16, 0.0035, 0.0035, 0.16, 10, 'z');
+  steel.addCylinder(0.021, 0.018, 0.16, 0.0035, 0.0035, 0.16, 10, 'z');
+  poly.addChamferBox(0, 0.005, 0.24, 0.042, 0.095, 0.02, 0.004);
+  // Top Picatinny Rail & Side Accessory Rails
+  metal.addPicatinnyRail(0, 0.044, 0.1, -0.165, 0.02);
+  metal.addChamferBox(0.023, 0.014, -0.11, 0.005, 0.016, 0.09, 0.001);
+  // Stubby Flash Suppressor / Compensator
+  steel.addCylinder(0, 0.014, -0.215, 0.014, 0.014, 0.095, 18, 'z', 0.58);
+
+  // Micro Red-Dot Reflex Sight
+  metal.addChamferBox(0, 0.056, -0.01, 0.028, 0.014, 0.046, 0.002);
+  metal.addCylinder(0, 0.072, -0.01, 0.014, 0.014, 0.038, 18, 'z', 0.84);
+  glass.addCylinder(0, 0.072, -0.01, 0.0115, 0.0115, 0.002, 16, 'z');
+  reticle.addCylinder(0, 0.072, -0.012, 0.0014, 0.0014, 0.001, 10, 'z');
+
+  const bolt = new MeshPartBuilder();
+  bolt.addChamferBox(0.018, 0.024, 0.02, 0.007, 0.013, 0.044, 0.001);
+
+  const mag = new MeshPartBuilder();
+  mag.addChamferBox(0, -0.135, 0.025, 0.024, 0.12, 0.036, 0.002, 0.12, 0, 0);
+  mag.addChamferBox(0, -0.195, 0.032, 0.028, 0.012, 0.042, 0.002, 0.12, 0, 0);
+
+  const trig = new MeshPartBuilder();
+  trig.addChamferBox(0, -0.026, -0.015, 0.006, 0.02, 0.008, 0.001, 0.2, 0, 0);
+
+  const boltIdx = s.addNode('SlideOrBolt', [{ part: bolt, material: m.chromeBolt }], { isRoot: false });
+  const magIdx = s.addNode('Magazine', [{ part: mag, material: m.darkSteel }], { isRoot: false });
+  const trigIdx = s.addNode('Trigger', [{ part: trig, material: m.darkSteel }], { isRoot: false });
+  const muzzleIdx = s.addNode('Muzzle', [], { translation: [0, 0.014, -0.268], isRoot: false });
+  const adsIdx = s.addNode('ADS_Anchor', [], { translation: [0, 0.072, 0.11], isRoot: false });
+
+  s.addNode('Receiver', [
+    { part: poly, material: m.polymer },
+    { part: metal, material: m.gunmetal },
+    { part: steel, material: m.darkSteel },
+    { part: glass, material: m.opticGlass },
+    { part: reticle, material: m.reticleGlow },
+  ], { children: [boltIdx, magIdx, trigIdx, muzzleIdx, adsIdx] });
+
+  s.writeGlb(path.join(MODELS_DIR, 'mp7_pdw.glb'));
+}
+
+function buildAWMSniper() {
+  const s = new GlbSceneBuilder();
+  const m = createWeaponMaterials(s);
+  const odGreen = s.addMaterial('AccuracyODChassis', [0.19, 0.24, 0.17, 1.0], 0.14, 0.66);
+
+  const chassis = new MeshPartBuilder();
+  const metal = new MeshPartBuilder();
+  const steel = new MeshPartBuilder();
+  const poly = new MeshPartBuilder();
+  const glass = new MeshPartBuilder();
+  const reticle = new MeshPartBuilder();
+
+  // Accuracy International Style Thumbhole Polymer Chassis
+  chassis.addChamferBox(0, -0.012, -0.08, 0.046, 0.044, 0.44, 0.006);
+  chassis.addChamferBox(0, -0.024, 0.24, 0.044, 0.088, 0.24, 0.006); // Rear stock
+  poly.addChamferBox(0, 0.028, 0.22, 0.042, 0.026, 0.12, 0.005);     // Adjustable cheekpiece
+  poly.addChamferBox(0, -0.026, 0.368, 0.046, 0.105, 0.022, 0.004);  // Recoil pad
+  poly.addChamferBox(0, -0.074, 0.085, 0.036, 0.09, 0.044, 0.005, 0.2, 0, 0); // Grip
+
+  // Heavy Precision Action + Long Fluted Free-Float Barrel + Dual-Baffle Muzzle Brake
+  metal.addChamferBox(0, 0.024, 0.01, 0.042, 0.038, 0.22, 0.005);
+  metal.addPicatinnyRail(0, 0.045, 0.1, -0.1, 0.022);
+  steel.addCylinder(0, 0.024, -0.39, 0.014, 0.0115, 0.58, 22, 'z', 0.5);
+  // Dual-chamber tank-style muzzle brake
+  metal.addChamferBox(0, 0.024, -0.705, 0.034, 0.026, 0.068, 0.003);
+
+  // Folding Front Bipod Legs
+  steel.addCylinder(-0.024, -0.038, -0.28, 0.005, 0.005, 0.14, 10, 'z');
+  steel.addCylinder(0.024, -0.038, -0.28, 0.005, 0.005, 0.14, 10, 'z');
+
+  // 8-24x56 Ballistic Telescopic Scope + Scope Rings + Turrets
+  metal.addChamferBox(0, 0.062, 0.04, 0.034, 0.028, 0.022, 0.002);
+  metal.addChamferBox(0, 0.062, -0.05, 0.034, 0.028, 0.022, 0.002);
+  metal.addCylinder(0, 0.082, -0.01, 0.016, 0.016, 0.2, 20, 'z', 0.85);   // Main tube
+  metal.addCylinder(0, 0.082, -0.145, 0.016, 0.028, 0.08, 24, 'z', 0.88); // 56mm Objective bell
+  metal.addCylinder(0, 0.082, 0.115, 0.021, 0.016, 0.06, 22, 'z', 0.86);  // Ocular bell
+  metal.addCylinder(0, 0.106, -0.005, 0.011, 0.011, 0.02, 14, 'y');       // Elevation turret
+  metal.addCylinder(0.024, 0.082, -0.005, 0.011, 0.011, 0.02, 14, 'x');   // Windage turret
+
+  // Scope Lens + Mil-Dot Crosshair Reticle (at Y = 0.082)
+  glass.addCylinder(0, 0.082, 0.14, 0.018, 0.018, 0.002, 20, 'z');
+  reticle.addChamferBox(0, 0.082, 0.138, 0.03, 0.0005, 0.0005, 0);
+  reticle.addChamferBox(0, 0.082, 0.138, 0.0005, 0.03, 0.0005, 0);
+  reticle.addCylinder(0, 0.082, 0.1375, 0.001, 0.001, 0.0006, 8, 'z');
+
+  // Bolt Handle & Bolt Body
+  const bolt = new MeshPartBuilder();
+  bolt.addCylinder(0, 0.024, 0.04, 0.01, 0.01, 0.12, 14, 'z');
+  bolt.addCylinder(0.028, 0.014, 0.08, 0.0045, 0.0045, 0.048, 10, 'x');
+  bolt.addEllipsoid(0.052, 0.01, 0.08, 0.01, 0.01, 0.01, 8, 12);
+
+  // .338 Lapua Box Magazine
+  const mag = new MeshPartBuilder();
+  mag.addChamferBox(0, -0.062, -0.02, 0.028, 0.078, 0.095, 0.003);
+
+  const trig = new MeshPartBuilder();
+  trig.addChamferBox(0, -0.044, 0.052, 0.006, 0.022, 0.008, 0.001, 0.2, 0, 0);
+
+  const boltIdx = s.addNode('SlideOrBolt', [{ part: bolt, material: m.chromeBolt }], { isRoot: false });
+  const magIdx = s.addNode('Magazine', [{ part: mag, material: m.darkSteel }], { isRoot: false });
+  const trigIdx = s.addNode('Trigger', [{ part: trig, material: m.darkSteel }], { isRoot: false });
+  const muzzleIdx = s.addNode('Muzzle', [], { translation: [0, 0.024, -0.745], isRoot: false });
+  const adsIdx = s.addNode('ADS_Anchor', [], { translation: [0, 0.082, 0.21], isRoot: false });
+
+  s.addNode('Receiver', [
+    { part: chassis, material: odGreen },
+    { part: metal, material: m.gunmetal },
+    { part: steel, material: m.darkSteel },
+    { part: poly, material: m.polymer },
+    { part: glass, material: m.opticGlass },
+    { part: reticle, material: m.reticleGlow },
+  ], { children: [boltIdx, magIdx, trigIdx, muzzleIdx, adsIdx] });
+
+  s.writeGlb(path.join(MODELS_DIR, 'awm_sniper.glb'));
+}
+
+function buildM1014Shotgun() {
+  const s = new GlbSceneBuilder();
+  const m = createWeaponMaterials(s);
+
+  const metal = new MeshPartBuilder();
+  const steel = new MeshPartBuilder();
+  const poly = new MeshPartBuilder();
+  const trit = new MeshPartBuilder();
+
+  // M1014 Receiver
+  metal.addChamferBox(0, 0.018, 0.01, 0.042, 0.05, 0.22, 0.006);
+  metal.addPicatinnyRail(0, 0.045, 0.09, -0.06, 0.02);
+  // 18.5" Smoothbore Barrel + Full-length Underbarrel Magazine Tube
+  steel.addCylinder(0, 0.03, -0.32, 0.0125, 0.0125, 0.46, 20, 'z', 0.68);
+  metal.addCylinder(0, 0.002, -0.305, 0.012, 0.012, 0.43, 18, 'z');
+  metal.addChamferBox(0, 0.016, -0.47, 0.028, 0.042, 0.022, 0.002); // Barrel clamp
+  // Ribbed Polymer Forend + Pistol Grip + Tactical Collapsible Stock
+  poly.addChamferBox(0, -0.002, -0.22, 0.044, 0.038, 0.2, 0.006);
+  poly.addChamferBox(0, -0.072, 0.1, 0.034, 0.092, 0.042, 0.005, 0.26, 0, 0);
+  steel.addCylinder(0, 0.01, 0.21, 0.013, 0.013, 0.19, 14, 'z');
+  poly.addChamferBox(0, -0.008, 0.28, 0.042, 0.108, 0.11, 0.006);
+
+  // Ghost-Ring Rear Sight + Tritium Front Post (Aligned at Y = 0.058)
+  metal.addCylinder(0, 0.058, 0.085, 0.009, 0.009, 0.006, 18, 'z', 0.72);
+  metal.addChamferBox(-0.012, 0.056, -0.52, 0.003, 0.014, 0.014, 0.0005);
+  metal.addChamferBox(0.012, 0.056, -0.52, 0.003, 0.014, 0.014, 0.0005);
+  trit.addChamferBox(0, 0.058, -0.52, 0.0028, 0.008, 0.004, 0.0003);
+
+  // Side Shell Saddle (4 extra 12-gauge shells mounted on left side!)
+  const shellRed = s.addMaterial('ShotgunHullRed', [0.68, 0.12, 0.12, 1.0], 0.15, 0.45);
+  const shells = new MeshPartBuilder();
+  const brass = new MeshPartBuilder();
+  for (let i = 0; i < 4; i++) {
+    const z = -0.045 + i * 0.026;
+    shells.addCylinder(-0.025, 0.018, z, 0.0095, 0.0095, 0.046, 12, 'y');
+    brass.addCylinder(-0.025, -0.009, z, 0.01, 0.01, 0.012, 12, 'y');
+  }
+
+  const bolt = new MeshPartBuilder();
+  bolt.addChamferBox(0.021, 0.024, -0.01, 0.012, 0.014, 0.068, 0.0015);
+  bolt.addCylinder(0.032, 0.024, -0.03, 0.005, 0.005, 0.018, 10, 'x');
+
+  const trig = new MeshPartBuilder();
+  trig.addChamferBox(0, -0.036, 0.072, 0.006, 0.02, 0.008, 0.001, 0.2, 0, 0);
+
+  const boltIdx = s.addNode('SlideOrBolt', [{ part: bolt, material: m.chromeBolt }], { isRoot: false });
+  const magIdx = s.addNode('Magazine', [
+    { part: shells, material: shellRed },
+    { part: brass, material: m.brass },
+  ], { isRoot: false });
+  const trigIdx = s.addNode('Trigger', [{ part: trig, material: m.darkSteel }], { isRoot: false });
+  const muzzleIdx = s.addNode('Muzzle', [], { translation: [0, 0.03, -0.555], isRoot: false });
+  const adsIdx = s.addNode('ADS_Anchor', [], { translation: [0, 0.058, 0.16], isRoot: false });
+
+  s.addNode('Receiver', [
+    { part: metal, material: m.gunmetal },
+    { part: steel, material: m.darkSteel },
+    { part: poly, material: m.polymer },
+    { part: trit, material: m.tritium },
+  ], { children: [boltIdx, magIdx, trigIdx, muzzleIdx, adsIdx] });
+
+  s.writeGlb(path.join(MODELS_DIR, 'm1014_shotgun.glb'));
+}
+
+function buildUSP45Pistol() {
+  const s = new GlbSceneBuilder();
+  const m = createWeaponMaterials(s);
+
+  const poly = new MeshPartBuilder();
+  const steel = new MeshPartBuilder();
+  const slide = new MeshPartBuilder();
+  const trit = new MeshPartBuilder();
+
+  // Polymer Frame + Underbarrel Tactical Light/Accessory Rail + Trigger Guard
+  poly.addChamferBox(0, -0.002, -0.035, 0.03, 0.022, 0.175, 0.003);
+  poly.addChamferBox(0, -0.062, 0.028, 0.031, 0.105, 0.046, 0.005, 0.22, 0, 0); // Checkered grip
+  poly.addChamferBox(0, -0.028, -0.02, 0.014, 0.005, 0.052, 0.001); // Trigger guard bottom
+  poly.addChamferBox(0, -0.017, -0.045, 0.014, 0.024, 0.006, 0.001); // Trigger guard front
+  // Threaded Match Barrel extending slightly past slide
+  steel.addCylinder(0, 0.019, -0.06, 0.0082, 0.0082, 0.16, 16, 'z', 0.6);
+
+  // Reciprocating Machined Steel Slide + Rear Serrations + 3-Dot Tritium Sights
+  slide.addChamferBox(0, 0.02, -0.032, 0.032, 0.028, 0.182, 0.004);
+  for (let i = 0; i < 6; i++) {
+    slide.addChamferBox(0, 0.02, 0.025 + i * 0.006, 0.0335, 0.022, 0.0025, 0.0005);
+  }
+  // Rear notch sights + Front blade (Aligned at Y = 0.039)
+  slide.addChamferBox(-0.0065, 0.038, 0.048, 0.005, 0.009, 0.012, 0.0008);
+  slide.addChamferBox(0.0065, 0.038, 0.048, 0.005, 0.009, 0.012, 0.0008);
+  slide.addChamferBox(0, 0.038, -0.112, 0.0035, 0.009, 0.012, 0.0006);
+  trit.addCylinder(-0.0065, 0.039, 0.0545, 0.0014, 0.0014, 0.001, 8, 'z');
+  trit.addCylinder(0.0065, 0.039, 0.0545, 0.0014, 0.0014, 0.001, 8, 'z');
+  trit.addCylinder(0, 0.039, -0.106, 0.0016, 0.0016, 0.001, 8, 'z');
+
+  // Detachable .45 ACP Magazine
+  const mag = new MeshPartBuilder();
+  mag.addChamferBox(0, -0.064, 0.029, 0.022, 0.105, 0.034, 0.002, 0.22, 0, 0);
+  mag.addChamferBox(0, -0.118, 0.041, 0.032, 0.01, 0.048, 0.002, 0.22, 0, 0);
+
+  const trig = new MeshPartBuilder();
+  trig.addChamferBox(0, -0.016, -0.012, 0.005, 0.018, 0.007, 0.0008, 0.22, 0, 0);
+
+  const slideIdx = s.addNode('SlideOrBolt', [
+    { part: slide, material: m.gunmetal },
+    { part: trit, material: m.tritium },
+  ], { isRoot: false });
+  const magIdx = s.addNode('Magazine', [{ part: mag, material: m.darkSteel }], { isRoot: false });
+  const trigIdx = s.addNode('Trigger', [{ part: trig, material: m.darkSteel }], { isRoot: false });
+  const muzzleIdx = s.addNode('Muzzle', [], { translation: [0, 0.019, -0.145], isRoot: false });
+  const adsIdx = s.addNode('ADS_Anchor', [], { translation: [0, 0.039, 0.14], isRoot: false });
+
+  s.addNode('Receiver', [
+    { part: poly, material: m.polymer },
+    { part: steel, material: m.chromeBolt },
+  ], { children: [slideIdx, magIdx, trigIdx, muzzleIdx, adsIdx] });
+
+  s.writeGlb(path.join(MODELS_DIR, 'usp45_pistol.glb'));
+}
+
+function buildMA1Carbine() {
+  // Authentic Myanmar Conflict Standard-Issue MA-1 Mk II 5.56mm Assault Rifle
+  const s = new GlbSceneBuilder();
+  const m = createWeaponMaterials(s);
+  const maBrownOlive = s.addMaterial('MA1PolymerFurniture', [0.22, 0.19, 0.14, 1.0], 0.12, 0.68);
+
+  const metal = new MeshPartBuilder();
+  const steel = new MeshPartBuilder();
+  const furn = new MeshPartBuilder();
+  const trit = new MeshPartBuilder();
+
+  // Milled/Stamped Receiver + Dust Cover
+  metal.addChamferBox(0, 0.014, 0.01, 0.04, 0.046, 0.24, 0.005);
+  metal.addEllipsoid(0, 0.036, 0.01, 0.019, 0.012, 0.118, 8, 14, 0, 1);
+  // Ribbed MA-1 Polymer Handguard + Gas Tube above Barrel
+  furn.addChamferBox(0, 0.012, -0.215, 0.044, 0.044, 0.21, 0.008);
+  for (let i = 0; i < 6; i++) {
+    furn.addChamferBox(0, 0.012, -0.14 - i * 0.028, 0.047, 0.038, 0.012, 0.002);
+  }
+  steel.addCylinder(0, 0.034, -0.215, 0.0085, 0.0085, 0.2, 14, 'z'); // Gas tube
+  steel.addCylinder(0, 0.014, -0.41, 0.01, 0.01, 0.36, 18, 'z', 0.58); // Barrel
+  steel.addCylinder(0, 0.014, -0.595, 0.013, 0.013, 0.045, 16, 'z', 0.62); // Flash hider
+
+  // Tubular Galil/MA-style Skeleton Buttstock + Cheek Rest + Pistol Grip
+  furn.addChamferBox(0, -0.075, 0.078, 0.033, 0.098, 0.044, 0.005, 0.24, 0, 0);
+  steel.addCylinder(0, 0.018, 0.225, 0.009, 0.009, 0.21, 12, 'z');
+  steel.addCylinder(0, -0.022, 0.225, 0.008, 0.008, 0.21, 12, 'z');
+  furn.addChamferBox(0, -0.004, 0.33, 0.038, 0.105, 0.024, 0.004);
+
+  // Rear Aperture Sight + Hooded Front Sight Post (Aligned at Y = 0.056)
+  metal.addChamferBox(-0.007, 0.053, 0.105, 0.004, 0.012, 0.014, 0.0008);
+  metal.addChamferBox(0.007, 0.053, 0.105, 0.004, 0.012, 0.014, 0.0008);
+  metal.addCylinder(0, 0.054, -0.51, 0.011, 0.011, 0.018, 16, 'z', 0.82); // Front hood
+  trit.addChamferBox(0, 0.055, -0.51, 0.0024, 0.009, 0.004, 0.0003);
+
+  // Upturned Galil/MA Bolt Carrier Handle
+  const bolt = new MeshPartBuilder();
+  bolt.addChamferBox(0.019, 0.022, -0.01, 0.008, 0.014, 0.068, 0.001);
+  bolt.addCylinder(0.028, 0.038, -0.03, 0.005, 0.005, 0.032, 10, 'y');
+
+  // 35-Round Curved Steel Magazine
+  const mag = new MeshPartBuilder();
+  mag.addCurvedMagazine(0, -0.032, -0.045, 0.025, 0.064, 0.175, 0.28);
+
+  const trig = new MeshPartBuilder();
+  trig.addChamferBox(0, -0.03, 0.04, 0.006, 0.02, 0.008, 0.001, 0.24, 0, 0);
+
+  const boltIdx = s.addNode('SlideOrBolt', [{ part: bolt, material: m.chromeBolt }], { isRoot: false });
+  const magIdx = s.addNode('Magazine', [{ part: mag, material: m.darkSteel }], { isRoot: false });
+  const trigIdx = s.addNode('Trigger', [{ part: trig, material: m.darkSteel }], { isRoot: false });
+  const muzzleIdx = s.addNode('Muzzle', [], { translation: [0, 0.014, -0.62], isRoot: false });
+  const adsIdx = s.addNode('ADS_Anchor', [], { translation: [0, 0.055, 0.16], isRoot: false });
+
+  s.addNode('Receiver', [
+    { part: metal, material: m.gunmetal },
+    { part: steel, material: m.darkSteel },
+    { part: furn, material: maBrownOlive },
+    { part: trit, material: m.tritium },
+  ], { children: [boltIdx, magIdx, trigIdx, muzzleIdx, adsIdx] });
+
+  s.writeGlb(path.join(MODELS_DIR, 'ma1_carbine.glb'));
+}
+
+function buildAK47Kalashnikov() {
+  // Iconic AKM / Type-81 7.62x39mm Assault Rifle with Laminated Teak/Redwood Furniture
+  const s = new GlbSceneBuilder();
+  const m = createWeaponMaterials(s);
+  const redwood = s.addMaterial('LaminatedRedwood', [0.44, 0.19, 0.09, 1.0], 0.08, 0.52);
+  const bakelite = s.addMaterial('BakeliteGrip', [0.36, 0.14, 0.08, 1.0], 0.12, 0.58);
+
+  const metal = new MeshPartBuilder();
+  const steel = new MeshPartBuilder();
+  const wood = new MeshPartBuilder();
+  const grip = new MeshPartBuilder();
+  const trit = new MeshPartBuilder();
+
+  // Stamped Steel AK Receiver + Ribbed Top Dust Cover
+  metal.addChamferBox(0, 0.012, 0.01, 0.039, 0.044, 0.245, 0.004);
+  metal.addEllipsoid(0, 0.034, 0.01, 0.019, 0.014, 0.12, 8, 14, 0, 1);
+  // Laminated Redwood Upper & Lower Handguard + Fixed Angled Wood Stock
+  wood.addChamferBox(0, 0.008, -0.2, 0.043, 0.036, 0.175, 0.008);
+  wood.addChamferBox(0, 0.032, -0.19, 0.034, 0.022, 0.145, 0.006);
+  wood.addChamferBox(0, -0.014, 0.235, 0.038, 0.082, 0.215, 0.008, -0.12, 0, 0);
+  grip.addChamferBox(0, -0.074, 0.078, 0.032, 0.096, 0.042, 0.005, 0.26, 0, 0);
+
+  // Barrel + Gas Block + Slanted AKM Compensator
+  steel.addCylinder(0, 0.012, -0.4, 0.0105, 0.0105, 0.36, 18, 'z', 0.58);
+  steel.addCylinder(0, 0.03, -0.305, 0.009, 0.009, 0.09, 12, 'z');
+  metal.addChamferBox(0, 0.022, -0.34, 0.02, 0.036, 0.028, 0.003); // 45-deg gas block
+  steel.addCylinder(0, 0.012, -0.59, 0.012, 0.012, 0.032, 14, 'z', 0.65);
+
+  // Tangent Rear Notch Sight + AK Winged Front Sight Post (Aligned at Y = 0.052)
+  metal.addChamferBox(0, 0.046, -0.085, 0.022, 0.012, 0.048, 0.002);
+  metal.addChamferBox(-0.006, 0.052, -0.065, 0.004, 0.007, 0.008, 0.0005);
+  metal.addChamferBox(0.006, 0.052, -0.065, 0.004, 0.007, 0.008, 0.0005);
+  metal.addChamferBox(0, 0.035, -0.555, 0.016, 0.042, 0.02, 0.002);
+  trit.addChamferBox(0, 0.052, -0.555, 0.0024, 0.008, 0.004, 0.0003);
+
+  const bolt = new MeshPartBuilder();
+  bolt.addChamferBox(0.019, 0.022, -0.015, 0.008, 0.014, 0.075, 0.001);
+  bolt.addCylinder(0.032, 0.022, -0.035, 0.0045, 0.0045, 0.022, 10, 'x');
+
+  // Deep-Curved 7.62x39mm Ribbed Steel Magazine
+  const mag = new MeshPartBuilder();
+  mag.addCurvedMagazine(0, -0.028, -0.048, 0.027, 0.068, 0.185, 0.38);
+
+  const trig = new MeshPartBuilder();
+  trig.addChamferBox(0, -0.028, 0.04, 0.006, 0.02, 0.008, 0.001, 0.24, 0, 0);
+
+  const boltIdx = s.addNode('SlideOrBolt', [{ part: bolt, material: m.chromeBolt }], { isRoot: false });
+  const magIdx = s.addNode('Magazine', [{ part: mag, material: m.darkSteel }], { isRoot: false });
+  const trigIdx = s.addNode('Trigger', [{ part: trig, material: m.darkSteel }], { isRoot: false });
+  const muzzleIdx = s.addNode('Muzzle', [], { translation: [0, 0.012, -0.61], isRoot: false });
+  const adsIdx = s.addNode('ADS_Anchor', [], { translation: [0, 0.052, 0.15], isRoot: false });
+
+  s.addNode('Receiver', [
+    { part: metal, material: m.gunmetal },
+    { part: steel, material: m.darkSteel },
+    { part: wood, material: redwood },
+    { part: grip, material: bakelite },
+    { part: trit, material: m.tritium },
+  ], { children: [boltIdx, magIdx, trigIdx, muzzleIdx, adsIdx] });
+
+  s.writeGlb(path.join(MODELS_DIR, 'ak47_kalashnikov.glb'));
+}
+
+function buildM249SAW() {
+  // Belt-Fed 100-Round Squad Automatic Light Machine Gun
+  const s = new GlbSceneBuilder();
+  const m = createWeaponMaterials(s);
+  const boxOlive = s.addMaterial('AmmoBoxOlive', [0.2, 0.28, 0.18, 1.0], 0.15, 0.68);
+
+  const metal = new MeshPartBuilder();
+  const steel = new MeshPartBuilder();
+  const poly = new MeshPartBuilder();
+  const glass = new MeshPartBuilder();
+  const reticle = new MeshPartBuilder();
+
+  // Heavy LMG Receiver + Top Feed Tray Cover + Perforated Barrel Shroud
+  metal.addChamferBox(0, 0.018, 0.0, 0.056, 0.062, 0.28, 0.006);
+  metal.addChamferBox(0, 0.052, -0.01, 0.05, 0.016, 0.21, 0.004); // Feed cover
+  metal.addPicatinnyRail(0, 0.062, 0.08, -0.09, 0.022);
+  metal.addChamferBox(0, 0.022, -0.25, 0.052, 0.048, 0.24, 0.006); // Heat shield shroud
+  steel.addCylinder(0, 0.024, -0.45, 0.013, 0.013, 0.34, 18, 'z', 0.55);
+  // Folding Bipod + Heavy Polymer Buttstock & Grip
+  steel.addCylinder(-0.028, -0.032, -0.32, 0.006, 0.006, 0.18, 10, 'z');
+  steel.addCylinder(0.028, -0.032, -0.32, 0.006, 0.006, 0.18, 10, 'z');
+  poly.addChamferBox(0, -0.078, 0.08, 0.036, 0.096, 0.046, 0.005, 0.22, 0, 0);
+  poly.addChamferBox(0, 0.004, 0.245, 0.048, 0.105, 0.21, 0.008);
+
+  // Holographic Optic on Top Feed Cover (Aligned at Y = 0.088)
+  metal.addChamferBox(0, 0.074, 0.01, 0.036, 0.016, 0.065, 0.002);
+  metal.addChamferBox(-0.018, 0.09, 0.01, 0.005, 0.028, 0.05, 0.001);
+  metal.addChamferBox(0.018, 0.09, 0.01, 0.005, 0.028, 0.05, 0.001);
+  metal.addChamferBox(0, 0.104, 0.01, 0.04, 0.005, 0.05, 0.001);
+  glass.addChamferBox(0, 0.088, 0.01, 0.03, 0.022, 0.002, 0.0003);
+  reticle.addCylinder(0, 0.088, 0.008, 0.0055, 0.0055, 0.0008, 18, 'z', 0.8);
+
+  const bolt = new MeshPartBuilder();
+  bolt.addChamferBox(0.03, 0.022, -0.02, 0.012, 0.016, 0.065, 0.002);
+
+  // 100-Round Olive Belt Box Magazine + Visible Brass 5.56mm Cartridge Belt!
+  const box = new MeshPartBuilder();
+  const belt = new MeshPartBuilder();
+  box.addChamferBox(-0.012, -0.078, -0.045, 0.098, 0.115, 0.125, 0.008);
+  for (let b = 0; b < 6; b++) {
+    belt.addCylinder(-0.042 + b * 0.005, -0.015 + b * 0.008, -0.045, 0.0042, 0.0042, 0.044, 8, 'z');
+  }
+
+  const trig = new MeshPartBuilder();
+  trig.addChamferBox(0, -0.034, 0.04, 0.006, 0.02, 0.008, 0.001, 0.2, 0, 0);
+
+  const boltIdx = s.addNode('SlideOrBolt', [{ part: bolt, material: m.chromeBolt }], { isRoot: false });
+  const magIdx = s.addNode('Magazine', [
+    { part: box, material: boxOlive },
+    { part: belt, material: m.brass },
+  ], { isRoot: false });
+  const trigIdx = s.addNode('Trigger', [{ part: trig, material: m.darkSteel }], { isRoot: false });
+  const muzzleIdx = s.addNode('Muzzle', [], { translation: [0, 0.024, -0.625], isRoot: false });
+  const adsIdx = s.addNode('ADS_Anchor', [], { translation: [0, 0.088, 0.16], isRoot: false });
+
+  s.addNode('Receiver', [
+    { part: metal, material: m.gunmetal },
+    { part: steel, material: m.darkSteel },
+    { part: poly, material: m.polymer },
+    { part: glass, material: m.opticGlass },
+    { part: reticle, material: m.reticleGlow },
+  ], { children: [boltIdx, magIdx, trigIdx, muzzleIdx, adsIdx] });
+
+  s.writeGlb(path.join(MODELS_DIR, 'm249_saw.glb'));
+}
+
+function buildRPG7LauncherAndRocket() {
+  // 1. RPG-7V2 Anti-Armor Launcher + Protruding PG-7V HEAT Warhead (Magazine node)
+  {
+    const s = new GlbSceneBuilder();
+    const m = createWeaponMaterials(s);
+    const woodWrap = s.addMaterial('RPGWoodShield', [0.42, 0.18, 0.09, 1.0], 0.08, 0.56);
+    const warheadOlive = s.addMaterial('PG7WarheadOlive', [0.24, 0.31, 0.18, 1.0], 0.28, 0.52);
+
+    const steel = new MeshPartBuilder();
+    const wood = new MeshPartBuilder();
+    const trit = new MeshPartBuilder();
+
+    // 40mm Steel Launch Tube + Rear Venturi Blast Cone
+    steel.addCylinder(0, 0.022, -0.02, 0.024, 0.024, 0.68, 20, 'z', 0.78);
+    wood.addCylinder(0, 0.022, 0.14, 0.032, 0.03, 0.28, 20, 'z'); // Wooden shoulder heat-shield
+    steel.addCylinder(0, 0.022, 0.38, 0.024, 0.048, 0.14, 20, 'z', 0.82); // Flared rear blast cone
+    steel.addCylinder(0, 0.022, -0.355, 0.03, 0.025, 0.03, 20, 'z', 0.78); // Front muzzle collar
+
+    // Twin RPG Pistol Grips (Front fire control grip + Rear support grip)
+    wood.addChamferBox(0, -0.062, -0.14, 0.03, 0.098, 0.038, 0.005, 0.18, 0, 0);
+    steel.addChamferBox(0, -0.028, -0.175, 0.014, 0.032, 0.045, 0.002);
+    wood.addChamferBox(0, -0.058, 0.04, 0.028, 0.09, 0.036, 0.005, 0.12, 0, 0);
+
+    // Ladder Front Iron Sight + Rear Sight Frame + PGO-7 Optical Scope (Matching Reference Image 3!)
+    steel.addChamferBox(-0.012, 0.062, -0.31, 0.003, 0.032, 0.014, 0.0005);
+    steel.addChamferBox(0.012, 0.062, -0.31, 0.003, 0.032, 0.014, 0.0005);
+    trit.addChamferBox(0, 0.072, -0.31, 0.003, 0.008, 0.004, 0.0003);
+    // PGO-7 Dovetail Mount & Optical Sight Housing above grips
+    steel.addChamferBox(-0.018, 0.056, -0.04, 0.012, 0.048, 0.055, 0.002);
+    steel.addCylinder(0, 0.082, -0.04, 0.015, 0.015, 0.115, 16, 'z', 0.82);
+    steel.addCylinder(0, 0.082, 0.028, 0.019, 0.015, 0.032, 16, 'z', 0.84); // Rubber eyecup
+    // Steel retaining bands on wood heat-shield
+    steel.addCylinder(0, 0.022, 0.02, 0.0335, 0.0335, 0.014, 18, 'z');
+    steel.addCylinder(0, 0.022, 0.25, 0.032, 0.032, 0.014, 18, 'z');
+
+    // Protruding Conical PG-7V HEAT Rocket Warhead (Magazine node — hidden when fired, inserted on reload!)
+    const rocket = new MeshPartBuilder();
+    const piezoTip = new MeshPartBuilder();
+    rocket.addCylinder(0, 0.022, -0.39, 0.02, 0.058, 0.11, 20, 'z');  // Rear taper cone
+    rocket.addCylinder(0, 0.022, -0.495, 0.058, 0.014, 0.12, 20, 'z'); // Front ballistic ogive cone
+    piezoTip.addCylinder(0, 0.022, -0.57, 0.014, 0.006, 0.035, 14, 'z'); // Piezo fuse tip
+
+    const trig = new MeshPartBuilder();
+    trig.addChamferBox(0, -0.024, -0.165, 0.006, 0.02, 0.008, 0.001, 0.2, 0, 0);
+
+    const magIdx = s.addNode('Magazine', [
+      { part: rocket, material: warheadOlive },
+      { part: piezoTip, material: m.brass },
+    ], { isRoot: false });
+    const trigIdx = s.addNode('Trigger', [{ part: trig, material: m.darkSteel }], { isRoot: false });
+    const muzzleIdx = s.addNode('Muzzle', [], { translation: [0, 0.022, -0.58], isRoot: false });
+    const adsIdx = s.addNode('ADS_Anchor', [], { translation: [0, 0.082, 0.15], isRoot: false });
+
+    s.addNode('Receiver', [
+      { part: steel, material: m.gunmetal },
+      { part: wood, material: woodWrap },
+      { part: trit, material: m.tritium },
+    ], { children: [magIdx, trigIdx, muzzleIdx, adsIdx] });
+
+    s.writeGlb(path.join(MODELS_DIR, 'rpg7_launcher.glb'));
+  }
+
+  // 2. Standalone In-Flight Fin-Stabilized PG-7V Rocket Projectile (-Z nose forward)
+  {
+    const s = new GlbSceneBuilder();
+    const warheadOlive = s.addMaterial('PG7Body', [0.24, 0.31, 0.18, 1.0], 0.3, 0.5);
+    const steel = s.addMaterial('PG7Fins', [0.18, 0.2, 0.22, 1.0], 0.85, 0.35);
+    const exhaust = s.addMaterial('RocketPlume', [1.0, 0.55, 0.12, 1.0], 0.0, 0.1, [3.2, 1.4, 0.2]);
+
+    const body = new MeshPartBuilder();
+    const fins = new MeshPartBuilder();
+    const flame = new MeshPartBuilder();
+
+    body.addCylinder(0, 0, -0.22, 0.062, 0.01, 0.22, 18, 'z');
+    body.addCylinder(0, 0, -0.04, 0.022, 0.062, 0.14, 18, 'z');
+    fins.addCylinder(0, 0, 0.18, 0.018, 0.018, 0.32, 12, 'z');
+    // 4 Stabilizer Tail Fins
+    fins.addChamferBox(0, 0, 0.3, 0.22, 0.004, 0.09, 0.0005);
+    fins.addChamferBox(0, 0, 0.3, 0.004, 0.22, 0.09, 0.0005);
+    flame.addCylinder(0, 0, 0.44, 0.045, 0.005, 0.24, 12, 'z');
+
+    s.addNode('PG7Rocket', [
+      { part: body, material: warheadOlive },
+      { part: fins, material: steel },
+      { part: flame, material: exhaust },
+    ]);
+    s.writeGlb(path.join(MODELS_DIR, 'pg7_rocket.glb'));
+  }
+}
+
+function buildPKMMachineGun() {
+  // PKM 7.62x54mmR General Purpose Belt-Fed Machine Gun
+  const s = new GlbSceneBuilder();
+  const m = createWeaponMaterials(s);
+  const walnut = s.addMaterial('PKMLaminatedStock', [0.45, 0.2, 0.09, 1.0], 0.08, 0.54);
+  const boxGreen = s.addMaterial('PKMSteelAmmoBox', [0.19, 0.26, 0.17, 1.0], 0.45, 0.52);
+
+  const metal = new MeshPartBuilder();
+  const steel = new MeshPartBuilder();
+  const wood = new MeshPartBuilder();
+  const trit = new MeshPartBuilder();
+
+  metal.addChamferBox(0, 0.018, 0.0, 0.052, 0.058, 0.3, 0.005);
+  metal.addChamferBox(0, 0.05, 0.0, 0.046, 0.014, 0.24, 0.004); // Top feed cover
+  // Skeletonized PKM Wooden Buttstock & Pistol Grip + Top Carry Handle
+  wood.addChamferBox(0, 0.01, 0.27, 0.036, 0.034, 0.25, 0.006, -0.06, 0, 0);
+  wood.addChamferBox(0, -0.045, 0.27, 0.034, 0.028, 0.24, 0.006, 0.12, 0, 0);
+  wood.addChamferBox(0, -0.015, 0.385, 0.04, 0.115, 0.028, 0.005);
+  wood.addChamferBox(0, -0.075, 0.09, 0.032, 0.092, 0.042, 0.005, 0.22, 0, 0);
+  wood.addCylinder(0.02, 0.072, -0.14, 0.009, 0.009, 0.075, 10, 'z'); // Carry handle
+
+  // Long Fluted Heavy Barrel + Gas Regulator + SlottedPKM Flash Hider + Bipod
+  steel.addCylinder(0, 0.024, -0.39, 0.0135, 0.012, 0.5, 20, 'z', 0.55);
+  steel.addCylinder(0, 0.002, -0.28, 0.01, 0.01, 0.28, 14, 'z');
+  steel.addCylinder(0, 0.024, -0.66, 0.015, 0.013, 0.055, 16, 'z', 0.65);
+  steel.addCylinder(-0.026, -0.035, -0.45, 0.0055, 0.0055, 0.22, 10, 'z');
+  steel.addCylinder(0.026, -0.035, -0.45, 0.0055, 0.0055, 0.22, 10, 'z');
+
+  // Iron Sights (Aligned at Y = 0.066)
+  metal.addChamferBox(-0.007, 0.064, 0.08, 0.004, 0.012, 0.014, 0.0005);
+  metal.addChamferBox(0.007, 0.064, 0.08, 0.004, 0.012, 0.014, 0.0005);
+  metal.addChamferBox(0, 0.048, -0.6, 0.016, 0.036, 0.018, 0.002);
+  trit.addChamferBox(0, 0.066, -0.6, 0.0025, 0.008, 0.004, 0.0003);
+
+  const bolt = new MeshPartBuilder();
+  bolt.addChamferBox(0.028, 0.022, -0.02, 0.012, 0.016, 0.07, 0.002);
+
+  const box = new MeshPartBuilder();
+  const belt = new MeshPartBuilder();
+  box.addChamferBox(0, -0.086, -0.05, 0.105, 0.125, 0.13, 0.01);
+  for (let b = 0; b < 6; b++) {
+    belt.addCylinder(0.042 - b * 0.005, -0.02 + b * 0.008, -0.05, 0.0048, 0.0048, 0.054, 8, 'z');
+  }
+
+  const trig = new MeshPartBuilder();
+  trig.addChamferBox(0, -0.032, 0.05, 0.006, 0.02, 0.008, 0.001, 0.2, 0, 0);
+
+  const boltIdx = s.addNode('SlideOrBolt', [{ part: bolt, material: m.chromeBolt }], { isRoot: false });
+  const magIdx = s.addNode('Magazine', [
+    { part: box, material: boxGreen },
+    { part: belt, material: m.brass },
+  ], { isRoot: false });
+  const trigIdx = s.addNode('Trigger', [{ part: trig, material: m.darkSteel }], { isRoot: false });
+  const muzzleIdx = s.addNode('Muzzle', [], { translation: [0, 0.024, -0.69], isRoot: false });
+  const adsIdx = s.addNode('ADS_Anchor', [], { translation: [0, 0.066, 0.15], isRoot: false });
+
+  s.addNode('Receiver', [
+    { part: metal, material: m.gunmetal },
+    { part: steel, material: m.darkSteel },
+    { part: wood, material: walnut },
+    { part: trit, material: m.tritium },
+  ], { children: [boltIdx, magIdx, trigIdx, muzzleIdx, adsIdx] });
+
+  s.writeGlb(path.join(MODELS_DIR, 'pkm_mg.glb'));
+}
+
+function buildGlock19Pistol() {
+  // Glock-19 Style Striker-Fired 9x19mm Pistol (Matching Reference Image 3!)
+  const s = new GlbSceneBuilder();
+  const m = createWeaponMaterials(s);
+
+  const poly = new MeshPartBuilder();
+  const slide = new MeshPartBuilder();
+  const barrel = new MeshPartBuilder();
+  const trit = new MeshPartBuilder();
+
+  // Polymer Frame + Accessory Rail + Squared Glock Trigger Guard + Stippled Grip
+  poly.addChamferBox(0, -0.002, -0.032, 0.029, 0.019, 0.168, 0.0025);
+  poly.addChamferBox(0, -0.06, 0.028, 0.03, 0.102, 0.046, 0.005, 0.26, 0, 0);
+  poly.addChamferBox(0, -0.027, -0.018, 0.014, 0.005, 0.048, 0.001);
+  poly.addChamferBox(0, -0.016, -0.041, 0.014, 0.023, 0.006, 0.001);
+  barrel.addCylinder(0, 0.018, -0.038, 0.0075, 0.0075, 0.162, 16, 'z', 0.62);
+
+  // Squared Matte-Nitride Slide with Front & Rear Serrations
+  slide.addChamferBox(0, 0.019, -0.032, 0.03, 0.026, 0.172, 0.003);
+  for (let i = 0; i < 6; i++) {
+    slide.addChamferBox(0, 0.019, 0.018 + i * 0.0055, 0.0312, 0.021, 0.0022, 0.0004);
+    slide.addChamferBox(0, 0.019, -0.095 + i * 0.0055, 0.0312, 0.021, 0.0022, 0.0004);
+  }
+  // Glock U-Notch Rear + White/Tritium Front Dot (Aligned at Y = 0.036)
+  slide.addChamferBox(-0.006, 0.035, 0.044, 0.0045, 0.008, 0.01, 0.0005);
+  slide.addChamferBox(0.006, 0.035, 0.044, 0.0045, 0.008, 0.01, 0.0005);
+  slide.addChamferBox(0, 0.035, -0.108, 0.0035, 0.008, 0.01, 0.0005);
+  trit.addCylinder(0, 0.036, -0.103, 0.0016, 0.0016, 0.001, 8, 'z');
+
+  const mag = new MeshPartBuilder();
+  mag.addChamferBox(0, -0.062, 0.029, 0.022, 0.102, 0.034, 0.002, 0.26, 0, 0);
+  mag.addChamferBox(0, -0.114, 0.042, 0.031, 0.009, 0.048, 0.002, 0.26, 0, 0);
+
+  const trig = new MeshPartBuilder();
+  trig.addChamferBox(0, -0.015, -0.012, 0.005, 0.018, 0.007, 0.0008, 0.22, 0, 0);
+
+  const slideIdx = s.addNode('SlideOrBolt', [
+    { part: slide, material: m.darkSteel },
+    { part: trit, material: m.tritium },
+  ], { isRoot: false });
+  const magIdx = s.addNode('Magazine', [{ part: mag, material: m.polymer }], { isRoot: false });
+  const trigIdx = s.addNode('Trigger', [{ part: trig, material: m.polymer }], { isRoot: false });
+  const muzzleIdx = s.addNode('Muzzle', [], { translation: [0, 0.018, -0.122], isRoot: false });
+  const adsIdx = s.addNode('ADS_Anchor', [], { translation: [0, 0.036, 0.14], isRoot: false });
+
+  s.addNode('Receiver', [
+    { part: poly, material: m.polymer },
+    { part: barrel, material: m.gunmetal },
+  ], { children: [slideIdx, magIdx, trigIdx, muzzleIdx, adsIdx] });
+
+  s.writeGlb(path.join(MODELS_DIR, 'glock19_pistol.glb'));
+}
+
+function buildSVDMarksman() {
+  // Semi-Automatic SVD / Designated Marksman Sniper Rifle with PSO-1 Telescopic Optic
+  const s = new GlbSceneBuilder();
+  const m = createWeaponMaterials(s);
+  const wood = s.addMaterial('SVDLaminatedWood', [0.42, 0.18, 0.09, 1.0], 0.08, 0.55);
+
+  const metal = new MeshPartBuilder();
+  const steel = new MeshPartBuilder();
+  const furn = new MeshPartBuilder();
+  const glass = new MeshPartBuilder();
+  const reticle = new MeshPartBuilder();
+
+  metal.addChamferBox(0, 0.015, 0.02, 0.038, 0.044, 0.25, 0.004);
+  furn.addChamferBox(0, 0.014, -0.24, 0.04, 0.042, 0.28, 0.006); // Long vented handguard
+  // Skeletonized Thumbhole Stock + Cheek Pad
+  furn.addChamferBox(0, 0.008, 0.25, 0.034, 0.028, 0.24, 0.005);
+  furn.addChamferBox(0, -0.055, 0.25, 0.034, 0.028, 0.24, 0.005, 0.08, 0, 0);
+  furn.addChamferBox(0, -0.022, 0.365, 0.038, 0.105, 0.024, 0.004);
+  furn.addChamferBox(0, -0.068, 0.11, 0.032, 0.088, 0.04, 0.005, 0.18, 0, 0);
+  furn.addChamferBox(0, 0.032, 0.24, 0.038, 0.024, 0.09, 0.004); // Cheek riser
+
+  steel.addCylinder(0, 0.016, -0.52, 0.011, 0.0095, 0.48, 20, 'z', 0.55);
+  steel.addCylinder(0, 0.016, -0.78, 0.013, 0.013, 0.065, 16, 'z', 0.65); // Long SVD slotted flash hider
+
+  // PSO-1 Telescopic Scope (Aligned at Y = 0.076)
+  metal.addChamferBox(-0.016, 0.048, 0.02, 0.01, 0.046, 0.065, 0.002);
+  metal.addCylinder(0, 0.076, 0.01, 0.015, 0.015, 0.22, 20, 'z', 0.85);
+  metal.addCylinder(0, 0.076, -0.115, 0.015, 0.022, 0.055, 20, 'z', 0.86);
+  metal.addCylinder(0, 0.076, 0.135, 0.019, 0.015, 0.045, 18, 'z', 0.85);
+  glass.addCylinder(0, 0.076, 0.15, 0.016, 0.016, 0.002, 18, 'z');
+  reticle.addChamferBox(0, 0.076, 0.148, 0.024, 0.0005, 0.0005, 0);
+  reticle.addChamferBox(0, 0.076, 0.148, 0.0005, 0.024, 0.0005, 0);
+
+  const bolt = new MeshPartBuilder();
+  bolt.addChamferBox(0.02, 0.022, 0.01, 0.009, 0.015, 0.072, 0.001);
+
+  const mag = new MeshPartBuilder();
+  mag.addChamferBox(0, -0.052, -0.045, 0.026, 0.078, 0.088, 0.003, 0.12, 0, 0);
+
+  const trig = new MeshPartBuilder();
+  trig.addChamferBox(0, -0.032, 0.065, 0.006, 0.02, 0.008, 0.001, 0.2, 0, 0);
+
+  const boltIdx = s.addNode('SlideOrBolt', [{ part: bolt, material: m.chromeBolt }], { isRoot: false });
+  const magIdx = s.addNode('Magazine', [{ part: mag, material: m.darkSteel }], { isRoot: false });
+  const trigIdx = s.addNode('Trigger', [{ part: trig, material: m.darkSteel }], { isRoot: false });
+  const muzzleIdx = s.addNode('Muzzle', [], { translation: [0, 0.016, -0.815], isRoot: false });
+  const adsIdx = s.addNode('ADS_Anchor', [], { translation: [0, 0.076, 0.21], isRoot: false });
+
+  s.addNode('Receiver', [
+    { part: metal, material: m.gunmetal },
+    { part: steel, material: m.darkSteel },
+    { part: furn, material: wood },
+    { part: glass, material: m.opticGlass },
+    { part: reticle, material: m.reticleGlow },
+  ], { children: [boltIdx, magIdx, trigIdx, muzzleIdx, adsIdx] });
+
+  s.writeGlb(path.join(MODELS_DIR, 'svd_marksman.glb'));
+}
+
+function buildM79GrenadeLauncher() {
+  // Classic 40mm Break-Action Jungle Grenade Launcher ("Thumper") + 40mm HE Round
+  {
+    const s = new GlbSceneBuilder();
+    const m = createWeaponMaterials(s);
+    const walnut = s.addMaterial('M79WalnutStock', [0.39, 0.19, 0.1, 1.0], 0.08, 0.56);
+    const goldDome = s.addMaterial('40mmHEDome', [0.84, 0.66, 0.2, 1.0], 0.88, 0.24);
+
+    const wood = new MeshPartBuilder();
+    const receiver = new MeshPartBuilder();
+    const barrel = new MeshPartBuilder();
+    const trit = new MeshPartBuilder();
+
+    receiver.addChamferBox(0, 0.008, 0.02, 0.048, 0.052, 0.095, 0.006);
+    wood.addChamferBox(0, -0.032, 0.175, 0.044, 0.092, 0.24, 0.012, -0.18, 0, 0);
+    wood.addChamferBox(0, -0.008, -0.145, 0.052, 0.038, 0.18, 0.01); // Forend
+
+    // Wide-bore 40mm Break-Action Aluminum Barrel + Ladder Leaf Sight (Aligned at Y = 0.072)
+    barrel.addCylinder(0, 0.024, -0.185, 0.025, 0.025, 0.34, 22, 'z', 0.82);
+    barrel.addChamferBox(0, 0.058, -0.12, 0.022, 0.034, 0.008, 0.001);
+    trit.addChamferBox(0, 0.072, -0.33, 0.003, 0.009, 0.004, 0.0003);
+
+    const shellCasing = new MeshPartBuilder();
+    const shellNose = new MeshPartBuilder();
+    shellCasing.addCylinder(0, 0.024, -0.04, 0.02, 0.02, 0.055, 16, 'z');
+    shellNose.addEllipsoid(0, 0.024, -0.075, 0.0195, 0.0195, 0.032, 10, 16);
+
+    const trig = new MeshPartBuilder();
+    trig.addChamferBox(0, -0.028, 0.035, 0.006, 0.02, 0.008, 0.001, 0.2, 0, 0);
+
+    const boltIdx = s.addNode('SlideOrBolt', [
+      { part: barrel, material: m.gunmetal },
+      { part: trit, material: m.tritium },
+    ], { isRoot: false });
+    const magIdx = s.addNode('Magazine', [
+      { part: shellCasing, material: m.polymer },
+      { part: shellNose, material: goldDome },
+    ], { isRoot: false });
+    const trigIdx = s.addNode('Trigger', [{ part: trig, material: m.darkSteel }], { isRoot: false });
+    const muzzleIdx = s.addNode('Muzzle', [], { translation: [0, 0.024, -0.36], isRoot: false });
+    const adsIdx = s.addNode('ADS_Anchor', [], { translation: [0, 0.072, 0.14], isRoot: false });
+
+    s.addNode('Receiver', [
+      { part: receiver, material: m.darkSteel },
+      { part: wood, material: walnut },
+    ], { children: [boltIdx, magIdx, trigIdx, muzzleIdx, adsIdx] });
+
+    s.writeGlb(path.join(MODELS_DIR, 'm79_launcher.glb'));
+  }
+
+  // Standalone 40mm Arcing HE Grenade Projectile
+  {
+    const s = new GlbSceneBuilder();
+    const olive = s.addMaterial('40mmBody', [0.22, 0.29, 0.18, 1.0], 0.4, 0.45);
+    const gold = s.addMaterial('40mmOgive', [0.86, 0.68, 0.2, 1.0], 0.9, 0.22);
+    const b = new MeshPartBuilder();
+    const g = new MeshPartBuilder();
+    b.addCylinder(0, 0, 0.03, 0.022, 0.022, 0.06, 14, 'z');
+    g.addEllipsoid(0, 0, -0.015, 0.022, 0.022, 0.042, 10, 14);
+    s.addNode('M79Grenade', [
+      { part: b, material: olive },
+      { part: g, material: gold },
+    ]);
+    s.writeGlb(path.join(MODELS_DIR, 'm79_grenade.glb'));
+  }
+}
+
+// ============================================================================
+// 4. Organic Smooth-Normal 3D Human Soldiers (Myanmar Army & EAO)
+//    + Articulated First-Person Human Arms & Hands Rig
+// ============================================================================
+function buildHumanHeadParts(headSkin, headHair, headEye) {
+  // Smooth organic neck lofted into lower jaw & sculpted human cranium
+  headSkin.addLoftedLimb([
+    { x: 0, y: -0.01, z: 0.012, rx: 0.058, rz: 0.058 },
+    { x: 0, y: 0.035, z: 0.008, rx: 0.052, rz: 0.053 },
+    { x: 0, y: 0.072, z: -0.008, rx: 0.076, rz: 0.086 },
+    { x: 0, y: 0.115, z: -0.006, rx: 0.094, rz: 0.104 },
+    { x: 0, y: 0.165, z: 0.0, rx: 0.096, rz: 0.106 },
+    { x: 0, y: 0.215, z: 0.008, rx: 0.074, rz: 0.084 },
+    { x: 0, y: 0.242, z: 0.012, rx: 0.032, rz: 0.036 },
+  ], 18, true);
+
+  // Cheekbones, chin contour, sculpted nose & nostrils, lips, brow ridge, and human ears
+  headSkin.addEllipsoid(0, 0.068, -0.078, 0.036, 0.024, 0.028, 8, 12); // Chin
+  headSkin.addEllipsoid(-0.052, 0.118, -0.076, 0.032, 0.026, 0.025, 8, 10); // Cheek L
+  headSkin.addEllipsoid(0.052, 0.118, -0.076, 0.032, 0.026, 0.025, 8, 10);  // Cheek R
+  headSkin.addChamferBox(0, 0.128, -0.106, 0.022, 0.042, 0.026, 0.008, -0.2, 0, 0); // Nose bridge
+  headSkin.addEllipsoid(0, 0.112, -0.114, 0.016, 0.012, 0.014, 8, 10); // Nose tip
+  headSkin.addEllipsoid(0, 0.091, -0.096, 0.024, 0.009, 0.012, 6, 10); // Lips
+  headSkin.addEllipsoid(-0.096, 0.128, 0.004, 0.016, 0.03, 0.02, 8, 10); // Ear L
+  headSkin.addEllipsoid(0.096, 0.128, 0.004, 0.016, 0.03, 0.02, 8, 10);  // Ear R
+
+  // Expressive eyes, eyebrows & hairline
+  headEye.addEllipsoid(-0.035, 0.144, -0.099, 0.012, 0.008, 0.008, 8, 10);
+  headEye.addEllipsoid(0.035, 0.144, -0.099, 0.012, 0.008, 0.008, 8, 10);
+  headHair.addChamferBox(-0.035, 0.16, -0.103, 0.032, 0.006, 0.01, 0.002, 0, 0, -0.06);
+  headHair.addChamferBox(0.035, 0.16, -0.103, 0.032, 0.006, 0.01, 0.002, 0, 0, 0.06);
+  headHair.addEllipsoid(0, 0.158, 0.018, 0.099, 0.102, 0.104, 10, 16, 0.05, 1.0);
+}
+
+/**
+ * Multi-Joint 11-Bone Rigged 3D Human Character Builder with 4 Distinct Role Variations per Faction!
+ * Roles: 'RIFLEMAN' | 'HEAVY' | 'SQUAD_LEADER' | 'SUPPORT'
+ * Hierarchy:
+ *   Pelvis (y=0.94)
+ *     ├─ Torso (+ Role Backpack, Tactical Vest, Belt, Pouches)
+ *     │   ├─ Head (Southeast Asian face + Role Helmet/Cap/Boonie + Comms/Glasses)
+ *     │   ├─ LeftArm (Shoulder) -> LeftForeArm (Elbow + Gloved Hand)
+ *     │   └─ RightArm (Shoulder) -> RightForeArm (Elbow + Gloved Hand + Role Weapon)
+ *     ├─ LeftLeg (Hip) -> LeftShin (Knee + Calf + Boot)
+ *     └─ RightLeg (Hip) -> RightShin (Knee + Calf + Boot)
+ */
+function buildHumanSoldierRole(faction, role, outFile) {
+  const isTatmadaw = faction === 'TATMADAW';
+  const s = new GlbSceneBuilder();
+
+  // Slight Southeast Asian natural skin tone variation across roles
+  const skinShift = role === 'SQUAD_LEADER' ? -0.025 : role === 'SUPPORT' ? 0.02 : 0;
+  const skinMat = s.addMaterial(
+    'HumanSkin',
+    [0.7 + skinShift, 0.51 + skinShift * 0.8, 0.37 + skinShift * 0.6, 1.0],
+    0.03,
+    0.58
+  );
+  const darkHairMat = s.addMaterial('HairAndEyes', [0.07, 0.06, 0.06, 1.0], 0.08, 0.78);
+  const uniformMat = s.addMaterial(
+    isTatmadaw ? 'TatmadawCamoUniform' : 'EAOCamoUniform',
+    [0.88, 0.9, 0.86, 1.0],
+    0.04,
+    0.85
+  );
+  const vestMat = s.addMaterial(
+    isTatmadaw ? 'OliveWebbingRig' : 'EAOTacticalRig',
+    isTatmadaw
+      ? [0.19, 0.28, 0.15, 1.0]
+      : role === 'RIFLEMAN' || role === 'SUPPORT'
+        ? [0.42, 0.36, 0.25, 1.0] // Coyote/Tan MOLLE carrier & kneepads (like Image 1 & 4!)
+        : [0.18, 0.2, 0.17, 1.0],
+    0.08,
+    0.74
+  );
+  const packMat = s.addMaterial(
+    'TacticalBackpack',
+    isTatmadaw ? [0.17, 0.25, 0.14, 1.0] : [0.34, 0.3, 0.21, 1.0],
+    0.06,
+    0.82
+  );
+  const gloveMat = s.addMaterial(
+    'TacticalGloves',
+    isTatmadaw ? [0.16, 0.2, 0.14, 1.0] : [0.52, 0.44, 0.32, 1.0], // Tan tactical combat gloves on EAO!
+    0.05,
+    0.76
+  );
+  const headgearMat = s.addMaterial(
+    isTatmadaw ? 'PASGTOliveHelmet' : 'JungleBoonieHat',
+    isTatmadaw
+      ? [0.2, 0.29, 0.16, 1.0]
+      : role === 'SUPPORT'
+        ? [0.54, 0.48, 0.36, 1.0] // High-cut tan bump helmet (Image 4!)
+        : [0.85, 0.88, 0.84, 1.0],
+    isTatmadaw || role === 'SUPPORT' ? 0.2 : 0.04,
+    0.58
+  );
+  const badgeMat = s.addMaterial(
+    'FictionalInsignia',
+    isTatmadaw ? [0.84, 0.68, 0.2, 1.0] : [0.22, 0.62, 0.36, 1.0],
+    0.14,
+    0.52
+  );
+  const bootMat = s.addMaterial('JungleBoots', [0.11, 0.11, 0.115, 1.0], 0.18, 0.6);
+  const gunSteelMat = s.addMaterial('RifleSteel', [0.12, 0.13, 0.15, 1.0], 0.88, 0.34);
+  const rifleFurnitureMat = s.addMaterial(
+    'RifleHandguard',
+    isTatmadaw ? [0.25, 0.2, 0.14, 1.0] : [0.42, 0.19, 0.1, 1.0],
+    0.1,
+    0.64
+  );
+
+  // 1. Head + Role-Specific Headgear, Comms Headset, Boom Mic & Eye Protection
+  const hSkin = new MeshPartBuilder();
+  const hHair = new MeshPartBuilder();
+  const hEye = new MeshPartBuilder();
+  const hHat = new MeshPartBuilder();
+  const hGear = new MeshPartBuilder();
+  buildHumanHeadParts(hSkin, hHair, hEye);
+
+  if (isTatmadaw) {
+    if (role === 'SQUAD_LEADER') {
+      // Tactical Patrol Cap + Comms Headset & Boom Mic
+      hHat.addCylinder(0, 0.195, 0.005, 0.102, 0.1, 0.065, 18, 'y');
+      hHat.addChamferBox(0, 0.172, -0.115, 0.135, 0.012, 0.068, 0.004, 0.15, 0, 0);
+      hGear.addCylinder(-0.106, 0.13, 0.004, 0.028, 0.028, 0.026, 12, 'x');
+      hGear.addCylinder(0.106, 0.13, 0.004, 0.028, 0.028, 0.026, 12, 'x');
+      hGear.addChamferBox(-0.065, 0.095, -0.075, 0.008, 0.008, 0.09, 0.002, 0.15, -0.45, 0);
+    } else {
+      // PASGT Military Helmet + Chinstrap (+ Ballistic Goggles on Heavy!)
+      hHat.addEllipsoid(0, 0.178, 0.008, 0.118, 0.098, 0.126, 14, 20, -0.1, 1.0);
+      hHat.addChamferBox(0, 0.168, -0.112, 0.18, 0.02, 0.035, 0.006, -0.2, 0, 0);
+      hGear.addChamferBox(-0.088, 0.096, -0.025, 0.009, 0.095, 0.013, 0.002, 0.25, 0, -0.18);
+      hGear.addChamferBox(0.088, 0.096, -0.025, 0.009, 0.095, 0.013, 0.002, 0.25, 0, 0.18);
+      if (role === 'HEAVY') {
+        hGear.addChamferBox(0, 0.195, -0.115, 0.155, 0.038, 0.032, 0.008); // Helmet goggles
+      }
+    }
+  } else {
+    if (role === 'SQUAD_LEADER') {
+      // Curved-Brim Camo Cap + Over-Ear Peltor Headset + Boom Mic + Neck Gaiter (Reference Image 1!)
+      hHat.addEllipsoid(0, 0.185, 0.006, 0.103, 0.082, 0.108, 12, 18, -0.05, 1.0);
+      hHat.addChamferBox(0, 0.166, -0.122, 0.132, 0.01, 0.075, 0.004, 0.18, 0, 0);
+      hGear.addCylinder(-0.108, 0.13, 0.004, 0.03, 0.03, 0.028, 12, 'x');
+      hGear.addCylinder(0.108, 0.13, 0.004, 0.03, 0.03, 0.028, 12, 'x');
+      hGear.addChamferBox(-0.06, 0.092, -0.08, 0.007, 0.007, 0.095, 0.002, 0.15, -0.45, 0);
+      hGear.addCylinder(0, 0.032, 0.005, 0.078, 0.068, 0.048, 16, 'y'); // Neck gaiter
+    } else if (role === 'SUPPORT') {
+      // High-Cut FAST Bump Helmet + NVG Mount + Tactical Sunglasses + Ear-Pro (Reference Image 4!)
+      hHat.addEllipsoid(0, 0.182, 0.006, 0.112, 0.088, 0.12, 12, 18, 0.02, 1.0);
+      hGear.addChamferBox(0, 0.205, -0.116, 0.038, 0.032, 0.028, 0.004); // NVG Shroud
+      hGear.addChamferBox(0, 0.144, -0.102, 0.132, 0.026, 0.022, 0.006); // Dark ballistic glasses
+      hGear.addCylinder(-0.106, 0.13, 0.004, 0.028, 0.028, 0.026, 12, 'x');
+      hGear.addCylinder(0.106, 0.13, 0.004, 0.028, 0.028, 0.026, 12, 'x');
+    } else {
+      // Wide-Brim Jungle Boonie Hat + Neck Scarf
+      hHat.addCylinder(0, 0.184, 0.004, 0.178, 0.168, 0.016, 22, 'y');
+      hHat.addCylinder(0, 0.22, 0.004, 0.104, 0.094, 0.068, 18, 'y');
+      hGear.addCylinder(0, 0.032, 0.005, 0.074, 0.065, 0.038, 16, 'y');
+    }
+  }
+
+  const headIdx = s.addNode(
+    'Head',
+    [
+      { part: hSkin, material: skinMat },
+      { part: hHair, material: darkHairMat },
+      { part: hEye, material: darkHairMat },
+      { part: hHat, material: headgearMat },
+      { part: hGear, material: bootMat },
+    ],
+    { translation: [0, 0.5, 0], isRoot: false }
+  );
+
+  // 2. Two-Segment Articulated Human Arms: UpperArm (Shoulder) -> ForeArm (Elbow + Gloved Hand + Role Weapon)
+  const makeArticulatedArm = (side, withWeapon) => {
+    const upperSleeve = new MeshPartBuilder();
+    const patch = new MeshPartBuilder();
+    upperSleeve.addLoftedLimb([
+      { x: 0, y: 0.03, z: 0, rx: 0.066, rz: 0.068 },
+      { x: side * 0.008, y: -0.05, z: 0, rx: 0.068, rz: 0.07 },
+      { x: side * 0.005, y: -0.18, z: 0, rx: 0.056, rz: 0.058 },
+      { x: 0, y: -0.26, z: 0, rx: 0.054, rz: 0.054 },
+    ], 14, true);
+
+    if (side < 0) {
+      patch.addChamferBox(side * 0.052, -0.1, 0, 0.018, 0.065, 0.052, 0.004);
+    }
+
+    // ForeArm node (Pivot at Elbow: y = -0.26, extending along -Z in combat ready pose!)
+    const foreSkin = new MeshPartBuilder();
+    const foreGlove = new MeshPartBuilder();
+    foreSkin.addCylinder(0, 0, -0.11, 0.046, 0.036, 0.21, 14, 'z');
+    foreGlove.addChamferBox(0, -0.004, -0.23, 0.048, 0.048, 0.075, 0.014); // Full-finger combat glove
+
+    const forePrims = [
+      { part: foreSkin, material: skinMat },
+      { part: foreGlove, material: gloveMat },
+    ];
+
+    if (withWeapon) {
+      const wSteel = new MeshPartBuilder();
+      const wFurn = new MeshPartBuilder();
+      if (role === 'HEAVY') {
+        // Carry RPG-7 Launcher + PG-7V Warhead!
+        wSteel.addCylinder(-0.04, 0.04, -0.32, 0.024, 0.024, 0.68, 14, 'z');
+        wFurn.addCylinder(-0.04, 0.04, -0.72, 0.056, 0.012, 0.22, 14, 'z');
+      } else if (role === 'SUPPORT') {
+        // Carry PKM / M249 Squad Machine Gun with Box Mag!
+        wSteel.addChamferBox(-0.04, 0.02, -0.34, 0.048, 0.065, 0.56, 0.006);
+        wSteel.addCylinder(-0.04, 0.03, -0.74, 0.013, 0.013, 0.28, 12, 'z');
+        wFurn.addChamferBox(-0.04, -0.07, -0.36, 0.095, 0.11, 0.12, 0.008);
+      } else {
+        // Carry MA-1 / AKM / HK416 Rifle
+        wSteel.addChamferBox(-0.04, 0.02, -0.32, 0.038, 0.058, 0.44, 0.005);
+        wFurn.addChamferBox(-0.04, 0.02, -0.46, 0.042, 0.048, 0.18, 0.006);
+        wFurn.addChamferBox(-0.04, 0.0, -0.08, 0.036, 0.082, 0.16, 0.006);
+        wSteel.addCylinder(-0.04, 0.028, -0.66, 0.011, 0.011, 0.26, 12, 'z');
+        wFurn.addCurvedMagazine(-0.04, -0.01, -0.34, 0.024, 0.056, 0.15, 0.28);
+      }
+      forePrims.push(
+        { part: wSteel, material: gunSteelMat },
+        { part: wFurn, material: rifleFurnitureMat }
+      );
+    }
+
+    const foreIdx = s.addNode(side > 0 ? 'RightForeArm' : 'LeftForeArm', forePrims, {
+      translation: [0, -0.26, 0],
+      isRoot: false,
+    });
+
+    const upperPrims = [{ part: upperSleeve, material: uniformMat }];
+    if (side < 0) upperPrims.push({ part: patch, material: badgeMat });
+
+    return s.addNode(side > 0 ? 'RightArm' : 'LeftArm', upperPrims, {
+      translation: [side * 0.205, 0.42, 0],
+      children: [foreIdx],
+      isRoot: false,
+    });
+  };
+  const leftArmIdx = makeArticulatedArm(-1, false);
+  const rightArmIdx = makeArticulatedArm(1, true);
+
+  // 3. Two-Segment Articulated Human Legs: Thigh (Hip) -> Shin (Knee + Calf + Kneepad + Combat Boot)
+  const makeArticulatedLeg = (side) => {
+    const thigh = new MeshPartBuilder();
+    thigh.addLoftedLimb([
+      { x: 0, y: 0.02, z: 0, rx: 0.094, rz: 0.098 },
+      { x: 0, y: -0.22, z: 0, rx: 0.086, rz: 0.09 },
+      { x: 0, y: -0.43, z: -0.008, rx: 0.072, rz: 0.075 },
+    ], 14, true);
+    thigh.addChamferBox(side * 0.072, -0.22, 0, 0.032, 0.14, 0.11, 0.008);
+
+    const shinPants = new MeshPartBuilder();
+    const shinBoots = new MeshPartBuilder();
+    const shinPad = new MeshPartBuilder();
+
+    shinPants.addLoftedLimb([
+      { x: 0, y: 0.01, z: 0, rx: 0.072, rz: 0.074 },
+      { x: 0, y: -0.16, z: 0.006, rx: 0.075, rz: 0.078 },
+      { x: 0, y: -0.34, z: 0, rx: 0.058, rz: 0.06 },
+    ], 14, true);
+
+    // Molded Tactical Kneepad
+    shinPad.addEllipsoid(0, -0.01, -0.068, 0.054, 0.058, 0.028, 8, 10);
+
+    shinBoots.addLoftedLimb([
+      { x: 0, y: -0.33, z: 0, rx: 0.056, rz: 0.058 },
+      { x: 0, y: -0.44, z: -0.01, rx: 0.054, rz: 0.064 },
+      { x: 0, y: -0.5, z: -0.02, rx: 0.058, rz: 0.07 },
+    ], 12, true);
+    shinBoots.addChamferBox(0, -0.475, -0.048, 0.094, 0.072, 0.225, 0.022);
+
+    const shinIdx = s.addNode(
+      side > 0 ? 'RightShin' : 'LeftShin',
+      [
+        { part: shinPants, material: uniformMat },
+        { part: shinPad, material: vestMat },
+        { part: shinBoots, material: bootMat },
+      ],
+      { translation: [0, -0.43, 0], isRoot: false }
+    );
+
+    return s.addNode(
+      side > 0 ? 'RightLeg' : 'LeftLeg',
+      [{ part: thigh, material: uniformMat }],
+      { translation: [side * 0.106, 0, 0], children: [shinIdx], isRoot: false }
+    );
+  };
+  const leftLegIdx = makeArticulatedLeg(-1);
+  const rightLegIdx = makeArticulatedLeg(1);
+
+  // 4. Torso + Tactical Vest + Role-Specific Backpack (Assault Pack / RPG Quiver / Radio / Frame Pack)
+  const tunic = new MeshPartBuilder();
+  const rig = new MeshPartBuilder();
+  const pack = new MeshPartBuilder();
+  const torsoSkin = new MeshPartBuilder();
+
+  const shoulderWidth = role === 'HEAVY' ? 0.22 : 0.202;
+  tunic.addLoftedLimb([
+    { x: 0, y: -0.02, z: 0, rx: 0.154, rz: 0.104 },
+    { x: 0, y: 0.12, z: 0, rx: 0.162, rz: 0.112 },
+    { x: 0, y: 0.28, z: -0.005, rx: 0.184, rz: 0.126 },
+    { x: 0, y: 0.43, z: 0, rx: shoulderWidth, rz: 0.122 },
+    { x: 0, y: 0.5, z: 0.005, rx: 0.122, rz: 0.088 },
+  ], 18, true);
+
+  torsoSkin.addCylinder(0, 0.49, -0.025, 0.056, 0.064, 0.05, 12, 'y');
+  rig.addLoftedLimb([
+    { x: 0, y: 0.09, z: 0, rx: 0.172, rz: 0.124 },
+    { x: 0, y: 0.28, z: -0.005, rx: 0.192, rz: 0.136 },
+    { x: 0, y: 0.41, z: 0, rx: 0.168, rz: 0.128 },
+  ], 16, false);
+
+  for (const xOff of [-0.098, -0.032, 0.032, 0.098]) {
+    rig.addChamferBox(xOff, 0.19, -0.142, 0.055, 0.125, 0.044, 0.008);
+  }
+  rig.addCylinder(0, 0.03, 0, 0.168, 0.165, 0.058, 16, 'y');
+
+  // Role-Distinctive Backpacks!
+  if (role === 'HEAVY') {
+    pack.addChamferBox(0, 0.27, 0.175, 0.28, 0.34, 0.15, 0.028);
+    // Spare RPG Warheads protruding out top of backpack!
+    pack.addCylinder(-0.065, 0.52, 0.175, 0.032, 0.012, 0.22, 10, 'y');
+    pack.addCylinder(0.065, 0.52, 0.175, 0.032, 0.012, 0.22, 10, 'y');
+  } else if (role === 'SUPPORT') {
+    pack.addChamferBox(0, 0.29, 0.185, 0.31, 0.42, 0.17, 0.032); // Large heavy sustainment pack
+    pack.addCylinder(0, 0.06, 0.175, 0.065, 0.065, 0.32, 12, 'x'); // Bedroll
+  } else if (role === 'SQUAD_LEADER') {
+    pack.addChamferBox(0, 0.27, 0.16, 0.24, 0.3, 0.12, 0.024); // Field radio pack + long whip antenna
+    rig.addCylinder(0.095, 0.58, 0.16, 0.004, 0.002, 0.36, 6, 'y');
+  } else {
+    pack.addChamferBox(0, 0.27, 0.165, 0.25, 0.31, 0.135, 0.028); // Standard tactical assault pack
+  }
+
+  const torsoIdx = s.addNode(
+    'Torso',
+    [
+      { part: tunic, material: uniformMat },
+      { part: torsoSkin, material: skinMat },
+      { part: rig, material: vestMat },
+      { part: pack, material: packMat },
+    ],
+    { children: [headIdx, leftArmIdx, rightArmIdx], isRoot: false }
+  );
+
+  const pelvisPart = new MeshPartBuilder();
+  pelvisPart.addLoftedLimb([
+    { x: 0, y: -0.11, z: 0, rx: 0.156, rz: 0.104 },
+    { x: 0, y: -0.03, z: 0, rx: 0.162, rz: 0.11 },
+    { x: 0, y: 0.03, z: 0, rx: 0.154, rz: 0.105 },
+  ], 16, true);
+
+  s.addNode('Pelvis', [{ part: pelvisPart, material: uniformMat }], {
+    translation: [0, 0.94, 0],
+    children: [torsoIdx, leftLegIdx, rightLegIdx],
+  });
+
+  s.writeGlb(path.join(MODELS_DIR, outFile));
+}
+
+function buildFirstPersonHumanArms() {
+  const s = new GlbSceneBuilder();
+  const skinMat = s.addMaterial('FPSkinMaterial', [0.71, 0.51, 0.37, 1.0], 0.03, 0.56);
+  const sleeveMat = s.addMaterial('FPSleeveFabric', [0.88, 0.9, 0.86, 1.0], 0.04, 0.84);
+  const gloveMat = s.addMaterial('FPGloveMaterial', [0.11, 0.115, 0.12, 1.0], 0.18, 0.65);
+  const watchMat = s.addMaterial('TacticalWatch', [0.06, 0.07, 0.08, 1.0], 0.75, 0.25);
+
+  const makeFPArm = (side, name) => {
+    const skin = new MeshPartBuilder();
+    const sleeve = new MeshPartBuilder();
+    const glove = new MeshPartBuilder();
+    const watch = new MeshPartBuilder();
+
+    // Sculpted Palm, Half-Finger Combat Glove & 5 Articulated Human Skin Fingers at (0,0,0)
+    glove.addChamferBox(0, 0.0, 0.02, 0.052, 0.03, 0.072, 0.01);
+    for (let i = 0; i < 4; i++) {
+      const fx = -0.018 + i * 0.012;
+      skin.addChamferBox(fx, 0.002, -0.026, 0.0105, 0.013, 0.034, 0.004, 0.24, 0, 0);
+      skin.addChamferBox(fx, 0.015, -0.046, 0.0095, 0.012, 0.026, 0.004, 0.88, 0, 0);
+    }
+    // Opposable Human Thumb wrapping top/side of handguard or grip
+    skin.addChamferBox(-side * 0.028, 0.016, -0.008, 0.014, 0.014, 0.038, 0.005, 0.18, side * 0.38, 0);
+    skin.addChamferBox(-side * 0.018, 0.024, -0.032, 0.012, 0.012, 0.024, 0.004, 0.32, side * 0.18, 0);
+
+    // Muscular Human Forearm + Tactical Wristwatch + Camo Uniform Sleeve extending clearly in view!
+    skin.addChamferBox(side * 0.018, -0.014, 0.11, 0.056, 0.05, 0.155, 0.018, -0.1, -side * 0.14, 0);
+    if (side < 0) {
+      watch.addChamferBox(-0.004, -0.004, 0.06, 0.06, 0.054, 0.024, 0.007, -0.1, 0.12, 0);
+    }
+    sleeve.addChamferBox(side * 0.038, -0.028, 0.195, 0.072, 0.068, 0.048, 0.014, -0.12, -side * 0.16, 0);
+    sleeve.addChamferBox(side * 0.075, -0.058, 0.32, 0.082, 0.078, 0.25, 0.024, -0.14, -side * 0.18, 0);
+
+    const prims = [
+      { part: skin, material: skinMat },
+      { part: glove, material: gloveMat },
+      { part: sleeve, material: sleeveMat },
+    ];
+    if (side < 0) prims.push({ part: watch, material: watchMat });
+
+    s.addNode(name, prims);
+  };
+
+  makeFPArm(-1, 'LeftArm');
+  makeFPArm(1, 'RightArm');
+  s.writeGlb(path.join(MODELS_DIR, 'fp_human_arms.glb'));
+}
+
+// ============================================================================
+// 5. Urban Battlefield Vehicles & Destructible/Cover Props
+// ============================================================================
+function buildAPCVehicle() {
+  const s = new GlbSceneBuilder();
+  const armor = s.addMaterial('NATOArmorGreen', [0.2, 0.23, 0.18, 1.0], 0.38, 0.58);
+  const darkMetal = s.addMaterial('UndercarriageSteel', [0.1, 0.11, 0.12, 1.0], 0.82, 0.42);
+  const rubber = s.addMaterial('OffroadTireRubber', [0.07, 0.075, 0.08, 1.0], 0.05, 0.88);
+  const lamp = s.addMaterial('HeadlightGlow', [1.0, 0.92, 0.72, 1.0], 0.2, 0.1, [1.8, 1.5, 1.0]);
+
+  const hull = new MeshPartBuilder();
+  const steel = new MeshPartBuilder();
+  const tires = new MeshPartBuilder();
+  const lights = new MeshPartBuilder();
+
+  // Lower & Upper Sloped 8x8 Armored Hull (~6.8m long x 2.7m wide x 2.4m tall)
+  hull.addChamferBox(0, 1.05, 0, 2.65, 1.15, 6.4, 0.18);
+  hull.addChamferBox(0, 1.55, 0.25, 2.35, 0.65, 5.2, 0.16);
+  hull.addChamferBox(0, 1.12, -3.22, 2.45, 0.72, 0.85, 0.12, 0.38, 0, 0); // Sloped glacis plate
+  // Unmanned 30mm Turret + Autocannon
+  hull.addChamferBox(0, 2.15, -0.35, 1.35, 0.58, 1.65, 0.12);
+  steel.addCylinder(0, 2.18, -2.15, 0.065, 0.05, 2.2, 16, 'z');
+  steel.addChamferBox(-0.75, 2.16, -0.85, 0.22, 0.22, 0.35, 0.03); // Smoke dischargers
+  steel.addChamferBox(0.75, 2.16, -0.85, 0.22, 0.22, 0.35, 0.03);
+  // 8 Heavy Armored Wheels (4 axles)
+  for (const zOff of [-2.25, -0.78, 0.78, 2.25]) {
+    for (const side of [-1, 1]) {
+      tires.addCylinder(side * 1.28, 0.56, zOff, 0.56, 0.56, 0.42, 20, 'x');
+      steel.addCylinder(side * 1.32, 0.56, zOff, 0.3, 0.3, 0.45, 14, 'x');
+    }
+  }
+  lights.addChamferBox(-0.92, 1.25, -3.52, 0.22, 0.12, 0.06, 0.01);
+  lights.addChamferBox(0.92, 1.25, -3.52, 0.22, 0.12, 0.06, 0.01);
+
+  s.addNode('APC_Root', [
+    { part: hull, material: armor },
+    { part: steel, material: darkMetal },
+    { part: tires, material: rubber },
+    { part: lights, material: lamp },
+  ]);
+  s.writeGlb(path.join(MODELS_DIR, 'apc_vehicle.glb'));
+}
+
+function buildProps() {
+  // 1. Corrugated Shipping Container (2.44m x 2.59m x 6.06m)
+  {
+    const s = new GlbSceneBuilder();
+    const paint = s.addMaterial('CargoRustBlue', [0.14, 0.24, 0.34, 1.0], 0.48, 0.62);
+    const frameMat = s.addMaterial('ContainerFrame', [0.1, 0.15, 0.2, 1.0], 0.7, 0.48);
+    const body = new MeshPartBuilder();
+    const frame = new MeshPartBuilder();
+    body.addChamferBox(0, 1.3, 0, 2.38, 2.52, 5.98, 0.03);
+    for (let z = -2.7; z <= 2.7; z += 0.36) {
+      body.addChamferBox(-1.2, 1.3, z, 0.04, 2.38, 0.16, 0.008);
+      body.addChamferBox(1.2, 1.3, z, 0.04, 2.38, 0.16, 0.008);
+    }
+    // Locking vertical door bars
+    for (const x of [-0.75, -0.25, 0.25, 0.75]) {
+      frame.addCylinder(x, 1.3, 3.01, 0.022, 0.022, 2.35, 8, 'y');
+      frame.addCylinder(x, 1.3, -3.01, 0.022, 0.022, 2.35, 8, 'y');
+    }
+    s.addNode('ShippingContainer', [
+      { part: body, material: paint },
+      { part: frame, material: frameMat },
+    ]);
+    s.writeGlb(path.join(MODELS_DIR, 'shipping_container.glb'));
+  }
+
+  // 2. Concrete Jersey Barrier (2.8m wide x 1.05m tall x 0.65m base)
+  {
+    const s = new GlbSceneBuilder();
+    const conc = s.addMaterial('WeatheredConcrete', [0.46, 0.47, 0.45, 1.0], 0.05, 0.9);
+    const rebar = s.addMaterial('RustyRebar', [0.34, 0.19, 0.12, 1.0], 0.75, 0.65);
+    const b = new MeshPartBuilder();
+    const r = new MeshPartBuilder();
+    b.addChamferBox(0, 0.16, 0, 2.8, 0.32, 0.66, 0.03);
+    b.addChamferBox(0, 0.56, 0, 2.8, 0.52, 0.42, 0.04);
+    b.addChamferBox(0, 0.92, 0, 2.8, 0.26, 0.26, 0.03);
+    r.addCylinder(-0.85, 1.08, 0, 0.018, 0.018, 0.14, 8, 'y');
+    r.addCylinder(0.85, 1.08, 0, 0.018, 0.018, 0.14, 8, 'y');
+    s.addNode('JerseyBarrier', [
+      { part: b, material: conc },
+      { part: r, material: rebar },
+    ]);
+    s.writeGlb(path.join(MODELS_DIR, 'jersey_barrier.glb'));
+  }
+
+  // 3. Destructible Tactical Supply Crate (1.0m x 0.9m x 1.0m)
+  {
+    const s = new GlbSceneBuilder();
+    const wood = s.addMaterial('TacticalCrateOlive', [0.31, 0.28, 0.19, 1.0], 0.12, 0.78);
+    const steel = s.addMaterial('CrateCornerSteel', [0.14, 0.15, 0.16, 1.0], 0.85, 0.38);
+    const c = new MeshPartBuilder();
+    const f = new MeshPartBuilder();
+    c.addChamferBox(0, 0.45, 0, 0.96, 0.88, 0.96, 0.02);
+    f.addChamferBox(0, 0.88, 0, 1.0, 0.06, 1.0, 0.01);
+    f.addChamferBox(0, 0.04, 0, 1.0, 0.06, 1.0, 0.01);
+    for (const sx of [-0.48, 0.48]) {
+      for (const sz of [-0.48, 0.48]) {
+        f.addChamferBox(sx, 0.45, sz, 0.07, 0.9, 0.07, 0.008);
+      }
+    }
+    s.addNode('DestructibleCrate', [
+      { part: c, material: wood },
+      { part: f, material: steel },
+    ]);
+    s.writeGlb(path.join(MODELS_DIR, 'destructible_crate.glb'));
+  }
+
+  // 4. Explosive Fuel Barrel (0.62m dia x 0.94m tall)
+  {
+    const s = new GlbSceneBuilder();
+    const red = s.addMaterial('HazardDrumRed', [0.68, 0.13, 0.1, 1.0], 0.55, 0.44);
+    const stripe = s.addMaterial('HazardStripeYellow', [0.86, 0.66, 0.14, 1.0], 0.35, 0.48);
+    const drum = new MeshPartBuilder();
+    const band = new MeshPartBuilder();
+    drum.addCylinder(0, 0.47, 0, 0.29, 0.29, 0.92, 22, 'y');
+    band.addCylinder(0, 0.47, 0, 0.302, 0.302, 0.16, 22, 'y');
+    drum.addCylinder(0, 0.74, 0, 0.305, 0.305, 0.035, 22, 'y');
+    drum.addCylinder(0, 0.2, 0, 0.305, 0.305, 0.035, 22, 'y');
+    s.addNode('ExplosiveBarrel', [
+      { part: drum, material: red },
+      { part: band, material: stripe },
+    ]);
+    s.writeGlb(path.join(MODELS_DIR, 'explosive_barrel.glb'));
+  }
+
+  // 5. Local War Sandbag Bunker Emplacement (2.9m wide x 1.05m tall x 0.95m deep)
+  {
+    const s = new GlbSceneBuilder();
+    const burlap = s.addMaterial('SandbagBurlap', [0.54, 0.46, 0.32, 1.0], 0.04, 0.92);
+    const timber = s.addMaterial('BunkerTimber', [0.32, 0.22, 0.14, 1.0], 0.06, 0.85);
+    const bags = new MeshPartBuilder();
+    const wood = new MeshPartBuilder();
+    for (let row = 0; row < 4; row++) {
+      const y = 0.13 + row * 0.24;
+      const count = row % 2 === 0 ? 4 : 3;
+      const startX = -((count - 1) * 0.64) * 0.5;
+      for (let i = 0; i < count; i++) {
+        const x = startX + i * 0.64;
+        const z = Math.abs(x) > 0.7 ? 0.16 : 0;
+        bags.addEllipsoid(x, y, z, 0.35, 0.14, 0.24, 8, 12);
+      }
+    }
+    wood.addCylinder(-1.25, 0.55, 0.22, 0.055, 0.055, 1.1, 8, 'y');
+    wood.addCylinder(1.25, 0.55, 0.22, 0.055, 0.055, 1.1, 8, 'y');
+    s.addNode('SandbagBunker', [
+      { part: bags, material: burlap },
+      { part: wood, material: timber },
+    ]);
+    s.writeGlb(path.join(MODELS_DIR, 'sandbag_bunker.glb'));
+  }
+
+  // 6. 6x6 Olive Military Troop Transport Truck (2.55m wide x 2.95m tall x 6.4m long)
+  {
+    const s = new GlbSceneBuilder();
+    const olive = s.addMaterial('TruckOlivePaint', [0.21, 0.27, 0.17, 1.0], 0.32, 0.62);
+    const canvas = s.addMaterial('TroopCanopyKhaki', [0.36, 0.33, 0.24, 1.0], 0.05, 0.88);
+    const steel = s.addMaterial('TruckChassisSteel', [0.11, 0.12, 0.13, 1.0], 0.78, 0.45);
+    const tire = s.addMaterial('TruckRubber', [0.07, 0.075, 0.08, 1.0], 0.05, 0.9);
+    const glass = s.addMaterial('Windshield', [0.15, 0.28, 0.34, 0.55], 0.2, 0.08, [0, 0, 0], true);
+
+    const pBody = new MeshPartBuilder();
+    const pCanopy = new MeshPartBuilder();
+    const pSteel = new MeshPartBuilder();
+    const pTire = new MeshPartBuilder();
+    const pGlass = new MeshPartBuilder();
+
+    pSteel.addChamferBox(0, 0.82, 0, 2.25, 0.36, 6.2, 0.04);             // Chassis frame
+    pBody.addChamferBox(0, 1.65, -2.05, 2.38, 1.45, 1.95, 0.1);          // Cab
+    pBody.addChamferBox(0, 1.25, -2.85, 2.28, 0.78, 0.85, 0.08);         // Engine hood
+    pGlass.addChamferBox(0, 1.95, -3.02, 2.05, 0.58, 0.06, 0.01, -0.18, 0, 0); // Windshield
+    pBody.addChamferBox(0, 1.32, 1.05, 2.48, 0.72, 3.95, 0.05);          // Rear troop bed sides
+    pCanopy.addChamferBox(0, 2.25, 1.05, 2.44, 1.28, 3.9, 0.28);         // Arched canvas canopy
+
+    for (const zOff of [-2.15, 0.85, 2.15]) {
+      for (const side of [-1, 1]) {
+        pTire.addCylinder(side * 1.18, 0.54, zOff, 0.54, 0.54, 0.38, 18, 'x');
+        pSteel.addCylinder(side * 1.21, 0.54, zOff, 0.26, 0.26, 0.41, 12, 'x');
+      }
+    }
+
+    s.addNode('MilitaryTruck', [
+      { part: pBody, material: olive },
+      { part: pCanopy, material: canvas },
+      { part: pSteel, material: steel },
+      { part: pTire, material: tire },
+      { part: pGlass, material: glass },
+    ]);
+    s.writeGlb(path.join(MODELS_DIR, 'military_truck.glb'));
+  }
+
+  // 7. Tropical Banyan / Teak Jungle Tree & Coconut Palm
+  {
+    const s = new GlbSceneBuilder();
+    const barkMat = s.addMaterial('TropicalBark', [0.28, 0.21, 0.15, 1.0], 0.03, 0.92);
+    const leafDark = s.addMaterial('JungleCanopyDeep', [0.12, 0.28, 0.11, 1.0], 0.04, 0.78);
+    const leafBright = s.addMaterial('JungleCanopySunlit', [0.19, 0.38, 0.14, 1.0], 0.05, 0.72);
+
+    const trunk = new MeshPartBuilder();
+    const c1 = new MeshPartBuilder();
+    const c2 = new MeshPartBuilder();
+
+    trunk.addCylinder(0, 2.1, 0, 0.42, 0.24, 4.2, 12, 'y');
+    trunk.addCylinder(-0.55, 3.9, 0.2, 0.18, 0.1, 1.8, 8, 'y');
+    trunk.addCylinder(0.6, 4.1, -0.25, 0.17, 0.09, 1.8, 8, 'y');
+
+    c1.addEllipsoid(0, 5.2, 0, 2.6, 1.65, 2.5, 10, 14);
+    c1.addEllipsoid(-1.4, 4.6, 0.8, 1.75, 1.25, 1.7, 9, 12);
+    c2.addEllipsoid(1.35, 4.8, -0.7, 1.85, 1.3, 1.8, 9, 12);
+    c2.addEllipsoid(0.2, 6.2, 0.2, 1.7, 1.15, 1.65, 9, 12);
+
+    s.addNode('JungleTree', [
+      { part: trunk, material: barkMat },
+      { part: c1, material: leafDark },
+      { part: c2, material: leafBright },
+    ]);
+    s.writeGlb(path.join(MODELS_DIR, 'jungle_tree.glb'));
+  }
+
+  {
+    const s = new GlbSceneBuilder();
+    const trunkMat = s.addMaterial('PalmTrunk', [0.34, 0.27, 0.19, 1.0], 0.03, 0.9);
+    const frondMat = s.addMaterial('PalmFronds', [0.16, 0.36, 0.13, 1.0], 0.06, 0.68);
+    const trunk = new MeshPartBuilder();
+    const fronds = new MeshPartBuilder();
+
+    for (let seg = 0; seg < 7; seg++) {
+      const y = 0.45 + seg * 0.85;
+      const leanX = Math.sin(seg * 0.18) * 0.38;
+      const r = 0.24 - seg * 0.018;
+      trunk.addCylinder(leanX, y, 0, r, r * 0.92, 0.92, 10, 'y');
+    }
+    const topX = Math.sin(6 * 0.18) * 0.38;
+    const topY = 6.15;
+    for (let f = 0; f < 8; f++) {
+      const ang = (f / 8) * Math.PI * 2;
+      const fx = topX + Math.cos(ang) * 1.35;
+      const fz = Math.sin(ang) * 1.35;
+      fronds.addChamferBox(fx, topY - 0.18, fz, 0.52, 0.08, 2.55, 0.03, 0.36, -ang + Math.PI * 0.5, 0);
+    }
+
+    s.addNode('TropicalPalm', [
+      { part: trunk, material: trunkMat },
+      { part: fronds, material: frondMat },
+    ]);
+    s.writeGlb(path.join(MODELS_DIR, 'tropical_palm.glb'));
+  }
+
+  // 8. Traditional Rural Myanmar Teak-Stilt Village House (7.2m wide x 5.8m deep x 5.4m tall)
+  {
+    const s = new GlbSceneBuilder();
+    const teak = s.addMaterial('VillageTeakTimber', [0.36, 0.23, 0.14, 1.0], 0.04, 0.84);
+    const bambooMat = s.addMaterial('WovenBambooWall', [0.58, 0.47, 0.3, 1.0], 0.03, 0.88);
+    const roofMat = s.addMaterial('ThatchZincRoof', [0.38, 0.34, 0.25, 1.0], 0.28, 0.68);
+
+    const posts = new MeshPartBuilder();
+    const walls = new MeshPartBuilder();
+    const roof = new MeshPartBuilder();
+
+    // 9 Sturdy Wooden Stilts raising living deck to y = 1.45m
+    for (const sx of [-3.1, 0, 3.1]) {
+      for (const sz of [-2.4, 0, 2.4]) {
+        posts.addCylinder(sx, 0.75, sz, 0.14, 0.14, 1.5, 10, 'y');
+      }
+    }
+    posts.addChamferBox(0, 1.48, 0, 6.8, 0.18, 5.4, 0.02);    // Elevated wooden plank floor
+    posts.addChamferBox(0, 1.48, 3.2, 3.2, 0.14, 1.2, 0.02);  // Front veranda porch
+    for (let st = 0; st < 5; st++) {
+      posts.addChamferBox(0, 0.25 + st * 0.26, 4.3 - st * 0.24, 1.6, 0.1, 0.28, 0.01); // Porch stairs
+    }
+
+    // Woven Bamboo & Timber Cabin Walls (with open front doorway & side windows)
+    walls.addChamferBox(0, 2.85, -2.55, 6.5, 2.55, 0.16, 0.02);   // Back wall
+    walls.addChamferBox(-3.2, 2.85, 0, 0.16, 2.55, 5.1, 0.02);    // West wall
+    walls.addChamferBox(3.2, 2.85, 0, 0.16, 2.55, 5.1, 0.02);     // East wall
+    walls.addChamferBox(-2.05, 2.85, 2.55, 2.4, 2.55, 0.16, 0.02); // Front wall L
+    walls.addChamferBox(2.05, 2.85, 2.55, 2.4, 2.55, 0.16, 0.02);  // Front wall R (leaves 1.7m doorway!)
+
+    // Pitched Gable Roof
+    roof.addChamferBox(-1.95, 4.55, 0, 4.3, 0.14, 6.2, 0.02, 0, 0, 0.42);
+    roof.addChamferBox(1.95, 4.55, 0, 4.3, 0.14, 6.2, 0.02, 0, 0, -0.42);
+
+    s.addNode('MyanmarStiltHouse', [
+      { part: posts, material: teak },
+      { part: walls, material: bambooMat },
+      { part: roof, material: roofMat },
+    ]);
+    s.writeGlb(path.join(MODELS_DIR, 'stilt_house.glb'));
+  }
+
+  // 9. Jungle River Timber Crossing Bridge (4.4m wide x 18.0m long)
+  {
+    const s = new GlbSceneBuilder();
+    const darkWood = s.addMaterial('BridgeHeavyTimber', [0.3, 0.2, 0.12, 1.0], 0.04, 0.86);
+    const ropeMat = s.addMaterial('BridgeHempRope', [0.56, 0.46, 0.3, 1.0], 0.02, 0.92);
+    const wood = new MeshPartBuilder();
+    const rope = new MeshPartBuilder();
+
+    wood.addChamferBox(-1.7, -0.18, 0, 0.32, 0.32, 18.0, 0.03);
+    wood.addChamferBox(1.7, -0.18, 0, 0.32, 0.32, 18.0, 0.03);
+    for (let z = -8.6; z <= 8.6; z += 0.58) {
+      wood.addChamferBox(0, 0.04, z, 4.2, 0.12, 0.48, 0.015);
+    }
+    for (const z of [-8.2, -4.1, 0, 4.1, 8.2]) {
+      for (const side of [-2.0, 2.0]) {
+        wood.addCylinder(side, -1.2, z, 0.16, 0.16, 4.6, 10, 'y'); // Riverbed pilings + rail posts
+      }
+    }
+    rope.addCylinder(-2.0, 0.95, 0, 0.04, 0.04, 17.6, 8, 'z');
+    rope.addCylinder(2.0, 0.95, 0, 0.04, 0.04, 17.6, 8, 'z');
+
+    s.addNode('WoodenBridge', [
+      { part: wood, material: darkWood },
+      { part: rope, material: ropeMat },
+    ]);
+    s.writeGlb(path.join(MODELS_DIR, 'wooden_bridge.glb'));
+  }
+
+  // 10. Military Camp Guard Watchtower (4.2m x 4.2m base, 8.2m tall) & Pitched Command Tent
+  {
+    const s = new GlbSceneBuilder();
+    const timber = s.addMaterial('TowerTimber', [0.31, 0.22, 0.14, 1.0], 0.05, 0.85);
+    const zinc = s.addMaterial('TowerZincRoof', [0.34, 0.37, 0.38, 1.0], 0.58, 0.45);
+    const frame = new MeshPartBuilder();
+    const roof = new MeshPartBuilder();
+
+    for (const sx of [-1.8, 1.8]) {
+      for (const sz of [-1.8, 1.8]) {
+        frame.addCylinder(sx, 3.8, sz, 0.15, 0.13, 7.6, 10, 'y');
+      }
+    }
+    frame.addChamferBox(0, 4.6, 0, 4.1, 0.22, 4.1, 0.02); // Sniper deck at y=4.6m
+    frame.addChamferBox(0, 5.25, -1.95, 4.1, 1.1, 0.18, 0.02);
+    frame.addChamferBox(-1.95, 5.25, 0, 0.18, 1.1, 4.1, 0.02);
+    frame.addChamferBox(1.95, 5.25, 0, 0.18, 1.1, 4.1, 0.02);
+    roof.addChamferBox(0, 7.75, 0, 4.6, 0.2, 4.6, 0.03);
+
+    s.addNode('Watchtower', [
+      { part: frame, material: timber },
+      { part: roof, material: zinc },
+    ]);
+    s.writeGlb(path.join(MODELS_DIR, 'watchtower.glb'));
+  }
+
+  {
+    const s = new GlbSceneBuilder();
+    const canvas = s.addMaterial('MilitaryTentOlive', [0.22, 0.29, 0.19, 1.0], 0.04, 0.9);
+    const poleMat = s.addMaterial('TentPoles', [0.25, 0.22, 0.18, 1.0], 0.25, 0.7);
+    const tent = new MeshPartBuilder();
+    const poles = new MeshPartBuilder();
+
+    tent.addChamferBox(0, 1.05, 0, 4.8, 2.1, 7.4, 0.04);
+    tent.addChamferBox(-1.3, 2.55, 0, 2.8, 0.16, 7.6, 0.02, 0, 0, 0.46);
+    tent.addChamferBox(1.3, 2.55, 0, 2.8, 0.16, 7.6, 0.02, 0, 0, -0.46);
+    poles.addCylinder(0, 1.55, -3.75, 0.06, 0.06, 3.1, 8, 'y');
+    poles.addCylinder(0, 1.55, 3.75, 0.06, 0.06, 3.1, 8, 'y');
+
+    s.addNode('MilitaryTent', [
+      { part: tent, material: canvas },
+      { part: poles, material: poleMat },
+    ]);
+    s.writeGlb(path.join(MODELS_DIR, 'military_tent.glb'));
+  }
+
+  // 11. Village Stone Water Well & Ancient Mossy Jungle Ruin Wall
+  {
+    const s = new GlbSceneBuilder();
+    const stone = s.addMaterial('WellMasonry', [0.42, 0.41, 0.38, 1.0], 0.04, 0.92);
+    const wood = s.addMaterial('WellTimber', [0.33, 0.22, 0.14, 1.0], 0.04, 0.86);
+    const w = new MeshPartBuilder();
+    const t = new MeshPartBuilder();
+    w.addCylinder(0, 0.48, 0, 0.92, 0.92, 0.96, 18, 'y', 0.76);
+    t.addCylinder(-0.82, 1.45, 0, 0.06, 0.06, 1.9, 8, 'y');
+    t.addCylinder(0.82, 1.45, 0, 0.06, 0.06, 1.9, 8, 'y');
+    t.addChamferBox(0, 2.45, 0, 2.1, 0.18, 1.4, 0.02);
+    s.addNode('StoneWell', [
+      { part: w, material: stone },
+      { part: t, material: wood },
+    ]);
+    s.writeGlb(path.join(MODELS_DIR, 'stone_well.glb'));
+  }
+}
+
+// ============================================================================
+// 6. Zero-Dependency PNG Encoder & Tileable PBR Map Generator (512x512)
+// ============================================================================
+const CRC_TABLE = (() => {
+  const t = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    t[n] = c >>> 0;
+  }
+  return t;
+})();
+
+function crc32(buf) {
+  let c = 0xffffffff;
+  for (let i = 0; i < buf.length; i++) c = CRC_TABLE[(c ^ buf[i]) & 0xff] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+function pngChunk(type, data) {
+  const t = Buffer.from(type, 'ascii');
+  const len = Buffer.alloc(4);
+  len.writeUInt32BE(data.length, 0);
+  const crcBuf = Buffer.alloc(4);
+  crcBuf.writeUInt32BE(crc32(Buffer.concat([t, data])), 0);
+  return Buffer.concat([len, t, data, crcBuf]);
+}
+
+function writeRgbPng(filePath, width, height, rgbBytes) {
+  const stride = width * 3 + 1;
+  const raw = Buffer.alloc(stride * height);
+  for (let y = 0; y < height; y++) {
+    raw[y * stride] = 0; // filter None
+    rgbBytes.copy(raw, y * stride + 1, y * width * 3, (y + 1) * width * 3);
+  }
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = 8; // bit depth
+  ihdr[9] = 2; // RGB
+  const idat = zlib.deflateSync(raw, { level: 6 });
+  const sig = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+  fs.writeFileSync(
+    filePath,
+    Buffer.concat([sig, pngChunk('IHDR', ihdr), pngChunk('IDAT', idat), pngChunk('IEND', Buffer.alloc(0))])
+  );
+}
+
+function writeRgbaPng(filePath, width, height, rgbaBytes) {
+  const stride = width * 4 + 1;
+  const raw = Buffer.alloc(stride * height);
+  for (let y = 0; y < height; y++) {
+    raw[y * stride] = 0;
+    rgbaBytes.copy(raw, y * stride + 1, y * width * 4, (y + 1) * width * 4);
+  }
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = 8; // bit depth
+  ihdr[9] = 6; // RGBA (Truecolor with Alpha!)
+  const idat = zlib.deflateSync(raw, { level: 6 });
+  const sig = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+  fs.writeFileSync(
+    filePath,
+    Buffer.concat([sig, pngChunk('IHDR', ihdr), pngChunk('IDAT', idat), pngChunk('IEND', Buffer.alloc(0))])
+  );
+}
+
+function hash2d(ix, iy, seed) {
+  let n = Math.imul(ix, 374761393) + Math.imul(iy, 668265263) + Math.imul(seed, 1442695041);
+  n = (n ^ (n >>> 13)) >>> 0;
+  n = Math.imul(n, 1274126177) >>> 0;
+  return ((n ^ (n >>> 16)) >>> 0) / 4294967295;
+}
+
+function tileNoise(u, v, period, seed) {
+  const x = u * period;
+  const y = v * period;
+  const ix = Math.floor(x);
+  const iy = Math.floor(y);
+  const fx = x - ix;
+  const fy = y - iy;
+  const sx = fx * fx * (3 - 2 * fx);
+  const sy = fy * fy * (3 - 2 * fy);
+  const x0 = ((ix % period) + period) % period;
+  const x1 = (x0 + 1) % period;
+  const y0 = ((iy % period) + period) % period;
+  const y1 = (y0 + 1) % period;
+  const a = hash2d(x0, y0, seed);
+  const b = hash2d(x1, y0, seed);
+  const c = hash2d(x0, y1, seed);
+  const d = hash2d(x1, y1, seed);
+  return a + (b - a) * sx + (c - a) * sy + (a - b - c + d) * sx * sy;
+}
+
+function fbmTile(u, v, basePeriod, octaves, seed) {
+  let sum = 0;
+  let amp = 0.5;
+  let norm = 0;
+  let p = basePeriod;
+  for (let i = 0; i < octaves; i++) {
+    sum += tileNoise(u, v, p, seed + i * 31) * amp;
+    norm += amp;
+    amp *= 0.5;
+    p *= 2;
+  }
+  return sum / norm;
+}
+
+function generatePbrTextureSet(name, size, sampler, normalStrength = 2.6) {
+  const albedo = Buffer.alloc(size * size * 3);
+  const rough = Buffer.alloc(size * size * 3);
+  const heightMap = new Float32Array(size * size);
+
+  for (let y = 0; y < size; y++) {
+    const v = y / size;
+    for (let x = 0; x < size; x++) {
+      const u = x / size;
+      const { r, g, b, roughness, height } = sampler(u, v);
+      const idx = (y * size + x) * 3;
+      albedo[idx] = Math.max(0, Math.min(255, Math.round(r * 255)));
+      albedo[idx + 1] = Math.max(0, Math.min(255, Math.round(g * 255)));
+      albedo[idx + 2] = Math.max(0, Math.min(255, Math.round(b * 255)));
+      const rv = Math.max(0, Math.min(255, Math.round(roughness * 255)));
+      rough[idx] = rv;
+      rough[idx + 1] = rv;
+      rough[idx + 2] = rv;
+      heightMap[y * size + x] = height;
+    }
+  }
+
+  // Compute Tangent-Space Normal Map via Sobel filter on tileable heightMap
+  const normal = Buffer.alloc(size * size * 3);
+  const hAt = (x, y) => heightMap[((y + size) % size) * size + ((x + size) % size)];
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const dx =
+        (hAt(x + 1, y - 1) + 2 * hAt(x + 1, y) + hAt(x + 1, y + 1)) -
+        (hAt(x - 1, y - 1) + 2 * hAt(x - 1, y) + hAt(x - 1, y + 1));
+      const dy =
+        (hAt(x - 1, y + 1) + 2 * hAt(x, y + 1) + hAt(x + 1, y + 1)) -
+        (hAt(x - 1, y - 1) + 2 * hAt(x, y - 1) + hAt(x + 1, y - 1));
+      let nx = -dx * normalStrength;
+      let ny = -dy * normalStrength;
+      let nz = 1.0;
+      const len = Math.hypot(nx, ny, nz);
+      nx /= len; ny /= len; nz /= len;
+      const idx = (y * size + x) * 3;
+      normal[idx] = Math.round((nx * 0.5 + 0.5) * 255);
+      normal[idx + 1] = Math.round((ny * 0.5 + 0.5) * 255);
+      normal[idx + 2] = Math.round((nz * 0.5 + 0.5) * 255);
+    }
+  }
+
+  writeRgbPng(path.join(TEXTURES_DIR, `${name}_albedo.png`), size, size, albedo);
+  writeRgbPng(path.join(TEXTURES_DIR, `${name}_normal.png`), size, size, normal);
+  writeRgbPng(path.join(TEXTURES_DIR, `${name}_roughness.png`), size, size, rough);
+}
+
+function buildAllPbrTextures() {
+  const S = 256;
+  // 1. Smooth Realistic Wet Urban Asphalt (fine aggregate, subtle normal bump, zero lava-rock look!)
+  generatePbrTextureSet('asphalt', S, (u, v) => {
+    const grain = fbmTile(u, v, 64, 3, 101);
+    const macro = fbmTile(u, v, 6, 3, 202);
+    const puddle = macro > 0.66 ? (macro - 0.66) * 2.2 : 0;
+    const base = 0.16 + grain * 0.055 - puddle * 0.04;
+    return {
+      r: base,
+      g: base * 1.01,
+      b: base * 1.04,
+      roughness: Math.max(0.16, 0.88 - puddle * 0.62 - grain * 0.05),
+      height: grain * 0.35 * (1 - puddle * 0.85),
+    };
+  }, 1.05);
+
+  // 2. Architectural Poured Concrete (formwork seams + surface pores)
+  generatePbrTextureSet('concrete', S, (u, v) => {
+    const pores = fbmTile(u, v, 16, 4, 303);
+    const stain = fbmTile(u, v, 6, 3, 404);
+    const seamU = Math.min((u * 2) % 1, 1 - ((u * 2) % 1)) < 0.012 ? 1 : 0;
+    const seamV = Math.min((v * 4) % 1, 1 - ((v * 4) % 1)) < 0.012 ? 1 : 0;
+    const seam = Math.max(seamU, seamV);
+    const lum = 0.42 + pores * 0.14 - stain * 0.1 - seam * 0.12;
+    return {
+      r: lum * 1.01,
+      g: lum,
+      b: lum * 0.97,
+      roughness: 0.78 + pores * 0.16,
+      height: pores * 0.7 - seam * 0.45,
+    };
+  }, 2.8);
+
+  // 3. Weathered Industrial Brick
+  generatePbrTextureSet('brick', S, (u, v) => {
+    const row = Math.floor(v * 12);
+    const bu = ((u * 6 + (row % 2) * 0.5) % 1);
+    const bv = (v * 12) % 1;
+    const mortar = bu < 0.06 || bv < 0.1;
+    const n = fbmTile(u, v, 18, 3, 505);
+    const brickTint = hash2d(Math.floor(u * 6 + (row % 2) * 0.5), row, 606);
+    if (mortar) {
+      const m = 0.36 + n * 0.08;
+      return { r: m, g: m * 0.98, b: m * 0.94, roughness: 0.92, height: 0.18 + n * 0.1 };
+    }
+    const r = 0.36 + brickTint * 0.14 + n * 0.08;
+    return { r, g: r * 0.56, b: r * 0.44, roughness: 0.76 + n * 0.12, height: 0.75 + n * 0.2 };
+  }, 3.6);
+
+  // 4. Anisotropic Brushed Gunmetal
+  generatePbrTextureSet('gunmetal', S, (u, v) => {
+    const brush = tileNoise(u, v * 0.15, 64, 707) * 0.6 + fbmTile(u, v, 12, 3, 808) * 0.4;
+    const c = 0.18 + brush * 0.1;
+    return { r: c * 0.96, g: c, b: c * 1.06, roughness: 0.28 + brush * 0.22, height: brush * 0.45 };
+  }, 1.8);
+
+  // 5. Corrugated Warehouse / Container Steel
+  generatePbrTextureSet('corrugated', S, (u, v) => {
+    const wave = Math.sin(u * Math.PI * 2 * 14) * 0.5 + 0.5;
+    const grime = fbmTile(u, v, 8, 3, 909);
+    const c = 0.22 + wave * 0.08 - grime * 0.07;
+    return { r: c * 0.92, g: c, b: c * 1.08, roughness: 0.42 + grime * 0.3, height: wave * 0.85 + grime * 0.1 };
+  }, 4.0);
+
+  // 6. Myanmar Tropical Laterite Red-Ochre Dirt & Jungle Soil
+  generatePbrTextureSet('laterite', S, (u, v) => {
+    const soil = fbmTile(u, v, 18, 4, 1101);
+    const pebbles = fbmTile(u, v, 48, 2, 1202);
+    const damp = fbmTile(u, v, 6, 3, 1303);
+    const base = 0.34 + soil * 0.16 - damp * 0.09;
+    return {
+      r: base * 1.24,
+      g: base * 0.78,
+      b: base * 0.52,
+      roughness: Math.max(0.32, 0.92 - damp * 0.35),
+      height: soil * 0.65 + pebbles * 0.35,
+    };
+  }, 3.4);
+
+  // 7. Tropical Teak Timber / Township Wood Planks
+  generatePbrTextureSet('timber', S, (u, v) => {
+    const plankSeam = Math.min((v * 8) % 1, 1 - ((v * 8) % 1)) < 0.025 ? 1 : 0;
+    const grain = tileNoise(u * 0.25, v, 48, 1404) * 0.65 + fbmTile(u, v, 14, 3, 1505) * 0.35;
+    const c = (0.31 + grain * 0.15) * (1 - plankSeam * 0.45);
+    return {
+      r: c * 1.18,
+      g: c * 0.84,
+      b: c * 0.56,
+      roughness: 0.74 + grain * 0.18,
+      height: grain * 0.6 - plankSeam * 0.5,
+    };
+  }, 3.0);
+
+  // 8. Authentic Myanmar Soldier (Tatmadaw) Emerald-Olive Woodland Digital Camo Fabric
+  generatePbrTextureSet('tatmadaw_camo', S, (u, v) => {
+    const ripstop = ((Math.floor(u * 128) % 2 === 0) || (Math.floor(v * 128) % 2 === 0)) ? 0.025 : 0;
+    const blotch1 = fbmTile(Math.floor(u * 48) / 48, Math.floor(v * 48) / 48, 8, 3, 1601);
+    const blotch2 = fbmTile(Math.floor(u * 64) / 64, Math.floor(v * 64) / 64, 14, 2, 1702);
+    // 4-tone Tatmadaw woodland/digital palette: olive drab, deep forest green, earth brown, dark moss
+    let r = 0.23, g = 0.34, b = 0.17; // Base olive green
+    if (blotch1 > 0.62) {
+      r = 0.11; g = 0.21; b = 0.10;   // Deep forest green
+    } else if (blotch2 > 0.65) {
+      r = 0.27; g = 0.21; b = 0.13;   // Earth bark brown
+    } else if (blotch1 < 0.32) {
+      r = 0.30; g = 0.41; b = 0.21;   // Foliage highlight olive
+    }
+    return {
+      r: r + ripstop,
+      g: g + ripstop,
+      b: b + ripstop,
+      roughness: 0.86 - ripstop * 1.5,
+      height: ripstop * 4.0 + blotch1 * 0.15,
+    };
+  }, 1.6);
+
+  // 9. Authentic EAO Resistance Jungle Tiger-Stripe / Multi-Woodland Camo Fabric
+  generatePbrTextureSet('eao_camo', S, (u, v) => {
+    const ripstop = ((Math.floor(u * 128) % 2 === 0) || (Math.floor(v * 128) % 2 === 0)) ? 0.025 : 0;
+    // Horizontal stretched tiger-stripe distortion
+    const warp = fbmTile(u, v, 6, 3, 1803) * 0.18;
+    const stripe = fbmTile(u * 0.45 + warp, v * 2.2, 10, 3, 1904);
+    const sub = fbmTile(u, v, 12, 3, 2005);
+    let r = 0.21, g = 0.27, b = 0.17; // Jungle sage
+    if (stripe > 0.6) {
+      r = 0.07; g = 0.08; b = 0.07;   // Charcoal black tiger-stripe
+    } else if (stripe < 0.35) {
+      r = 0.34; g = 0.28; b = 0.18;   // Khaki tan brush
+    } else if (sub > 0.58) {
+      r = 0.13; g = 0.22; b = 0.12;   // Deep jungle leaf
+    }
+    return {
+      r: r + ripstop,
+      g: g + ripstop,
+      b: b + ripstop,
+      roughness: 0.87 - ripstop * 1.4,
+      height: ripstop * 4.0 + stripe * 0.18,
+    };
+  }, 1.6);
+
+  // 10. Lush Mossy Rainforest Floor & Leaf-Litter PBR Texture
+  generatePbrTextureSet('forest_floor', S, (u, v) => {
+    const moss = fbmTile(u, v, 10, 4, 2101);
+    const leaves = fbmTile(u, v, 36, 3, 2202);
+    const twigs = tileNoise(u * 2.0, v, 48, 2303);
+    const isMoss = moss > 0.46;
+    const r = isMoss ? 0.14 + leaves * 0.1 : 0.24 + leaves * 0.12;
+    const g = isMoss ? 0.28 + leaves * 0.14 : 0.2 + leaves * 0.09;
+    const b = isMoss ? 0.1 + leaves * 0.06 : 0.13 + leaves * 0.06;
+    return {
+      r,
+      g,
+      b,
+      roughness: 0.78 + twigs * 0.18,
+      height: moss * 0.5 + leaves * 0.35 + twigs * 0.15,
+    };
+  }, 2.8);
+}
+
+/**
+ * Generates True 4-Channel RGBA Alpha-Masked Bullet Hole & RPG Scorch Crater Decals!
+ * Eliminates square decal borders completely: alpha smoothly feathers to 0 outside the spall crater.
+ */
+function buildRgbaBulletAndBlastDecals() {
+  const S = 128;
+
+  // 1. Realistic Concrete Spall Bullet Hole + Radial Hairline Cracks (RGBA)
+  {
+    const rgba = Buffer.alloc(S * S * 4);
+    for (let y = 0; y < S; y++) {
+      for (let x = 0; x < S; x++) {
+        const dx = (x / (S - 1)) * 2 - 1;
+        const dy = (y / (S - 1)) * 2 - 1;
+        const r = Math.hypot(dx, dy);
+        const ang = Math.atan2(dy, dx);
+        const angU = (ang + Math.PI) / (Math.PI * 2);
+
+        const jag = tileNoise(angU, 0.5, 16, 3101) * 0.16 + tileNoise(angU, 0.2, 32, 3102) * 0.08;
+        const holeRadius = 0.22 + jag * 0.35;
+        const spallRadius = 0.56 + jag * 0.85;
+        const grain = fbmTile(x / S, y / S, 24, 3, 3103);
+
+        // Radial fracture lines
+        const crackWave = Math.pow(Math.abs(Math.sin(ang * 5.0 + jag * 7.0)), 26.0);
+        const crackAlpha = r > holeRadius && r < 0.92 ? crackWave * (1 - r) * 0.85 : 0;
+
+        let red = 0, green = 0, blue = 0, alpha = 0;
+        if (r < holeRadius) {
+          // Deep dark bullet entry cavity
+          const depth = r / holeRadius;
+          const v = Math.round((0.03 + depth * 0.07) * 255);
+          red = v; green = v; blue = v;
+          alpha = 252;
+        } else if (r < spallRadius) {
+          // Chipped & pulverized concrete spall crater bevel (bright chipped rim + shadowed inner lip)
+          const t = (r - holeRadius) / (spallRadius - holeRadius);
+          const rimLum = 0.22 + Math.sin(t * Math.PI) * 0.36 + grain * 0.14;
+          const v = Math.max(0, Math.min(255, Math.round(rimLum * 255)));
+          red = v; green = Math.round(v * 0.98); blue = Math.round(v * 0.94);
+          alpha = Math.round((1 - Math.pow(t, 1.5)) * 235);
+        }
+
+        if (crackAlpha > 0.05) {
+          red = Math.round(red * (1 - crackAlpha) + 22 * crackAlpha);
+          green = Math.round(green * (1 - crackAlpha) + 22 * crackAlpha);
+          blue = Math.round(blue * (1 - crackAlpha) + 24 * crackAlpha);
+          alpha = Math.max(alpha, Math.round(crackAlpha * 210));
+        }
+
+        const idx = (y * S + x) * 4;
+        rgba[idx] = red;
+        rgba[idx + 1] = green;
+        rgba[idx + 2] = blue;
+        rgba[idx + 3] = alpha;
+      }
+    }
+    writeRgbaPng(path.join(TEXTURES_DIR, 'bullet_hole_concrete.png'), S, S, rgba);
+  }
+
+  // 2. Realistic Pierced Steel / Metal Bullet Hole with Bright Peeled Rim (RGBA)
+  {
+    const rgba = Buffer.alloc(S * S * 4);
+    for (let y = 0; y < S; y++) {
+      for (let x = 0; x < S; x++) {
+        const dx = (x / (S - 1)) * 2 - 1;
+        const dy = (y / (S - 1)) * 2 - 1;
+        const r = Math.hypot(dx, dy);
+        const ang = (Math.atan2(dy, dx) + Math.PI) / (Math.PI * 2);
+        const petal = tileNoise(ang, 0.3, 12, 3201) * 0.08;
+        const holeR = 0.24 + petal;
+        const lipR = 0.44 + petal * 1.4;
+        const scorchR = 0.72;
+
+        let red = 0, green = 0, blue = 0, alpha = 0;
+        if (r < holeR) {
+          red = 10; green = 11; blue = 13; alpha = 255;
+        } else if (r < lipR) {
+          // Shiny peeled bare steel lip
+          const t = 1 - Math.abs((r - holeR) / (lipR - holeR) - 0.4) * 1.6;
+          const sVal = Math.max(70, Math.min(245, Math.round((0.45 + t * 0.5) * 255)));
+          red = sVal; green = sVal; blue = Math.min(255, Math.round(sVal * 1.05));
+          alpha = 240;
+        } else if (r < scorchR) {
+          const t = (r - lipR) / (scorchR - lipR);
+          red = 26; green = 28; blue = 34;
+          alpha = Math.round((1 - t) * (1 - t) * 145);
+        }
+
+        const idx = (y * S + x) * 4;
+        rgba[idx] = red; rgba[idx + 1] = green; rgba[idx + 2] = blue; rgba[idx + 3] = alpha;
+      }
+    }
+    writeRgbaPng(path.join(TEXTURES_DIR, 'bullet_hole_metal.png'), S, S, rgba);
+  }
+
+  // 3. High-Explosive RPG-7 Starburst Scorch Crater (RGBA)
+  {
+    const BS = 256;
+    const rgba = Buffer.alloc(BS * BS * 4);
+    for (let y = 0; y < BS; y++) {
+      for (let x = 0; x < BS; x++) {
+        const dx = (x / (BS - 1)) * 2 - 1;
+        const dy = (y / (BS - 1)) * 2 - 1;
+        const r = Math.hypot(dx, dy);
+        const ang = Math.atan2(dy, dx);
+        const rays = Math.pow(Math.abs(Math.sin(ang * 11.0 + fbmTile(x / BS, y / BS, 8, 2, 3301) * 3.0)), 3.0);
+        const soot = fbmTile(x / BS, y / BS, 16, 4, 3302);
+        const maxR = 0.55 + rays * 0.42;
+
+        let red = 18, green = 16, blue = 14, alpha = 0;
+        if (r < 0.24) {
+          // Glowing/charred inner blast pit
+          red = Math.round(28 + (1 - r / 0.24) * 35);
+          green = 20;
+          blue = 16;
+          alpha = 245;
+        } else if (r < maxR) {
+          const t = (r - 0.24) / Math.max(0.01, maxR - 0.24);
+          const v = Math.round((0.06 + soot * 0.12) * 255);
+          red = v; green = Math.round(v * 0.95); blue = Math.round(v * 0.9);
+          alpha = Math.round(Math.pow(1 - t, 1.4) * 225);
+        }
+
+        const idx = (y * BS + x) * 4;
+        rgba[idx] = red; rgba[idx + 1] = green; rgba[idx + 2] = blue; rgba[idx + 3] = alpha;
+      }
+    }
+    writeRgbaPng(path.join(TEXTURES_DIR, 'blast_crater.png'), BS, BS, rgba);
+  }
+}
+
+console.log('[AssetCompiler] Compiling 13 GLB weapons, 8 multi-joint human soldier roles & Myanmar forest props...');
+buildM4A1();
+buildMA1Carbine();
+buildAK47Kalashnikov();
+buildM249SAW();
+buildPKMMachineGun();
+buildMP7();
+buildAWMSniper();
+buildSVDMarksman();
+buildM1014Shotgun();
+buildUSP45Pistol();
+buildGlock19Pistol();
+buildRPG7LauncherAndRocket();
+buildM79GrenadeLauncher();
+
+// 4 Myanmar Army Role Variations + 4 EAO Forces Role Variations
+buildHumanSoldierRole('TATMADAW', 'RIFLEMAN', 'myanmar_rifleman.glb');
+buildHumanSoldierRole('TATMADAW', 'HEAVY', 'myanmar_heavy.glb');
+buildHumanSoldierRole('TATMADAW', 'SQUAD_LEADER', 'myanmar_leader.glb');
+buildHumanSoldierRole('TATMADAW', 'SUPPORT', 'myanmar_support.glb');
+buildHumanSoldierRole('TATMADAW', 'RIFLEMAN', 'myanmar_soldier.glb');
+
+buildHumanSoldierRole('EAO', 'RIFLEMAN', 'eao_rifleman.glb');
+buildHumanSoldierRole('EAO', 'HEAVY', 'eao_heavy.glb');
+buildHumanSoldierRole('EAO', 'SQUAD_LEADER', 'eao_leader.glb');
+buildHumanSoldierRole('EAO', 'SUPPORT', 'eao_support.glb');
+buildHumanSoldierRole('EAO', 'RIFLEMAN', 'eao_soldier.glb');
+
+buildFirstPersonHumanArms();
+buildAPCVehicle();
+buildProps();
+console.log('[AssetCompiler] Compiling tileable PBR Camo/Forest maps & RGBA Bullet Hole Decals...');
+buildAllPbrTextures();
+buildRgbaBulletAndBlastDecals();
+console.log('[AssetCompiler] Completed successfully.');
