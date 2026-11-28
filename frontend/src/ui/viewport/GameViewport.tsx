@@ -10,13 +10,20 @@ const EngineSceneBridge: React.FC = () => {
 
   useEffect(() => {
     if (camera instanceof THREE.PerspectiveCamera) {
+      camera.near = 0.08;
+      camera.far = 1200;
+      camera.updateProjectionMatrix();
       void gameEngineSingleton.initializeScene(scene, camera, gl);
     }
   }, [scene, camera, gl]);
 
   // Priority 1 gives our HDR MSAA + Bloom + CAS PostProcessingPipeline full render control
   useFrame((_, delta) => {
-    gameEngineSingleton.tickFrame(delta);
+    try {
+      gameEngineSingleton.tickFrame(delta);
+    } catch (err) {
+      console.error('[EngineTickError]', err);
+    }
     gameEngineSingleton.renderSceneFrame();
   }, 1);
 
@@ -37,7 +44,7 @@ export const GameViewport: React.FC = () => {
           stencil: false,
           depth: true,
         }}
-        camera={{ fov: gameEngineSingleton.settings.fov, near: 0.05, far: 360 }}
+        camera={{ fov: gameEngineSingleton.settings.fov, near: 0.08, far: 1200 }}
       >
         <EngineSceneBridge />
       </Canvas>

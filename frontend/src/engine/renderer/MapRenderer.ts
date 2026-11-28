@@ -44,6 +44,26 @@ interface ActiveRocketSmoke {
   age: number;
 }
 
+interface ActiveFireball {
+  group: THREE.Group;
+  core: THREE.Mesh;
+  shell: THREE.Mesh;
+  shockRing: THREE.Mesh;
+  age: number;
+  maxAge: number;
+  scaleMult: number;
+}
+
+interface SavedPropVisualState {
+  posY: number;
+  rotX: number;
+  rotZ: number;
+  origMaterials: Array<{
+    mesh: THREE.Mesh;
+    material: THREE.Material | THREE.Material[];
+  }>;
+}
+
 export interface RangeTargetVisual {
   readonly id: string;
   readonly group: THREE.Group;
@@ -64,11 +84,20 @@ function seededRand(seed: number): () => number {
 export class MapRenderer {
   public readonly root = new THREE.Group();
   private readonly propVisuals = new Map<string, THREE.Object3D>();
+  private readonly propSavedStates = new Map<string, SavedPropVisualState>();
+  private readonly wreckFires: Array<{
+    group: THREE.Group;
+    smokePlane: THREE.Mesh;
+    flameMesh: THREE.Mesh;
+    light: THREE.PointLight;
+    phase: number;
+  }> = [];
   private readonly smokePlanes: THREE.Mesh[] = [];
   private readonly smokeMaterial = createVolumetricSmokeMaterial();
   private readonly riverMaterial = createJungleRiverMaterial();
   private readonly sunShaftMaterial = createSunShaftMaterial();
   private readonly windTimeUniform = { value: 0 };
+  private skyDome: THREE.Mesh | null = null;
   private foliageGroup: THREE.Group | null = null;
 
   private readonly decalMeshes: THREE.Mesh[] = [];
@@ -78,6 +107,7 @@ export class MapRenderer {
   private readonly craterMeshes: THREE.Mesh[] = [];
   private craterCursor = 0;
   private readonly rocketSmokePool: ObjectPool<ActiveRocketSmoke>;
+  private readonly fireballPool: ObjectPool<ActiveFireball>;
 
   private readonly shellPool: ObjectPool<ActiveShell>;
   private readonly tracerPool: ObjectPool<ActiveTracer>;
@@ -182,14 +212,63 @@ export class MapRenderer {
         item.mesh.visible = false;
       }
     );
+
+    const fbCoreGeo = new THREE.SphereGeometry(0.68, 14, 14);
+    const fbShellGeo = new THREE.SphereGeometry(1.18, 16, 16);
+    const fbRingGeo = new THREE.RingGeometry(0.75, 1.18, 32);
+    fbRingGeo.rotateX(-Math.PI * 0.5);
+
+    this.fireballPool = new ObjectPool<ActiveFireball>(
+      12,
+      () => {
+        const group = new THREE.Group();
+        const core = new THREE.Mesh(
+          fbCoreGeo,
+          new THREE.MeshBasicMaterial({
+            color: 0xfff5c0,
+            transparent: true,
+            opacity: 0.96,
+            depthWrite: false,
+          })
+        );
+        const shell = new THREE.Mesh(
+          fbShellGeo,
+          new THREE.MeshBasicMaterial({
+            color: 0xff5a14,
+            transparent: true,
+            opacity: 0.84,
+            depthWrite: false,
+          })
+        );
+        const shockRing = new THREE.Mesh(
+          fbRingGeo,
+          new THREE.MeshBasicMaterial({
+            color: 0xffb03a,
+            side: THREE.DoubleSide,
+            transparent: true,
+            opacity: 0.82,
+            depthWrite: false,
+          })
+        );
+        shockRing.position.y = 0.08;
+        group.add(core, shell, shockRing);
+        group.visible = false;
+        this.root.add(group);
+        return { group, core, shell, shockRing, age: 0, maxAge: 0.56, scaleMult: 1.0 };
+      },
+      (item) => {
+        item.group.visible = false;
+      }
+    );
   }
 
   public buildMap(scene: THREE.Scene, mapDef: TacticalMapDefinition): void {
     scene.add(this.root);
 
     // 1. Natural Myanmar Highland Sky Dome & Humid Rainforest Atmospheric Fog
-    const skyDome = createAtmosphericSkyDome();
-    this.root.add(skyDome);
+    this.skyDome = createAtmosphericSkyDome();
+    this.root.add(this.skyDome);
+    scene.background = new THREE.Color(0x6d8e9c);
     scene.fog = new THREE.FogExp2(0x9fb8aa, 0.0042);
 
     // 2. Physically-Accurate Tropical Sunlight + Emerald Canopy Sky/Ground Bounce
@@ -208,7 +287,7 @@ export class MapRenderer {
     this.sunLight.shadow.camera.top = d;
     this.sunLight.shadow.camera.bottom = -d;
     this.sunLight.shadow.bias = -0.00035;
-    this.root.add(this.sunLight);
+    this.root.add(this.sunLight, this.sunLight.target);
 
     this.explosionFlash = new THREE.PointLight(0xff6b1a, 0, 28, 1.4);
     this.root.add(this.explosionFlash);
@@ -316,6 +395,19 @@ export class MapRenderer {
       lod.rotation.y = prop.rotY;
       this.root.add(lod);
       this.propVisuals.set(prop.id, lod);
+
+      const origMaterials: SavedPropVisualState['origMaterials'] = [];
+      lod.traverse((child) => {
+        if (child instanceof THREE.Mesh) {
+          origMaterials.push({ mesh: child, material: child.material });
+        }
+      });
+      this.propSavedStates.set(prop.id, {
+        posY: prop.pos[1],
+        rotX: 0,
+        rotZ: 0,
+        origMaterials,
+      });
     }
 
     // 9. GPU InstancedMesh Dense Tropical Rainforest Ecosystem (Trees, Bamboo, Giant Ferns, Taro, Bushes, Logs, Rocks)
@@ -379,32 +471,25 @@ export class MapRenderer {
       this.flagMeshes.set(team, fg);
     }
 
-    // 12. Live-Fire Range Pop-Up Silhouette Targets
-    for (const rt of mapDef.rangeTargets) {
+    // 12. Live-Fire Range Full-3D Rigged Human Tactical Target Soldiers!
+    const targetRoles = ['RIFLEMAN', 'HEAVY', 'SQUAD_LEADER', 'SUPPORT'] as const;
+    mapDef.rangeTargets.forEach((rt, idx) => {
       const tg = new THREE.Group();
-      const stand = new THREE.Mesh(
-        new THREE.BoxGeometry(0.14, 0.8, 0.14),
-        new THREE.MeshStandardMaterial({ color: 0x333a42, metalness: 0.8 })
+      const basePlate = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.42, 0.48, 0.08, 16),
+        new THREE.MeshStandardMaterial({ color: 0x333a42, metalness: 0.82, roughness: 0.35 })
       );
-      stand.position.y = 0.4;
-      const board = new THREE.Mesh(
-        new THREE.BoxGeometry(0.58, 0.82, 0.06),
-        new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.6 })
+      basePlate.position.y = 0.04;
+
+      const soldierTarget = this.assets.cloneSoldierRoleModel(
+        idx % 2 === 0 ? 'TATMADAW' : 'EAO',
+        targetRoles[idx % targetRoles.length]
       );
-      board.position.y = 1.15;
-      const headPlate = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.14, 0.14, 0.07, 16),
-        new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0x450a0a })
-      );
-      headPlate.rotation.x = Math.PI * 0.5;
-      headPlate.position.set(0, 1.72, 0.01);
-      const bullseye = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.16, 0.16, 0.07, 16),
-        new THREE.MeshStandardMaterial({ color: 0xe69d24 })
-      );
-      bullseye.rotation.x = Math.PI * 0.5;
-      bullseye.position.set(0, 1.18, 0.01);
-      tg.add(stand, board, headPlate, bullseye);
+      // Face South (+Z) squarely toward the shooter on the firing line
+      soldierTarget.rotation.y = Math.PI;
+      soldierTarget.position.y = 0.08;
+
+      tg.add(basePlate, soldierTarget);
       tg.position.set(rt.basePos[0], rt.basePos[1], rt.basePos[2]);
       this.root.add(tg);
       this.rangeTargets.push({
@@ -415,7 +500,7 @@ export class MapRenderer {
         speed: rt.speed,
         hitTilt: 0,
       });
-    }
+    });
 
     // 13. Pre-allocate Realistic RGBA Bullet Hole & Explosion Scorch Crater Decals
     const decalGeo = new THREE.PlaneGeometry(0.16, 0.16);
@@ -817,46 +902,92 @@ export class MapRenderer {
     }
   }
 
-  public spawnBlastCraterAndExplosion(point: THREE.Vector3, normal: THREE.Vector3): void {
+  public spawnBlastCraterAndExplosion(
+    point: THREE.Vector3,
+    normal: THREE.Vector3,
+    scaleMult = 1.0
+  ): void {
     if (this.craterMeshes.length > 0) {
       const crater = this.craterMeshes[this.craterCursor % this.craterMeshes.length];
       this.craterCursor++;
       crater.position.copy(point).addScaledVector(normal, 0.02);
       crater.lookAt(point.clone().add(normal));
       crater.rotateZ(Math.random() * Math.PI * 2);
+      crater.scale.setScalar(scaleMult);
       crater.visible = true;
     }
 
-    for (let i = 0; i < 16; i++) {
+    // Expanding HDR Shockwave Fireball Sphere + Ground Blast Ring!
+    const fb = this.fireballPool.acquire();
+    fb.group.position.copy(point).addScaledVector(normal, 0.35);
+    fb.age = 0;
+    fb.maxAge = 0.58 * Math.max(0.85, scaleMult);
+    fb.scaleMult = scaleMult;
+    fb.core.scale.setScalar(0.35);
+    fb.shell.scale.setScalar(0.42);
+    fb.shockRing.scale.setScalar(0.45);
+    (fb.core.material as THREE.MeshBasicMaterial).opacity = 0.96;
+    (fb.shell.material as THREE.MeshBasicMaterial).opacity = 0.84;
+    (fb.shockRing.material as THREE.MeshBasicMaterial).opacity = 0.82;
+    fb.group.visible = true;
+
+    const debrisCount = Math.round(18 * scaleMult);
+    for (let i = 0; i < debrisCount; i++) {
       const chunk = this.debrisPool.acquire();
-      chunk.mesh.scale.setScalar(0.85 + Math.random() * 0.6);
+      chunk.mesh.scale.setScalar((0.85 + Math.random() * 0.65) * Math.min(1.4, scaleMult));
       chunk.mesh.position.copy(point).addScaledVector(normal, 0.25);
       chunk.vel.set(
-        (Math.random() - 0.5) * 16,
-        4.2 + Math.random() * 10,
-        (Math.random() - 0.5) * 16
+        (Math.random() - 0.5) * 18 * scaleMult,
+        4.5 + Math.random() * 11 * scaleMult,
+        (Math.random() - 0.5) * 18 * scaleMult
       );
       chunk.rotVel.set(Math.random() * 14, Math.random() * 14, Math.random() * 14);
       chunk.age = 0;
       chunk.mesh.visible = true;
     }
 
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i < 8; i++) {
       this.spawnRocketSmokePuff(
         point.clone().add(
           new THREE.Vector3(
-            (Math.random() - 0.5) * 2.2,
-            0.4 + Math.random() * 1.8,
-            (Math.random() - 0.5) * 2.2
+            (Math.random() - 0.5) * 2.6 * scaleMult,
+            0.4 + Math.random() * 2.2 * scaleMult,
+            (Math.random() - 0.5) * 2.6 * scaleMult
           )
         ),
-        2.6
+        2.8 * scaleMult
       );
     }
 
-    this.explosionFlash.position.copy(point).addScaledVector(normal, 1.1);
-    this.explosionFlash.intensity = 58;
+    this.explosionFlash.position.copy(point).addScaledVector(normal, 1.2);
+    this.explosionFlash.intensity = 68 * scaleMult;
     this.explosionFlashAge = 0;
+  }
+
+  public createCombatDroneVisual(): {
+    group: THREE.Group;
+    rotors: THREE.Object3D[];
+    attachedBomb: THREE.Object3D | null;
+  } {
+    const group = this.assets.cloneModel('/assets/models/combat_drone.glb');
+    const rotors: THREE.Object3D[] = [];
+    for (const rName of ['RotorFL', 'RotorFR', 'RotorRL', 'RotorRR']) {
+      const rNode = group.getObjectByName(rName);
+      if (rNode) rotors.push(rNode);
+    }
+    const attachedBomb = group.getObjectByName('AttachedBomb') ?? null;
+    this.root.add(group);
+    return { group, rotors, attachedBomb };
+  }
+
+  public createDroneBombVisual(): THREE.Group {
+    const g = this.assets.cloneModel('/assets/models/drone_bomb.glb');
+    this.root.add(g);
+    return g;
+  }
+
+  public removeSceneGroup(group: THREE.Group): void {
+    this.root.remove(group);
   }
 
   public createRocketProjectileGroup(isGrenade = false): THREE.Group {
@@ -909,49 +1040,133 @@ export class MapRenderer {
     shell.mesh.visible = true;
   }
 
-  public destroyPropVisual(propId: string, worldPos: THREE.Vector3, isExplosive: boolean): void {
+  public destroyPropVisual(
+    propId: string,
+    worldPos: THREE.Vector3,
+    isExplosive: boolean,
+    modelPath = ''
+  ): void {
     const obj = this.propVisuals.get(propId);
+    const isVehicle =
+      modelPath.includes('apc_vehicle') || modelPath.includes('military_truck');
+
     if (obj) {
-      obj.visible = false;
+      if (isVehicle) {
+        // Transform APC or Military Truck into a charred, tilted, burning & smoking vehicle wreck!
+        const saved = this.propSavedStates.get(propId);
+        const charredMat = new THREE.MeshStandardMaterial({
+          color: 0x1b1918,
+          roughness: 0.94,
+          metalness: 0.28,
+          emissive: 0x2b0b02,
+          emissiveIntensity: 0.65,
+        });
+        obj.traverse((child) => {
+          if (child instanceof THREE.Mesh) {
+            child.material = charredMat;
+          }
+        });
+        obj.position.y = (saved ? saved.posY : worldPos.y) - 0.18;
+        obj.rotation.x = -0.07;
+        obj.rotation.z = 0.17;
+
+        const fireGroup = new THREE.Group();
+        fireGroup.position.set(worldPos.x, worldPos.y + 1.35, worldPos.z);
+
+        const flameMesh = new THREE.Mesh(
+          new THREE.DodecahedronGeometry(0.68, 1),
+          new THREE.MeshBasicMaterial({
+            color: 0xff6818,
+            transparent: true,
+            opacity: 0.86,
+            depthWrite: false,
+          })
+        );
+        const smokePlane = new THREE.Mesh(
+          new THREE.PlaneGeometry(5.5, 6.2),
+          this.smokeMaterial
+        );
+        smokePlane.position.y = 2.4;
+
+        const light = new THREE.PointLight(0xff5e14, 5.5, 12, 1.6);
+        light.position.y = 0.65;
+        fireGroup.add(flameMesh, smokePlane, light);
+        this.root.add(fireGroup);
+        this.wreckFires.push({
+          group: fireGroup,
+          smokePlane,
+          flameMesh,
+          light,
+          phase: Math.random() * Math.PI * 2,
+        });
+      } else {
+        obj.visible = false;
+      }
     }
-    const chunkCount = isExplosive ? 14 : 8;
-    for (let i = 0; i < chunkCount; i++) {
-      const chunk = this.debrisPool.acquire();
-      chunk.mesh.position.copy(worldPos).add(
-        new THREE.Vector3(
-          (Math.random() - 0.5) * 0.7,
-          0.35 + Math.random() * 0.5,
-          (Math.random() - 0.5) * 0.7
-        )
-      );
-      const speed = isExplosive ? 8.5 : 4.2;
-      chunk.vel.set(
-        (Math.random() - 0.5) * speed * 2,
-        2.8 + Math.random() * speed,
-        (Math.random() - 0.5) * speed * 2
-      );
-      chunk.rotVel.set(Math.random() * 12, Math.random() * 12, Math.random() * 12);
-      chunk.age = 0;
-      chunk.mesh.visible = true;
-    }
+
     if (isExplosive) {
-      this.explosionFlash.position.copy(worldPos).add(new THREE.Vector3(0, 1.2, 0));
-      this.explosionFlash.intensity = 42;
-      this.explosionFlashAge = 0;
+      this.spawnBlastCraterAndExplosion(
+        worldPos,
+        new THREE.Vector3(0, 1, 0),
+        isVehicle ? 1.42 : 1.12
+      );
+    } else {
+      for (let i = 0; i < 10; i++) {
+        const chunk = this.debrisPool.acquire();
+        chunk.mesh.position.copy(worldPos).add(
+          new THREE.Vector3(
+            (Math.random() - 0.5) * 0.8,
+            0.35 + Math.random() * 0.55,
+            (Math.random() - 0.5) * 0.8
+          )
+        );
+        chunk.vel.set(
+          (Math.random() - 0.5) * 8.5,
+          2.8 + Math.random() * 4.5,
+          (Math.random() - 0.5) * 8.5
+        );
+        chunk.rotVel.set(Math.random() * 12, Math.random() * 12, Math.random() * 12);
+        chunk.age = 0;
+        chunk.mesh.visible = true;
+      }
     }
   }
 
   public resetProps(): void {
-    for (const obj of this.propVisuals.values()) {
+    for (const wf of this.wreckFires) {
+      this.root.remove(wf.group);
+    }
+    this.wreckFires.length = 0;
+
+    for (const [id, obj] of this.propVisuals.entries()) {
       obj.visible = true;
+      const saved = this.propSavedStates.get(id);
+      if (saved) {
+        obj.position.y = saved.posY;
+        obj.rotation.x = saved.rotX;
+        obj.rotation.z = saved.rotZ;
+        for (const entry of saved.origMaterials) {
+          entry.mesh.material = entry.material;
+        }
+      }
     }
   }
 
   public update(dt: number, elapsedSec: number, camera: THREE.Camera): void {
-    this.smokeMaterial.uniforms.uTime.value = elapsedSec;
-    this.riverMaterial.uniforms.uTime.value = elapsedSec;
-    this.sunShaftMaterial.uniforms.uTime.value = elapsedSec;
+    if (this.smokeMaterial.uniforms.uTime) {
+      this.smokeMaterial.uniforms.uTime.value = elapsedSec;
+    }
+    if (this.riverMaterial.uniforms.uTime) {
+      this.riverMaterial.uniforms.uTime.value = elapsedSec;
+    }
+    if (this.sunShaftMaterial.uniforms.uTime) {
+      this.sunShaftMaterial.uniforms.uTime.value = elapsedSec;
+    }
     this.windTimeUniform.value = elapsedSec;
+
+    if (this.skyDome) {
+      this.skyDome.position.set(camera.position.x, 0, camera.position.z);
+    }
 
     for (const p of this.smokePlanes) {
       p.quaternion.copy(camera.quaternion);
@@ -1054,6 +1269,32 @@ export class MapRenderer {
       mat.opacity = 0.52 * (1 - p.age / 0.95);
     }
     for (const p of toReleaseSmoke) this.rocketSmokePool.release(p);
+
+    const toReleaseFireballs: ActiveFireball[] = [];
+    for (const fb of this.fireballPool.activeItems) {
+      fb.age += dt;
+      if (fb.age >= fb.maxAge) {
+        toReleaseFireballs.push(fb);
+        continue;
+      }
+      const t = fb.age / fb.maxAge;
+      const easeOut = 1 - Math.pow(1 - t, 3);
+      fb.core.scale.setScalar((0.4 + easeOut * 2.8) * fb.scaleMult);
+      fb.shell.scale.setScalar((0.45 + easeOut * 4.2) * fb.scaleMult);
+      fb.shockRing.scale.setScalar((0.5 + easeOut * 7.8) * fb.scaleMult);
+      (fb.core.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 0.96 * (1 - t * 1.35));
+      (fb.shell.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 0.84 * (1 - t));
+      (fb.shockRing.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 0.82 * (1 - t));
+    }
+    for (const fb of toReleaseFireballs) this.fireballPool.release(fb);
+
+    for (const wf of this.wreckFires) {
+      wf.smokePlane.quaternion.copy(camera.quaternion);
+      const flicker = Math.sin(elapsedSec * 17.0 + wf.phase) * 0.22 + Math.cos(elapsedSec * 29.0) * 0.14;
+      wf.flameMesh.scale.set(1 + flicker * 0.35, 1.15 + flicker * 0.55, 1 + flicker * 0.35);
+      wf.flameMesh.rotation.y = elapsedSec * 2.4;
+      wf.light.intensity = 5.2 + flicker * 3.5;
+    }
   }
 }
 

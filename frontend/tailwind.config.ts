@@ -44,6 +44,16 @@ const config: Config = {
           DEFAULT: 'var(--faction-eao)',
           muted: 'var(--faction-eao-muted)',
         },
+        alert: {
+          neutral: 'var(--alert-neutral)',
+          'neutral-muted': 'var(--alert-neutral-muted)',
+          suspicious: 'var(--alert-suspicious)',
+          'suspicious-muted': 'var(--alert-suspicious-muted)',
+          combat: 'var(--alert-combat)',
+          'combat-muted': 'var(--alert-combat-muted)',
+          searching: 'var(--alert-searching)',
+          'searching-muted': 'var(--alert-searching-muted)',
+        },
         text: {
           primary: 'var(--text-primary)',
           secondary: 'var(--text-secondary)',

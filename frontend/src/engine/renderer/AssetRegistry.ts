@@ -12,7 +12,8 @@ export type PbrSurfaceName =
   | 'timber'
   | 'tatmadaw_camo'
   | 'eao_camo'
-  | 'forest_floor';
+  | 'forest_floor'
+  | 'human_warface';
 
 export class AssetRegistry {
   private readonly gltfLoader = new GLTFLoader();
@@ -45,6 +46,9 @@ export class AssetRegistry {
       '/assets/models/pg7_rocket.glb',
       '/assets/models/m79_launcher.glb',
       '/assets/models/m79_grenade.glb',
+      '/assets/models/drone_bomber.glb',
+      '/assets/models/combat_drone.glb',
+      '/assets/models/drone_bomb.glb',
       '/assets/models/myanmar_soldier.glb',
       '/assets/models/myanmar_rifleman.glb',
       '/assets/models/myanmar_heavy.glb',
@@ -55,6 +59,7 @@ export class AssetRegistry {
       '/assets/models/eao_heavy.glb',
       '/assets/models/eao_leader.glb',
       '/assets/models/eao_support.glb',
+      '/assets/models/eao_airforce.glb',
       '/assets/models/fp_human_arms.glb',
       '/assets/models/apc_vehicle.glb',
       '/assets/models/military_truck.glb',
@@ -83,6 +88,7 @@ export class AssetRegistry {
       'tatmadaw_camo',
       'eao_camo',
       'forest_floor',
+      'human_warface',
     ];
 
     const decalFiles: ReadonlyArray<['concrete' | 'metal' | 'crater', string]> = [
@@ -203,32 +209,62 @@ export class AssetRegistry {
   }
 
   public cloneSoldierRoleModel(faction: FactionId, role: SoldierRole): THREE.Group {
+    // Strictly enforce AIR_FORCE as EAO-only (Myanmar Army never has AIR_FORCE role)
+    const effectiveRole: SoldierRole =
+      faction === 'TATMADAW' && role === 'AIR_FORCE' ? 'RIFLEMAN' : role;
     const prefix = faction === 'TATMADAW' ? 'myanmar' : 'eao';
     const roleSuffix =
-      role === 'HEAVY'
-        ? 'heavy'
-        : role === 'SQUAD_LEADER'
-          ? 'leader'
-          : role === 'SUPPORT'
-            ? 'support'
-            : 'rifleman';
+      effectiveRole === 'AIR_FORCE'
+        ? 'airforce'
+        : effectiveRole === 'HEAVY'
+          ? 'heavy'
+          : effectiveRole === 'SQUAD_LEADER'
+            ? 'leader'
+            : effectiveRole === 'SUPPORT'
+              ? 'support'
+              : 'rifleman';
     const cloned = this.cloneModel(`/assets/models/${prefix}_${roleSuffix}.glb`);
     const camo = this.getFactionCamoTextures(faction);
-    if (camo.map) {
-      cloned.traverse((obj) => {
-        if (obj instanceof THREE.Mesh && obj.material instanceof THREE.MeshStandardMaterial) {
-          const applyToBoonie = obj.material.name === 'JungleBoonieHat' && role !== 'SUPPORT';
-          if (obj.material.name.includes('CamoUniform') || applyToBoonie) {
-            const m = obj.material.clone();
-            m.map = camo.map;
-            m.normalMap = camo.normalMap;
-            m.roughnessMap = camo.roughnessMap;
-            m.needsUpdate = true;
-            obj.material = m;
-          }
+    const warface = this.materials.get('human_warface');
+    const cordura = this.materials.get('concrete');
+    const gunmetal = this.materials.get('gunmetal');
+
+    cloned.traverse((obj) => {
+      if (obj instanceof THREE.Mesh && obj.material instanceof THREE.MeshStandardMaterial) {
+        const m = obj.material.clone();
+        const applyToBoonie =
+          m.name === 'JungleBoonieHat' &&
+          effectiveRole !== 'SUPPORT' &&
+          effectiveRole !== 'AIR_FORCE';
+        if (camo.map && (m.name.includes('CamoUniform') || applyToBoonie)) {
+          m.map = camo.map;
+          m.normalMap = camo.normalMap;
+          m.roughnessMap = camo.roughnessMap;
+          m.normalScale = new THREE.Vector2(0.85, 0.85);
+        } else if (warface?.map && m.name === 'HumanSkin') {
+          m.color.setHex(0xffffff);
+          m.map = warface.map;
+          m.normalMap = warface.normalMap;
+          m.roughnessMap = warface.roughnessMap;
+          m.normalScale = new THREE.Vector2(0.75, 0.75);
+        } else if (
+          cordura?.normalMap &&
+          (m.name.includes('Rig') || m.name.includes('Backpack') || m.name.includes('Gloves'))
+        ) {
+          m.normalMap = cordura.normalMap;
+          m.normalScale = new THREE.Vector2(0.45, 0.45);
+        } else if (gunmetal?.normalMap && m.name === 'RifleSteel') {
+          m.normalMap = gunmetal.normalMap;
+          m.normalScale = new THREE.Vector2(0.4, 0.4);
+          m.envMapIntensity = 1.35;
         }
-      });
-    }
+        m.envMapIntensity = Math.max(m.envMapIntensity, 1.15);
+        m.needsUpdate = true;
+        obj.material = m;
+        obj.castShadow = true;
+        obj.receiveShadow = true;
+      }
+    });
     return cloned;
   }
 

@@ -23,11 +23,14 @@ from app.core.security import (
 from app.repositories.game_repository import GameRepository
 from app.schemas.dto import (
     AuthResponseDto,
+    CampaignProgressResponseDto,
+    CompleteMissionRequestDto,
     CustomizationUpdateDto,
     JoinRoomRequestDto,
     LeaderboardEntryResponseDto,
     LoginRequestDto,
     MatchmakeRequestDto,
+    MissionCompleteResponseDto,
     PlayerProfileResponseDto,
     RegisterRequestDto,
     RoomSummaryResponseDto,
@@ -35,7 +38,12 @@ from app.schemas.dto import (
     WsTicketResponseDto,
 )
 from app.services.combat_hub import match_hub
-from app.services.game_services import AuthService, MatchmakingService, ProgressionService
+from app.services.game_services import (
+    AuthService,
+    CampaignService,
+    MatchmakingService,
+    ProgressionService,
+)
 
 api_router = APIRouter(prefix="/api/v1")
 ws_router = APIRouter()
@@ -139,6 +147,26 @@ async def get_leaderboards(
     session: AsyncSession = Depends(get_db_session),
 ) -> list[LeaderboardEntryResponseDto]:
     return await ProgressionService(session).get_leaderboards()
+
+
+@api_router.get("/missions/progress", response_model=CampaignProgressResponseDto)
+async def get_mission_progress(
+    principal: AuthenticatedPrincipal = Depends(get_current_principal),
+    session: AsyncSession = Depends(get_db_session),
+) -> CampaignProgressResponseDto:
+    return await CampaignService(session).get_campaign_progress(principal.user_id)
+
+
+@api_router.post("/missions/complete", response_model=MissionCompleteResponseDto)
+async def complete_tactical_mission(
+    dto: CompleteMissionRequestDto,
+    principal: AuthenticatedPrincipal = Depends(get_current_principal),
+    idempotency_key: str = Depends(_require_idempotency_key),
+    session: AsyncSession = Depends(get_db_session),
+) -> MissionCompleteResponseDto:
+    return await CampaignService(session).complete_mission(
+        principal.user_id, dto, idempotency_key
+    )
 
 
 @api_router.get("/matches/rooms", response_model=list[RoomSummaryResponseDto])

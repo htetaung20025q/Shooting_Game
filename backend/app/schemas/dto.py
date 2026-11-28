@@ -15,9 +15,11 @@ WeaponIdLiteral = Literal[
     "glock19_pistol",
     "rpg7_launcher",
     "m79_launcher",
+    "drone_bomber",
 ]
 
 GameModeLiteral = Literal[
+    "CAMPAIGN_MISSION",
     "PRACTICE_RANGE",
     "SOLO_SKIRMISH",
     "TDM",
@@ -25,6 +27,18 @@ GameModeLiteral = Literal[
     "DOMINATION",
     "CTF",
 ]
+
+MissionIdLiteral = Literal[
+    "op_01_river_outpost",
+    "op_02_bridge_defense",
+    "op_03_valley_sweep",
+    "op_04_village_rescue",
+    "op_05_convoy_escort",
+    "op_06_ruins_survival",
+]
+
+MissionDifficultyLiteral = Literal["RECRUIT", "VETERAN", "ELITE"]
+MissionRatingLiteral = Literal["S", "A", "B", "C"]
 
 FactionLiteral = Literal["TATMADAW", "EAO"]
 
@@ -134,6 +148,40 @@ class LeaderboardEntryResponseDto(StrictSchema):
     kills: int
     deaths: int
     wins: int
+
+
+class CompleteMissionRequestDto(StrictSchema):
+    mission_id: MissionIdLiteral
+    difficulty: MissionDifficultyLiteral
+    duration_sec: float = Field(ge=1.0, le=7200.0)
+    kills: int = Field(ge=0, le=500)
+    headshots: int = Field(ge=0, le=500)
+    optional_completed: bool = False
+    squad_survived_ratio: float = Field(ge=0.0, le=1.0, default=1.0)
+
+
+class MissionCompletionRecordResponseDto(StrictSchema):
+    mission_id: MissionIdLiteral
+    difficulty: MissionDifficultyLiteral
+    rating: MissionRatingLiteral
+    best_duration_sec: int
+    kills: int
+    optional_completed: bool
+    completions_count: int
+
+
+class CampaignProgressResponseDto(StrictSchema):
+    unlocked_missions: list[MissionIdLiteral]
+    completed_missions: list[MissionCompletionRecordResponseDto]
+
+
+class MissionCompleteResponseDto(StrictSchema):
+    xp_awarded: int
+    credits_awarded: int
+    rating: MissionRatingLiteral
+    newly_unlocked_mission: MissionIdLiteral | None
+    progress: CampaignProgressResponseDto
+    profile: PlayerProfileResponseDto
 
 
 # WebSocket Client -> Server Packet Validation Schemas

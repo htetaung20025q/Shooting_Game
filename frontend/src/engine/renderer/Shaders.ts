@@ -279,6 +279,7 @@ export function createSunShaftMaterial(): THREE.ShaderMaterial {
     blending: THREE.AdditiveBlending,
     side: THREE.DoubleSide,
     uniforms: {
+      uTime: { value: 0.0 },
       uColor: { value: new THREE.Color(1.0, 0.93, 0.74) },
     },
     vertexShader: /* glsl */ `
@@ -290,11 +291,13 @@ export function createSunShaftMaterial(): THREE.ShaderMaterial {
     `,
     fragmentShader: /* glsl */ `
       varying vec2 vUv;
+      uniform float uTime;
       uniform vec3 uColor;
       void main() {
         float horiz = 1.0 - abs(vUv.x - 0.5) * 2.0;
         float vert = smoothstep(0.0, 0.35, vUv.y) * smoothstep(1.0, 0.25, vUv.y);
-        float alpha = pow(max(horiz, 0.0), 2.2) * vert * 0.085;
+        float shimmer = 0.84 + 0.16 * sin(uTime * 0.95 + vUv.x * 6.2831);
+        float alpha = pow(max(horiz, 0.0), 2.2) * vert * 0.085 * shimmer;
         gl_FragColor = vec4(uColor, alpha);
       }
     `,

@@ -14,13 +14,20 @@ export const WeaponIdSchema = z.enum([
   'glock19_pistol',
   'rpg7_launcher',
   'm79_launcher',
+  'drone_bomber',
 ]);
 export type WeaponId = z.infer<typeof WeaponIdSchema>;
 
 export const FactionIdSchema = z.enum(['TATMADAW', 'EAO']);
 export type FactionId = z.infer<typeof FactionIdSchema>;
 
-export const SoldierRoleSchema = z.enum(['RIFLEMAN', 'HEAVY', 'SQUAD_LEADER', 'SUPPORT']);
+export const SoldierRoleSchema = z.enum([
+  'RIFLEMAN',
+  'HEAVY',
+  'SQUAD_LEADER',
+  'SUPPORT',
+  'AIR_FORCE',
+]);
 export type SoldierRole = z.infer<typeof SoldierRoleSchema>;
 
 export interface SquadRoleMemberStatus {
@@ -38,6 +45,7 @@ export const GraphicsPresetSchema = z.enum(['LOW', 'MEDIUM', 'HIGH', 'ULTRA']);
 export type GraphicsPreset = z.infer<typeof GraphicsPresetSchema>;
 
 export const GameModeIdSchema = z.enum([
+  'CAMPAIGN_MISSION',
   'PRACTICE_RANGE',
   'SOLO_SKIRMISH',
   'TDM',
@@ -46,6 +54,44 @@ export const GameModeIdSchema = z.enum([
   'CTF',
 ]);
 export type GameModeId = z.infer<typeof GameModeIdSchema>;
+
+export const MissionIdSchema = z.enum([
+  'op_01_river_outpost',
+  'op_02_bridge_defense',
+  'op_03_valley_sweep',
+  'op_04_village_rescue',
+  'op_05_convoy_escort',
+  'op_06_ruins_survival',
+]);
+export type MissionId = z.infer<typeof MissionIdSchema>;
+
+export const MissionTypeSchema = z.enum([
+  'OUTPOST_CAPTURE',
+  'BASE_DEFENSE',
+  'AREA_SECURITY',
+  'RESCUE',
+  'ESCORT',
+  'SURVIVAL',
+]);
+export type MissionType = z.infer<typeof MissionTypeSchema>;
+
+export const MissionDifficultySchema = z.enum(['RECRUIT', 'VETERAN', 'ELITE']);
+export type MissionDifficulty = z.infer<typeof MissionDifficultySchema>;
+
+export const MissionRatingSchema = z.enum(['S', 'A', 'B', 'C']);
+export type MissionRating = z.infer<typeof MissionRatingSchema>;
+
+export const AIAlertStateSchema = z.enum([
+  'NEUTRAL',
+  'ALERT',
+  'COMBAT',
+  'SEARCHING',
+  'DEFEATED',
+]);
+export type AIAlertState = z.infer<typeof AIAlertStateSchema>;
+
+export const SquadCommandSchema = z.enum(['FOLLOW', 'HOLD', 'REGROUP']);
+export type SquadCommand = z.infer<typeof SquadCommandSchema>;
 
 export const TeamIdSchema = z.enum(['TATMADAW', 'EAO', 'FFA']);
 export type TeamId = z.infer<typeof TeamIdSchema>;
@@ -91,7 +137,7 @@ export interface WeaponConfig {
   readonly unlockCostCredits: number;
   readonly hipOffset: readonly [number, number, number];
   readonly isRocketLauncher?: boolean;
-  readonly projectileType?: 'HITSCAN' | 'ROCKET' | 'GRENADE';
+  readonly projectileType?: 'HITSCAN' | 'ROCKET' | 'GRENADE' | 'DRONE';
   readonly splashRadiusMeters?: number;
 }
 
@@ -161,7 +207,14 @@ export interface DamageIndicator {
 }
 
 export interface HudTelemetrySnapshot {
-  readonly screen: 'MAIN_MENU' | 'IN_GAME' | 'PAUSED' | 'GAME_OVER';
+  readonly isEngineReady: boolean;
+  readonly screen:
+    | 'MAIN_MENU'
+    | 'IN_GAME'
+    | 'PAUSED'
+    | 'GAME_OVER'
+    | 'MISSION_COMPLETE'
+    | 'MISSION_FAILED';
   readonly pointerLocked: boolean;
   readonly mode: GameModeId;
   readonly mapName: string;
@@ -194,10 +247,15 @@ export interface HudTelemetrySnapshot {
   readonly regionName: string;
   readonly compassDeg: number;
   readonly squadRoles: readonly SquadRoleMemberStatus[];
+  readonly isDroneFpActive: boolean;
+  readonly droneAltitude: number;
+  readonly droneBombsRemaining: number;
   readonly tatmadawScore: number;
   readonly eaoScore: number;
   readonly alliesAlive: number;
+  readonly alliesTotal: number;
   readonly enemiesAlive: number;
+  readonly enemiesTotal: number;
   readonly scoreLimit: number;
   readonly matchTimerSec: number;
   readonly fps: number;
@@ -243,6 +301,33 @@ export const AuthResponseDtoSchema = z.object({
   profile: PlayerProfileDtoSchema,
 });
 export type AuthResponseDto = z.infer<typeof AuthResponseDtoSchema>;
+
+export const MissionCompletionRecordDtoSchema = z.object({
+  mission_id: MissionIdSchema,
+  difficulty: MissionDifficultySchema,
+  rating: MissionRatingSchema,
+  best_duration_sec: z.number().nonnegative(),
+  kills: z.number().int().nonnegative(),
+  optional_completed: z.boolean(),
+  completions_count: z.number().int().positive(),
+});
+export type MissionCompletionRecordDto = z.infer<typeof MissionCompletionRecordDtoSchema>;
+
+export const CampaignProgressDtoSchema = z.object({
+  unlocked_missions: z.array(MissionIdSchema),
+  completed_missions: z.array(MissionCompletionRecordDtoSchema),
+});
+export type CampaignProgressDto = z.infer<typeof CampaignProgressDtoSchema>;
+
+export const MissionCompleteResponseDtoSchema = z.object({
+  xp_awarded: z.number().int().nonnegative(),
+  credits_awarded: z.number().int().nonnegative(),
+  rating: MissionRatingSchema,
+  newly_unlocked_mission: MissionIdSchema.nullable(),
+  progress: CampaignProgressDtoSchema,
+  profile: PlayerProfileDtoSchema,
+});
+export type MissionCompleteResponseDto = z.infer<typeof MissionCompleteResponseDtoSchema>;
 
 export const RoomSummaryDtoSchema = z.object({
   id: z.string(),

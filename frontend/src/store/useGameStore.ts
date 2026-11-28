@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { gameEngineSingleton } from '../engine/GameEngine';
+import { missionUiController } from '../engine/mission/MissionUIController';
 import { apiClient, type LeaderboardEntryDto } from '../services/apiClient';
 import type {
   FactionId,
@@ -59,6 +60,10 @@ class LobbyStoreController {
   private patch(partial: Partial<LobbyStateSnapshot>): void {
     this.state = { ...this.state, ...partial };
     for (const fn of this.listeners) fn();
+  }
+
+  public applyUpdatedProfile(profile: PlayerProfileDto): void {
+    this.patch({ profile });
   }
 
   public async registerOperator(
@@ -199,6 +204,9 @@ class LobbyStoreController {
 }
 
 export const lobbyStore = new LobbyStoreController();
+missionUiController.progressTracker.onProfileSynced = (profile) => {
+  lobbyStore.applyUpdatedProfile(profile);
+};
 
 export function useLobbyState(): LobbyStateSnapshot {
   return useSyncExternalStore(

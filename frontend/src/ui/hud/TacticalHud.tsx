@@ -1,12 +1,30 @@
 import React from 'react';
-import { Compass, Crosshair as CrosshairIcon, MapPin, Shield, Skull, Users, Wifi } from 'lucide-react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Circle,
+  Compass,
+  Crosshair as CrosshairIcon,
+  MapPin,
+  Shield,
+  Skull,
+  Star,
+  Users,
+  Wifi,
+  XCircle,
+} from 'lucide-react';
 import { useHudTelemetry } from '../../store/useGameStore';
 import { gameEngineSingleton } from '../../engine/GameEngine';
+import { useMissionUi } from '../../engine/mission/MissionUIController';
 import { WEAPON_REGISTRY } from '../../engine/weapons/WeaponRegistry';
 import { weaponStudioService } from '../../engine/renderer/WeaponStudioRenderer';
 import { Badge, Card, DataTable, ProgressBar } from '../primitives/Atoms';
 import { MinimapCanvas } from './MinimapCanvas';
-import type { ScoreboardRow, SoldierRole } from '../../contracts/game.contracts';
+import type {
+  AIAlertState,
+  ScoreboardRow,
+  SoldierRole,
+} from '../../contracts/game.contracts';
 
 function formatClock(sec: number): string {
   const m = Math.floor(sec / 60);
@@ -23,6 +41,8 @@ function shortRoleLabel(role: SoldierRole): string {
   switch (role) {
     case 'SQUAD_LEADER':
       return 'LDR';
+    case 'AIR_FORCE':
+      return 'AIR';
     case 'HEAVY':
       return 'HVY';
     case 'SUPPORT':
@@ -32,9 +52,46 @@ function shortRoleLabel(role: SoldierRole): string {
   }
 }
 
+function alertBadgeStyle(state: AIAlertState): {
+  readonly label: string;
+  readonly classes: string;
+} {
+  switch (state) {
+    case 'COMBAT':
+      return {
+        label: '◆ AI STATUS: COMBAT — ENGAGING',
+        classes: 'bg-alert-combat-muted border-alert-combat text-alert-combat animate-pulse',
+      };
+    case 'ALERT':
+      return {
+        label: '▲ AI STATUS: ALERT — SUSPICIOUS',
+        classes: 'bg-alert-suspicious-muted border-alert-suspicious text-alert-suspicious',
+      };
+    case 'SEARCHING':
+      return {
+        label: '◉ AI STATUS: SEARCHING LAST POSITION',
+        classes: 'bg-alert-searching-muted border-alert-searching text-alert-searching',
+      };
+    default:
+      return {
+        label: '● AI STATUS: NEUTRAL — PATROLLING',
+        classes: 'bg-alert-neutral-muted border-alert-neutral text-alert-neutral',
+      };
+  }
+}
+
 export const TacticalHud: React.FC = () => {
   const hud = useHudTelemetry();
-  if (hud.screen === 'MAIN_MENU') return null;
+  const missionUi = useMissionUi();
+  if (
+    hud.screen === 'MAIN_MENU' ||
+    hud.screen === 'MISSION_COMPLETE' ||
+    hud.screen === 'MISSION_FAILED'
+  ) {
+    return null;
+  }
+
+  const mHud = hud.mode === 'CAMPAIGN_MISSION' ? missionUi.activeHud : null;
 
   const isLowHp = hud.health > 0 && hud.health <= 35;
   const showSniperScope =
@@ -79,12 +136,39 @@ export const TacticalHud: React.FC = () => {
         />
       )}
 
-      {showSniperScope && (
+      {showSniperScope && !hud.isDroneFpActive && (
         <div className="fixed inset-0 flex items-center justify-center bg-bg-primary/70">
           <div className="relative w-[60vh] h-[60vh] rounded-full border-4 border-text-primary/80 shadow-panel overflow-hidden">
             <div className="absolute inset-x-0 top-1/2 h-px bg-text-primary/80" />
             <div className="absolute inset-y-0 left-1/2 w-px bg-text-primary/80" />
             <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-2 h-2 rounded-lg bg-hostile" />
+          </div>
+        </div>
+      )}
+
+      {/* FPV / Overhead Quadcopter Bomber Drone Optical Bomb-Sight Overlay */}
+      {hud.isDroneFpActive && (
+        <div className="fixed inset-0 flex flex-col items-center justify-between py-24 px-16 border-4 border-accent/45 bg-bg-primary/20">
+          <div className="tactical-glass px-5 py-2 rounded-xs font-mono text-xs flex items-center gap-6 border border-accent">
+            <span className="text-accent font-bold">
+              EAO TACTICAL QUAD BOMBER // LIVE FPV OPTICAL SIGHT
+            </span>
+            <span className="text-text-primary">ALT: {hud.droneAltitude}m AGL</span>
+            <span className={hud.droneBombsRemaining > 0 ? 'text-ally font-bold' : 'text-hostile'}>
+              60MM HE BOMBS: {hud.droneBombsRemaining}
+            </span>
+          </div>
+
+          <div className="relative w-56 h-56 rounded-full border-2 border-accent/80 flex items-center justify-center">
+            <div className="absolute inset-x-4 top-1/2 h-px bg-accent/70" />
+            <div className="absolute inset-y-4 left-1/2 w-px bg-accent/70" />
+            <div className="w-12 h-12 rounded-full border border-hostile/90 flex items-center justify-center">
+              <div className="w-2 h-2 rounded-full bg-hostile" />
+            </div>
+          </div>
+
+          <div className="tactical-glass px-5 py-2 rounded-xs font-mono text-xs text-text-primary">
+            [WASD] FLY DRONE • [MOUSE] AIM BOMB SIGHT • [LMB] DROP 60MM HE BOMB • [SPACE / C] ALTITUDE • [X] EXIT FPV
           </div>
         </div>
       )}
@@ -108,17 +192,80 @@ export const TacticalHud: React.FC = () => {
             <span className="text-accent">{hud.stance}</span>
           </div>
 
+          {hud.playerFaction === 'EAO' && !hud.isDroneFpActive && (
+            <div className="tactical-glass px-2.5 py-1 rounded-xs font-mono text-2xs text-accent border border-accent/40">
+              [X] LAUNCH EAO BOMBER DRONE (2x HE BOMBS)
+            </div>
+          )}
+
           {hud.squadRoles.length > 0 && (
-            <div className="tactical-glass px-2.5 py-1.5 rounded-xs space-y-1">
-              <div className="font-mono text-2xs text-text-muted">ALLIED SQUAD ROLES</div>
-              <div className="flex flex-wrap gap-1">
+            <div className="tactical-glass px-2.5 py-1.5 rounded-xs space-y-1 w-72">
+              <div className="flex items-center justify-between font-mono text-2xs text-text-muted">
+                <span>
+                  ALLIED PLATOON ({hud.squadRoles.filter((x) => x.alive).length}/
+                  {hud.squadRoles.length} ALIVE)
+                </span>
+                {mHud && <span className="text-accent">ORDER: {mHud.squadCommand}</span>}
+              </div>
+              <div className="flex flex-wrap gap-1 max-h-24 overflow-y-auto pr-0.5">
                 {hud.squadRoles.map((m) => (
-                  <Badge key={m.id} variant={m.alive ? 'ally' : 'neutral'}>
+                  <Badge key={m.id} variant={m.alive ? 'ally' : 'hostile'}>
                     {shortRoleLabel(m.role)} {m.alive ? `${m.hpPct}%` : 'KIA'}
                   </Badge>
                 ))}
               </div>
+              {mHud && (
+                <div className="pt-1 border-t border-surface-border font-mono text-2xs text-text-secondary">
+                  [G] FOLLOW • [H] HOLD • [J] REGROUP
+                </div>
+              )}
             </div>
+          )}
+
+          {/* Live Tactical Mission Objectives Checklist */}
+          {mHud && (
+            <Card variant="glass" size="sm" className="w-72 space-y-1.5">
+              <div className="flex items-center justify-between border-b border-surface-border pb-1">
+                <span className="font-mono text-2xs text-accent font-semibold">
+                  {mHud.codeName}
+                </span>
+                <Badge variant="neutral">{mHud.difficulty}</Badge>
+              </div>
+              <div className="space-y-1">
+                {mHud.objectives.map((obj) => (
+                  <div
+                    key={obj.id}
+                    className={`flex items-start justify-between gap-2 text-xs ${
+                      obj.status === 'COMPLETED'
+                        ? 'text-success'
+                        : obj.status === 'FAILED'
+                          ? 'text-hostile line-through'
+                          : obj.status === 'LOCKED'
+                            ? 'text-text-muted'
+                            : 'text-text-primary'
+                    }`}
+                  >
+                    <span className="inline-flex items-start gap-1.5">
+                      {obj.status === 'COMPLETED' ? (
+                        <CheckCircle2 className="w-3.5 h-3.5 text-success shrink-0 mt-0.5" />
+                      ) : obj.status === 'FAILED' ? (
+                        <XCircle className="w-3.5 h-3.5 text-hostile shrink-0 mt-0.5" />
+                      ) : obj.optional ? (
+                        <Star className="w-3.5 h-3.5 text-accent shrink-0 mt-0.5" />
+                      ) : (
+                        <Circle className="w-3.5 h-3.5 text-ally shrink-0 mt-0.5" />
+                      )}
+                      <span>{obj.title}</span>
+                    </span>
+                    {obj.progressText && (
+                      <span className="font-mono text-2xs text-accent shrink-0">
+                        {obj.progressText}
+                      </span>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </Card>
           )}
         </div>
 
@@ -136,67 +283,198 @@ export const TacticalHud: React.FC = () => {
             </span>
           </div>
 
-          <Card variant="glass" size="sm" className="min-w-80 text-center">
-            <div className="flex items-center justify-between gap-4 font-display">
-              <div className="text-left">
-                <div className="text-2xs font-mono text-tatmadaw">
-                  MYANMAR ARMY {hud.playerFaction === 'TATMADAW' ? '(YOU)' : ''}
-                </div>
-                <div className="text-2xl font-bold text-tatmadaw">{hud.tatmadawScore}</div>
+          {mHud ? (
+            <div className="flex flex-col items-center gap-gap-tight min-w-80">
+              {/* Enemy AI Behavior State Machine Telemetry */}
+              <div
+                className={`px-4 py-1 rounded-xs border font-mono text-xs font-semibold ${
+                  alertBadgeStyle(mHud.alertState).classes
+                }`}
+              >
+                {alertBadgeStyle(mHud.alertState).label}
               </div>
-              <div className="px-3 border-x border-surface-border">
-                <div className="text-2xs font-mono text-text-muted uppercase">
-                  {hud.mode.replace('_', ' ')}
-                </div>
-                <div className="text-xl font-mono text-text-primary">
-                  {formatClock(hud.matchTimerSec)}
-                </div>
-              </div>
-              <div className="text-right">
-                <div className="text-2xs font-mono text-eao">
-                  {hud.playerFaction === 'EAO' ? '(YOU) ' : ''}EAO FORCES
-                </div>
-                <div className="text-2xl font-bold text-eao">{hud.eaoScore}</div>
-              </div>
-            </div>
 
-            {hud.mode !== 'PRACTICE_RANGE' && (
-              <div className="mt-1.5 pt-1.5 border-t border-surface-border flex items-center justify-between font-mono text-2xs text-text-secondary">
-                <span className="inline-flex items-center gap-1 text-ally">
-                  <Users className="w-3 h-3" /> ALLIED ALIVE: {hud.alliesAlive}
-                </span>
-                <span className="text-hostile">HOSTILE ALIVE: {hud.enemiesAlive}</span>
-              </div>
-            )}
+              <Card variant="glass" size="sm" className="w-full text-center space-y-1.5">
+                <div className="flex items-center justify-between gap-4">
+                  <div className="text-left">
+                    <div className="font-mono text-2xs text-accent">
+                      {mHud.type.replace('_', ' ')}
+                    </div>
+                    <div className="font-display text-base uppercase text-text-primary">
+                      {mHud.title}
+                    </div>
+                  </div>
+                  <div className="text-right font-mono">
+                    <div className="text-2xs text-text-muted">TIME WINDOW</div>
+                    <div className="text-lg text-text-primary font-bold">
+                      {formatClock(mHud.remainingTimeSec)}
+                    </div>
+                  </div>
+                </div>
 
-            {hud.mode === 'PRACTICE_RANGE' && (
-              <div className="mt-1.5 pt-1.5 border-t border-surface-border flex justify-around font-mono text-2xs text-text-secondary gap-3">
-                <span>HITS: {hud.rangeTargetsHit}</span>
-                <span>ACC: {hud.rangeAccuracyPct}%</span>
-                <span className="text-accent">[0] CYCLE ALL 13 WEAPONS</span>
-              </div>
-            )}
+                <div className="pt-1 border-t border-surface-border flex items-center justify-between font-mono text-2xs text-text-secondary">
+                  <span className="text-ally">
+                    ALLIES ALIVE: {hud.alliesAlive}/{hud.alliesTotal}
+                  </span>
+                  <span className="text-hostile">
+                    HOSTILES ALIVE: {hud.enemiesAlive}/{hud.enemiesTotal} (
+                    {Math.max(0, hud.enemiesTotal - hud.enemiesAlive)} KIA)
+                  </span>
+                </div>
 
-            {hud.objectives.length > 0 && (
-              <div className="mt-2 pt-1.5 border-t border-surface-border flex items-center justify-center gap-2">
-                {hud.objectives.map((obj) => (
-                  <Badge
-                    key={obj.id}
-                    variant={
-                      obj.owner === hud.playerFaction
-                        ? 'ally'
-                        : obj.owner === 'NEUTRAL'
-                          ? 'accent'
-                          : 'hostile'
-                    }
+                {/* Functional Capture Zone Progress & Contested Status */}
+                {mHud.captureZones.map((cz) => (
+                  <div
+                    key={cz.id}
+                    className={`p-2 rounded-xs border text-left space-y-1 ${
+                      cz.isContested
+                        ? 'bg-alert-suspicious-muted border-alert-suspicious'
+                        : 'bg-surface-muted border-surface-border'
+                    }`}
                   >
-                    {obj.label}{' '}
-                    {obj.captureProgress > 0.05 ? `${Math.round(obj.captureProgress * 100)}%` : ''}
-                  </Badge>
+                    <div className="flex items-center justify-between font-mono text-2xs">
+                      <span className="text-text-primary font-semibold">{cz.name}</span>
+                      {cz.completed ? (
+                        <span className="text-success font-bold">SECURED</span>
+                      ) : cz.isContested ? (
+                        <span className="text-warning font-bold inline-flex items-center gap-1">
+                          <AlertTriangle className="w-3 h-3" /> CONTESTED — PAUSED
+                        </span>
+                      ) : !cz.isEligible ? (
+                        <span className="text-hostile">CLEAR GARRISON FIRST</span>
+                      ) : (
+                        <span className="text-ally">
+                          {cz.progressPct}% (ALLY {cz.allyCount} / ENM {cz.enemyCount})
+                        </span>
+                      )}
+                    </div>
+                    <ProgressBar
+                      value={cz.progressPct}
+                      max={100}
+                      variant={
+                        cz.completed ? 'success' : cz.isContested ? 'hostile' : 'ally'
+                      }
+                      size="sm"
+                    />
+                  </div>
                 ))}
+
+                {/* VIP Escort / Rescue Health Bar */}
+                {mHud.vipPrompt && (
+                  <div className="p-2 rounded-xs bg-surface-muted border border-surface-border text-left space-y-1">
+                    <div className="flex justify-between font-mono text-2xs">
+                      <span className="text-ally font-semibold">
+                        VIP // {mHud.vipPrompt.callsign}{' '}
+                        {mHud.vipPrompt.isRescued ? '(ESCORTING)' : '(CAPTIVE)'}
+                      </span>
+                      <span className="text-text-primary">{mHud.vipPrompt.hpPct}% HP</span>
+                    </div>
+                    <ProgressBar
+                      value={mHud.vipPrompt.hpPct}
+                      max={100}
+                      variant={mHud.vipPrompt.hpPct > 40 ? 'success' : 'hostile'}
+                      size="sm"
+                    />
+                  </div>
+                )}
+
+                {/* Base Defense Target Integrity Bar */}
+                {mHud.defensePrompt && (
+                  <div className="p-2 rounded-xs bg-surface-muted border border-surface-border text-left space-y-1">
+                    <div className="flex justify-between font-mono text-2xs">
+                      <span className="text-accent font-semibold">
+                        {mHud.defensePrompt.label}
+                      </span>
+                      <span className="text-text-primary">{mHud.defensePrompt.hpPct}%</span>
+                    </div>
+                    <ProgressBar
+                      value={mHud.defensePrompt.hpPct}
+                      max={100}
+                      variant={mHud.defensePrompt.hpPct > 40 ? 'ally' : 'hostile'}
+                      size="sm"
+                    />
+                  </div>
+                )}
+              </Card>
+
+              {mHud.notification && (
+                <div className="tactical-glass-strong px-4 py-1.5 rounded-xs border border-accent text-center">
+                  <div className="font-display text-sm uppercase tracking-wider text-accent">
+                    {mHud.notification.title}
+                  </div>
+                  {mHud.notification.subtitle && (
+                    <div className="font-mono text-2xs text-text-secondary">
+                      {mHud.notification.subtitle}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          ) : (
+            <Card variant="glass" size="sm" className="min-w-80 text-center">
+              <div className="flex items-center justify-between gap-4 font-display">
+                <div className="text-left">
+                  <div className="text-2xs font-mono text-tatmadaw">
+                    MYANMAR ARMY {hud.playerFaction === 'TATMADAW' ? '(YOU)' : ''}
+                  </div>
+                  <div className="text-2xl font-bold text-tatmadaw">{hud.tatmadawScore}</div>
+                </div>
+                <div className="px-3 border-x border-surface-border">
+                  <div className="text-2xs font-mono text-text-muted uppercase">
+                    {hud.mode.replace('_', ' ')}
+                  </div>
+                  <div className="text-xl font-mono text-text-primary">
+                    {formatClock(hud.matchTimerSec)}
+                  </div>
+                </div>
+                <div className="text-right">
+                  <div className="text-2xs font-mono text-eao">
+                    {hud.playerFaction === 'EAO' ? '(YOU) ' : ''}EAO FORCES
+                  </div>
+                  <div className="text-2xl font-bold text-eao">{hud.eaoScore}</div>
+                </div>
               </div>
-            )}
-          </Card>
+
+              {hud.mode !== 'PRACTICE_RANGE' && (
+                <div className="mt-1.5 pt-1.5 border-t border-surface-border flex items-center justify-between font-mono text-2xs text-text-secondary gap-3">
+                  <span className="inline-flex items-center gap-1 text-ally">
+                    <Users className="w-3 h-3" /> ALLIES: {hud.alliesAlive}/{hud.alliesTotal} ALIVE
+                  </span>
+                  <span className="text-hostile">
+                    HOSTILES: {hud.enemiesAlive}/{hud.enemiesTotal} ALIVE
+                  </span>
+                </div>
+              )}
+
+              {hud.mode === 'PRACTICE_RANGE' && (
+                <div className="mt-1.5 pt-1.5 border-t border-surface-border flex justify-around font-mono text-2xs text-text-secondary gap-3">
+                  <span>HITS: {hud.rangeTargetsHit}</span>
+                  <span>ACC: {hud.rangeAccuracyPct}%</span>
+                  <span className="text-accent">[0] CYCLE ALL 14 WEAPONS • [X] BOMBER DRONE</span>
+                </div>
+              )}
+
+              {hud.objectives.length > 0 && (
+                <div className="mt-2 pt-1.5 border-t border-surface-border flex items-center justify-center gap-2">
+                  {hud.objectives.map((obj) => (
+                    <Badge
+                      key={obj.id}
+                      variant={
+                        obj.owner === hud.playerFaction
+                          ? 'ally'
+                          : obj.owner === 'NEUTRAL'
+                            ? 'accent'
+                            : 'hostile'
+                      }
+                    >
+                      {obj.label}{' '}
+                      {obj.captureProgress > 0.05 ? `${Math.round(obj.captureProgress * 100)}%` : ''}
+                    </Badge>
+                  ))}
+                </div>
+              )}
+            </Card>
+          )}
         </div>
 
         {/* Right Kill Feed & Performance Readout */}
@@ -241,7 +519,7 @@ export const TacticalHud: React.FC = () => {
       </div>
 
       {/* Dynamic Center Crosshair + Hitmarker */}
-      {hud.screen === 'IN_GAME' && hud.health > 0 && (
+      {hud.screen === 'IN_GAME' && hud.health > 0 && !hud.isDroneFpActive && (
         <div className="fixed inset-0 flex items-center justify-center">
           {!hud.isAds && (
             <div className="relative flex items-center justify-center">
@@ -277,6 +555,18 @@ export const TacticalHud: React.FC = () => {
               <span className="absolute inset-0 border-b-2 border-r-2 border-current rotate-45 scale-75" />
             </div>
           )}
+        </div>
+      )}
+
+      {/* Center [E] Rescue Hold Prompt */}
+      {mHud?.vipPrompt?.canInteract && (
+        <div className="fixed top-[56%] inset-x-0 flex flex-col items-center">
+          <div className="tactical-glass-strong px-5 py-2.5 rounded-sm border border-ally w-72 space-y-1.5 text-center">
+            <div className="font-mono text-xs text-ally font-bold">
+              HOLD [E] TO RESCUE {mHud.vipPrompt.callsign}
+            </div>
+            <ProgressBar value={mHud.vipPrompt.holdProgressPct} max={100} variant="ally" size="sm" />
+          </div>
         </div>
       )}
 

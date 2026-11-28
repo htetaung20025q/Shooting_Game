@@ -269,3 +269,74 @@ def test_real_websocket_multiplayer_sync_and_authoritative_headshot() -> None:
         with pytest.raises(Exception):
             with client.websocket_connect(f"/ws/match/{room['id']}?ticket={t_a}") as ws_replay:
                 ws_replay.receive_text()
+
+
+@pytest.mark.asyncio
+async def test_campaign_mission_progression_and_unlock_enforcement() -> None:
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        auth = await _register(client, "camp1")
+        token = str(auth["access_token"])
+        headers = {"Authorization": f"Bearer {token}"}
+
+        # 1. Fresh operator ONLY has op_01_river_outpost unlocked
+        p0 = await client.get("/api/v1/missions/progress", headers=headers)
+        assert p0.status_code == 200
+        assert p0.json()["unlocked_missions"] == ["op_01_river_outpost"]
+        assert p0.json()["completed_missions"] == []
+
+        # 2. Attempting to complete locked Mission 2 out-of-order MUST be rejected (403 Forbidden)
+        locked_attempt = await client.post(
+            "/api/v1/missions/complete",
+            json={
+                "mission_id": "op_02_bridge_defense",
+                "difficulty": "VETERAN",
+                "duration_sec": 180.0,
+                "kills": 9,
+                "headshots": 3,
+                "optional_completed": True,
+                "squad_survived_ratio": 1.0,
+            },
+            headers={**headers, "Idempotency-Key": str(uuid.uuid4())},
+        )
+        assert locked_attempt.status_code == 403
+
+        # 3. Complete Mission 1 legitimately -> awards XP & Credits, unlocks op_02_bridge_defense!
+        idem_m1 = str(uuid.uuid4())
+        m1_res = await client.post(
+            "/api/v1/missions/complete",
+            json={
+                "mission_id": "op_01_river_outpost",
+                "difficulty": "VETERAN",
+                "duration_sec": 195.0,
+                "kills": 6,
+                "headshots": 2,
+                "optional_completed": True,
+                "squad_survived_ratio": 1.0,
+            },
+            headers={**headers, "Idempotency-Key": idem_m1},
+        )
+        assert m1_res.status_code == 200
+        body = m1_res.json()
+        assert body["rating"] == "S"
+        assert body["newly_unlocked_mission"] == "op_02_bridge_defense"
+        assert "op_02_bridge_defense" in body["progress"]["unlocked_missions"]
+        credits_after_m1 = body["profile"]["credits"]
+        assert credits_after_m1 > 1200
+
+        # 4. Duplicate retry with same Idempotency-Key MUST NOT double-grant credits or XP!
+        m1_retry = await client.post(
+            "/api/v1/missions/complete",
+            json={
+                "mission_id": "op_01_river_outpost",
+                "difficulty": "VETERAN",
+                "duration_sec": 195.0,
+                "kills": 6,
+                "headshots": 2,
+                "optional_completed": True,
+                "squad_survived_ratio": 1.0,
+            },
+            headers={**headers, "Idempotency-Key": idem_m1},
+        )
+        assert m1_retry.status_code == 200
+        assert m1_retry.json()["profile"]["credits"] == credits_after_m1

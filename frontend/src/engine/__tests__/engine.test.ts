@@ -17,6 +17,7 @@ import { AssetRegistry } from '../renderer/AssetRegistry';
 import { OperatorRigVisual } from '../combat/OperatorRigVisual';
 import { EnemyAISystem } from '../ai/EnemyAISystem';
 import { WeaponViewModel } from '../weapons/WeaponViewModel';
+import { MapRenderer } from '../renderer/MapRenderer';
 
 function createMock11BoneSoldierGroup(): THREE.Group {
   const root = new THREE.Group();
@@ -58,7 +59,7 @@ function createMock11BoneSoldierGroup(): THREE.Group {
 }
 
 describe('Vanguard Myanmar Forest Warfare Gameplay, Physics & Weapon Mechanics', () => {
-  it('defines all 13 firearms & heavy launchers (RPG-7 & M79) with valid ballistics, calibers, and .glb models', () => {
+  it('defines all 14 firearms, heavy launchers & UAV bomber drone with valid ballistics, calibers, and .glb models', () => {
     expect(ALL_WEAPON_IDS).toEqual([
       'ma1_carbine',
       'ak47_kalashnikov',
@@ -73,6 +74,7 @@ describe('Vanguard Myanmar Forest Warfare Gameplay, Physics & Weapon Mechanics',
       'glock19_pistol',
       'rpg7_launcher',
       'm79_launcher',
+      'drone_bomber',
     ]);
     for (const id of ALL_WEAPON_IDS) {
       const cfg = WEAPON_REGISTRY[id];
@@ -86,6 +88,8 @@ describe('Vanguard Myanmar Forest Warfare Gameplay, Physics & Weapon Mechanics',
     expect(WEAPON_REGISTRY.rpg7_launcher.splashRadiusMeters).toBe(9.5);
     expect(WEAPON_REGISTRY.m79_launcher.projectileType).toBe('GRENADE');
     expect(WEAPON_REGISTRY.m79_launcher.splashRadiusMeters).toBe(6.8);
+    expect(WEAPON_REGISTRY.drone_bomber.projectileType).toBe('DRONE');
+    expect(WEAPON_REGISTRY.drone_bomber.splashRadiusMeters).toBe(8.5);
   });
 
   it('supports 3-slot loadout ([1] Primary, [2] Sidearm, [3] Heavy Launcher) and MA-1 3-round BURST mode', () => {
@@ -253,18 +257,27 @@ describe('Vanguard Myanmar Forest Warfare Gameplay, Physics & Weapon Mechanics',
     );
     expect(limbHit?.region).toBe('LIMB');
 
-    // Verify 6v6 Two-Faction Squad AI with distinct roles (SQUAD_LEADER, RIFLEMAN, HEAVY, SUPPORT)
+    // Verify 20v20 Large-Scale Two-Faction Platoon AI with Permanent Death (Zero Respawns!)
     const sceneRoot = new THREE.Group();
     const ai = new EnemyAISystem(mockAssets, sceneRoot);
-    ai.spawnTeamSquads('EAO', 5, 6, map);
+    ai.spawnTeamSquads('EAO', 19, 20, map);
     const counts = ai.getSquadAliveCounts();
-    expect(counts.alliesAlive).toBe(5);
-    expect(counts.enemiesAlive).toBe(6);
+    expect(counts.alliesAlive).toBe(19);
+    expect(counts.alliesTotal).toBe(19);
+    expect(counts.enemiesAlive).toBe(20);
+    expect(counts.enemiesTotal).toBe(20);
 
     const friendlyRoles = ai.getFriendlySquadRoles().map((r) => r.role);
     expect(friendlyRoles).toContain('SQUAD_LEADER');
+    expect(friendlyRoles).toContain('AIR_FORCE');
     expect(friendlyRoles).toContain('HEAVY');
     expect(friendlyRoles).toContain('SUPPORT');
+    expect(ai.hasAliveEaoAirForce()).toBe(true);
+
+    // Strictly verify AIR_FORCE is ONLY in EAO and NEVER in Myanmar Army (TATMADAW) across all 20 soldiers
+    const tatmadawBots = ai.bots.filter((b) => b.faction === 'TATMADAW');
+    expect(tatmadawBots.length).toBe(20);
+    expect(tatmadawBots.some((b) => b.role === 'AIR_FORCE')).toBe(false);
 
     const enemyBot = ai.bots.find((b) => !b.isAllyToPlayer)!;
     expect(enemyBot.faction).toBe('TATMADAW');
@@ -284,16 +297,42 @@ describe('Vanguard Myanmar Forest Warfare Gameplay, Physics & Weapon Mechanics',
     expect(dmgRes.fatal).toBe(false);
     expect(['SEEK_COVER', 'ATTACK']).toContain(enemyBot.state);
 
+    // Fatal explosive blast launches human soldier ragdoll upward & away, and he NEVER revives!
+    const blastOrigin = enemyBot.pos.clone().add(new THREE.Vector3(1.5, 0, 1.5));
     const killRes = ai.applyDamageToBot(
       enemyBot,
       100,
-      'HEAD',
-      enemyBot.pos.clone().add(new THREE.Vector3(12, 1.5, 12)),
+      'TORSO',
+      blastOrigin,
       map,
-      physics
+      physics,
+      blastOrigin
     );
     expect(killRes.fatal).toBe(true);
     expect(enemyBot.state).toBe('DEAD');
+    enemyBot.rig.updateAnimation(0.05, enemyBot.pos, enemyBot.yaw, 0, false, true, false, false);
+    expect(enemyBot.rig.blastOffset.y).toBeGreaterThan(0.2);
+
+    // Advance 30 full seconds: dead soldier MUST remain permanently DEAD (19/20 alive, never 20/20)!
+    const dummyAudio = { play3D: () => {}, play2D: () => {} } as unknown as Parameters<EnemyAISystem['update']>[5];
+    const dummyRenderer = { spawnTracer: () => {} } as unknown as Parameters<EnemyAISystem['update']>[6];
+    for (let t = 0; t < 60; t++) {
+      ai.update(
+        0.5,
+        new THREE.Vector3(0, 500, 0),
+        false,
+        map,
+        physics,
+        dummyAudio,
+        dummyRenderer,
+        () => {}
+      );
+    }
+    expect(enemyBot.state).toBe('DEAD');
+    expect(enemyBot.deaths).toBe(1);
+    // Every single soldier killed during the 30s battle MUST remain permanently DEAD (zero revivals!)
+    expect(ai.bots.every((b) => (b.deaths > 0 ? b.state === 'DEAD' : true))).toBe(true);
+    expect(ai.getSquadAliveCounts().enemiesAlive).toBeLessThanOrEqual(19);
   });
 
   it('animates LeftArm and RightArm human hands grabbing magazine and racking bolt during reload', () => {
@@ -338,5 +377,55 @@ describe('Vanguard Myanmar Forest Warfare Gameplay, Physics & Weapon Mechanics',
     vm.update(0.016, cfg, false, true, 0.79, false, 0, 0, new THREE.Vector3());
     expect(boltNode.position.z).toBeGreaterThan(0.05);
     expect(leftArm.position.y).toBeGreaterThan(0.02);
+  });
+
+  it('builds MapRenderer rainforest scene with 3D human range targets and updates all shader uniforms without throwing', () => {
+    const mockAssets = new AssetRegistry();
+    mockAssets.cloneModel = () => new THREE.Group();
+    const clonedRoles: string[] = [];
+    mockAssets.cloneSoldierRoleModel = (faction, role) => {
+      clonedRoles.push(`${faction}_${role}`);
+      return createMock11BoneSoldierGroup();
+    };
+
+    const mapDef = buildSectorZeroMapDefinition();
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(86, 16 / 9, 0.08, 1200);
+    camera.position.set(12, 15, 24);
+
+    const renderer = new MapRenderer(mockAssets, QUALITY_PROFILES.HIGH);
+    renderer.buildMap(scene, mapDef);
+    expect(scene.children).toContain(renderer.root);
+    expect(scene.background).not.toBeNull();
+    // All 4 live-fire range targets use 3D rigged human soldier models instead of flat 2D boards
+    expect(clonedRoles).toEqual([
+      'TATMADAW_RIFLEMAN',
+      'EAO_HEAVY',
+      'TATMADAW_SQUAD_LEADER',
+      'EAO_SUPPORT',
+    ]);
+    expect(renderer.rangeTargets[0].group.getObjectByName('LeftForeArm')).toBeDefined();
+    expect(renderer.rangeTargets[0].group.getObjectByName('RightShin')).toBeDefined();
+
+    // Verify APCs and Military Trucks are explosive destructible props that turn into charred wrecks
+    const apcProp = mapDef.props.find((p) => p.modelPath.includes('apc_vehicle'))!;
+    const truckProp = mapDef.props.find((p) => p.modelPath.includes('military_truck'))!;
+    expect(apcProp.destructible?.explosive).toBe(true);
+    expect(truckProp.destructible?.explosive).toBe(true);
+
+    renderer.destroyPropVisual(
+      apcProp.id,
+      new THREE.Vector3(apcProp.pos[0], apcProp.pos[1], apcProp.pos[2]),
+      true,
+      apcProp.modelPath
+    );
+
+    // Advance multiple render-loop frames to verify smoke, river, sun-shaft, wind, fireball, and wreck fire updates
+    expect(() => {
+      renderer.update(0.016, 0.2, camera);
+      renderer.update(0.016, 0.8, camera);
+      renderer.update(0.016, 3.0, camera);
+      renderer.resetProps();
+    }).not.toThrow();
   });
 });

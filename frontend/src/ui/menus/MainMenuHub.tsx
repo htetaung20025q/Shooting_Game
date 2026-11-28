@@ -3,6 +3,7 @@ import {
   Crosshair,
   Award,
   Eye,
+  Flag,
   Radio,
   RotateCw,
   Settings,
@@ -13,9 +14,11 @@ import {
   Users,
 } from 'lucide-react';
 import { gameEngineSingleton } from '../../engine/GameEngine';
+import { missionUiController } from '../../engine/mission/MissionUIController';
 import { ALL_WEAPON_IDS, WEAPON_REGISTRY } from '../../engine/weapons/WeaponRegistry';
 import { weaponStudioService } from '../../engine/renderer/WeaponStudioRenderer';
 import { lobbyStore, useHudTelemetry, useLobbyState } from '../../store/useGameStore';
+import { MissionBriefingPanel } from '../missions/MissionBriefingPanel';
 import {
   Badge,
   Button,
@@ -30,11 +33,12 @@ import type {
   GameSettings,
   GraphicsPreset,
   RoomSummaryDto,
+  SoldierRole,
   WeaponId,
 } from '../../contracts/game.contracts';
 import type { LeaderboardEntryDto } from '../../services/apiClient';
 
-type MenuTab = 'DEPLOY' | 'ARMORY' | 'MULTIPLAYER' | 'LEADERBOARDS' | 'OPERATOR';
+type MenuTab = 'CAMPAIGN' | 'DEPLOY' | 'ARMORY' | 'MULTIPLAYER' | 'LEADERBOARDS' | 'OPERATOR';
 type ArmoryFilter =
   | 'ALL'
   | 'ASSAULT RIFLE'
@@ -55,38 +59,38 @@ const FACTIONS: ReadonlyArray<{
     id: 'TATMADAW',
     title: 'MYANMAR ARMY',
     subtitle: 'Fictionalized Standard Infantry Battalion',
-    uniform: 'Burma Woodland & Olive Uniform • PASGT Helmet / Cap • Webbing & Pack',
+    uniform: 'Burma Woodland & Olive Uniform • PASGT Helmet / Cap • War-Face Camo Paint',
     roles: 'Rifleman • Heavy RPG • Squad Leader • Support MG',
   },
   {
     id: 'EAO',
     title: 'EAO FORCES',
-    subtitle: 'Fictionalized Jungle Armed Organization',
-    uniform: 'Tiger-Stripe Jungle Camo • Boonie / FAST Helmet • Coyote MOLLE & Gloves',
-    roles: 'Rifleman • Heavy Specialist • Comms Leader • PKM Support',
+    subtitle: 'Fictionalized Jungle Armed Organization & UAV Air-Wing',
+    uniform: 'Tiger-Stripe Jungle Camo • FPV Air-Force Flight Visor • Coyote MOLLE & War-Face',
+    roles: 'Rifleman • Air Force UAV • Heavy RPG • Comms Leader • PKM Support',
   },
 ];
 
 const SOLO_MODES: ReadonlyArray<{ id: GameModeId; title: string; subtitle: string; badge: string }> = [
   {
     id: 'SOLO_SKIRMISH',
-    title: '6v6 FOREST VALLEY TEAM WARFARE',
+    title: '20v20 FOREST VALLEY PLATOON WARFARE (PERMADEATH)',
     subtitle:
-      'Fight alongside 5 allied 3D human squadmates across Rural Teak Village, River Bridges, and Military Camp.',
-    badge: '6v6 RAINFOREST WAR',
+      'Lead 19 allied 3D soldiers against a 20-soldier rival platoon. Fallen soldiers NEVER revive — eliminate all hostiles to win.',
+    badge: '40 SOLDIERS • NO REVIVE',
   },
   {
     id: 'DOMINATION',
-    title: '6v6 SECTOR DOMINATION (VILLAGE / BRIDGE / CAMP)',
+    title: '20v20 SECTOR DOMINATION (VILLAGE / BRIDGE / CAMP)',
     subtitle:
-      'Coordinate with your Squad Leader, Heavy & Support roles to hold Teak Village [A], River Bridge [B] & Camp [C].',
-    badge: 'TERRITORIAL',
+      'Full Myanmar Army vs EAO platoons battle for Village [A], Bridge [B] & Camp [C] with permanent casualties.',
+    badge: '20v20 PERMADEATH',
   },
   {
     id: 'PRACTICE_RANGE',
-    title: 'JUNGLE LIVE-FIRE & 13-WEAPON TEST RANGE',
+    title: 'JUNGLE LIVE-FIRE & 14-WEAPON / DRONE TEST RANGE',
     subtitle:
-      'Test all 13 firearms, RPG-7 HEAT rockets, M79 40mm grenades, optical scopes, and press [0] to cycle guns.',
+      'Test all 14 weapons, Bomber Drone [X], RPG-7 & M79 vehicle explosions, and press [0] to cycle.',
     badge: 'LIVE FIRE',
   },
 ];
@@ -151,6 +155,61 @@ const WeaponInspectorViewport: React.FC<{ readonly weaponId: WeaponId }> = ({ we
           <RotateCw className="w-3 h-3" /> DRAG TO ORBIT 360°
         </span>
         <span>SCROLL TO ZOOM</span>
+      </div>
+    </div>
+  );
+};
+
+const SoldierInspectorViewport: React.FC<{
+  readonly faction: FactionId;
+  readonly role: SoldierRole;
+  readonly walking: boolean;
+  readonly engineReady: boolean;
+}> = ({ faction, role, walking, engineReady }) => {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const ctrlRef = useRef<{
+    setSoldier: (f: FactionId, r: SoldierRole) => void;
+    setWalking: (w: boolean) => void;
+    dispose: () => void;
+  } | null>(null);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctrl = weaponStudioService.mountInteractiveSoldierInspector(
+      canvas,
+      faction,
+      role,
+      gameEngineSingleton.assets
+    );
+    ctrlRef.current = ctrl;
+    return () => {
+      ctrl.dispose();
+      ctrlRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    ctrlRef.current?.setSoldier(faction, role);
+  }, [faction, role, engineReady]);
+
+  useEffect(() => {
+    ctrlRef.current?.setWalking(walking);
+  }, [walking]);
+
+  return (
+    <div className="relative w-full h-80 rounded-sm overflow-hidden bg-bg-elevated border border-surface-border cursor-grab active:cursor-grabbing">
+      <canvas ref={canvasRef} className="w-full h-full block" />
+      {!engineReady && (
+        <div className="absolute inset-0 flex items-center justify-center bg-bg-elevated/80 font-mono text-xs text-text-muted animate-pulse">
+          COMPILING 3D HUMAN RIG...
+        </div>
+      )}
+      <div className="absolute bottom-2 inset-x-3 flex items-center justify-between pointer-events-none font-mono text-2xs text-text-muted">
+        <span className="inline-flex items-center gap-1 text-accent">
+          <RotateCw className="w-3 h-3" /> DRAG TO ROTATE 3D SOLDIER
+        </span>
+        <span>SCROLL ZOOM</span>
       </div>
     </div>
   );
@@ -281,12 +340,14 @@ export const MainMenuHub: React.FC = () => {
   const hud = useHudTelemetry();
   const lobby = useLobbyState();
 
-  const [activeTab, setActiveTab] = useState<MenuTab>('DEPLOY');
+  const [activeTab, setActiveTab] = useState<MenuTab>('CAMPAIGN');
   const [armoryFilter, setArmoryFilter] = useState<ArmoryFilter>('ALL');
   const [inspectedWeaponId, setInspectedWeaponId] = useState<WeaponId>('rpg7_launcher');
   const [selectedFaction, setSelectedFaction] = useState<FactionId>(
     gameEngineSingleton.playerFaction
   );
+  const [previewRole, setPreviewRole] = useState<SoldierRole>('RIFLEMAN');
+  const [previewWalking, setPreviewWalking] = useState(false);
   const [selectedSoloMode, setSelectedSoloMode] = useState<GameModeId>('SOLO_SKIRMISH');
   const [selectedPrimary, setSelectedPrimary] = useState<WeaponId>(
     gameEngineSingleton.primaryLoadout
@@ -306,14 +367,20 @@ export const MainMenuHub: React.FC = () => {
   const [callsign, setCallsign] = useState('');
 
   useEffect(() => {
+    if (activeTab === 'CAMPAIGN') {
+      void missionUiController.progressTracker.syncFromBackendIfAuthenticated();
+    }
     if (activeTab === 'MULTIPLAYER') void lobbyStore.refreshRooms();
     if (activeTab === 'LEADERBOARDS') void lobbyStore.refreshLeaderboards();
-  }, [activeTab]);
+  }, [activeTab, lobby.authStatus]);
 
   if (hud.screen !== 'MAIN_MENU') return null;
 
   const chooseFaction = (faction: FactionId): void => {
     setSelectedFaction(faction);
+    if (faction === 'TATMADAW' && previewRole === 'AIR_FORCE') {
+      setPreviewRole('RIFLEMAN');
+    }
     gameEngineSingleton.setPlayerFaction(faction);
   };
 
@@ -358,7 +425,7 @@ export const MainMenuHub: React.FC = () => {
   );
 
   return (
-    <div className="fixed inset-0 z-30 flex flex-col justify-between p-hud-edge bg-gradient-to-b from-bg-primary/80 via-transparent to-bg-primary/90 overflow-y-auto">
+    <div className="fixed inset-0 z-30 flex flex-col justify-between p-hud-edge bg-gradient-to-b from-bg-primary/55 via-transparent to-bg-primary/65 overflow-y-auto">
       {/* Top Navigation Command Bar */}
       <header className="tactical-glass rounded-sm px-5 py-3 flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-3">
@@ -368,7 +435,7 @@ export const MainMenuHub: React.FC = () => {
               VANGUARD <span className="text-accent">// MYANMAR FOREST WARFARE</span>
             </h1>
             <p className="font-mono text-2xs text-text-muted">
-              BAGO YOMA 360M RAINFOREST VALLEY // 3D RIGGED SQUADS • 13 PBR WEAPONS • RAPIER3D
+              BAGO YOMA 360M RAINFOREST VALLEY // 3D WAR-FACE SQUADS • EAO UAV DRONES • 14 PBR WEAPONS
             </p>
           </div>
         </div>
@@ -376,8 +443,9 @@ export const MainMenuHub: React.FC = () => {
         <nav className="flex flex-wrap items-center gap-2">
           {(
             [
-              { id: 'DEPLOY', label: 'DEPLOY', icon: Swords },
-              { id: 'ARMORY', label: '13-GUN ARMORY', icon: Crosshair },
+              { id: 'CAMPAIGN', label: 'CAMPAIGN OPS', icon: Flag },
+              { id: 'DEPLOY', label: 'SKIRMISH & 3D RIG', icon: Swords },
+              { id: 'ARMORY', label: '14-GUN ARMORY', icon: Crosshair },
               { id: 'MULTIPLAYER', label: 'ONLINE WAR', icon: Radio },
               { id: 'LEADERBOARDS', label: 'LEADERBOARDS', icon: Award },
               { id: 'OPERATOR', label: 'SOLDIER ID', icon: UserCheck },
@@ -400,13 +468,21 @@ export const MainMenuHub: React.FC = () => {
 
       {/* Main Content Panels */}
       <main className="my-auto py-4 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        {activeTab === 'CAMPAIGN' && (
+          <MissionBriefingPanel
+            selectedFaction={selectedFaction}
+            onSelectFaction={chooseFaction}
+            engineReady={hud.isEngineReady}
+          />
+        )}
+
         {activeTab === 'DEPLOY' && (
           <>
-            <Card variant="strong" size="lg" className="lg:col-span-6 space-y-4">
+            <Card variant="strong" size="lg" className="lg:col-span-5 space-y-4">
               <div>
                 <div className="flex items-center justify-between mb-2">
                   <h2 className="font-display text-lg uppercase tracking-wider text-accent">
-                    1. SELECT FACTION & 4-ROLE HUMAN SQUAD
+                    1. SELECT FACTION & HUMAN SQUAD
                   </h2>
                   <Badge variant="accent">11-BONE RIGGED HUMANS</Badge>
                 </div>
@@ -483,23 +559,84 @@ export const MainMenuHub: React.FC = () => {
                   variant="primary"
                   size="lg"
                   className="flex-1"
+                  loading={!hud.isEngineReady}
                   onClick={() => gameEngineSingleton.startSoloMatch(selectedSoloMode)}
                 >
-                  DEPLOY INTO RAINFOREST ({selectedFaction === 'TATMADAW' ? 'MYANMAR ARMY' : 'EAO'})
+                  {hud.isEngineReady
+                    ? `DEPLOY INTO RAINFOREST (${selectedFaction === 'TATMADAW' ? 'MYANMAR ARMY' : 'EAO'})`
+                    : 'LOADING 3D RAINFOREST ASSETS...'}
                 </Button>
                 <Button
                   variant="secondary"
                   size="md"
                   onClick={() => setActiveTab('ARMORY')}
                 >
-                  INSPECT 13 WEAPONS
+                  INSPECT 14 WEAPONS
                 </Button>
               </div>
             </Card>
 
-            <div className="lg:col-span-2" />
+            {/* Center 360° Live 3D Rigged Human Soldier Inspector */}
+            <Card variant="strong" size="md" className="lg:col-span-4 space-y-3">
+              <div className="flex items-center justify-between">
+                <div>
+                  <div className="text-2xs font-mono text-accent">
+                    3D WAR-FACE HUMAN RIG {selectedFaction === 'EAO' ? '• EAO AIR-WING READY' : ''}
+                  </div>
+                  <h2
+                    className={`font-display text-lg uppercase font-bold ${
+                      selectedFaction === 'TATMADAW' ? 'text-tatmadaw' : 'text-eao'
+                    }`}
+                  >
+                    {selectedFaction === 'TATMADAW' ? 'MYANMAR ARMY' : 'EAO FORCES'} // {previewRole.replace('_', ' ')}
+                  </h2>
+                </div>
+                <Button
+                  variant={previewWalking ? 'primary' : 'secondary'}
+                  size="sm"
+                  onClick={() => setPreviewWalking(!previewWalking)}
+                >
+                  {previewWalking ? 'WALK GAIT' : 'AIM POSE'}
+                </Button>
+              </div>
 
-            <Card variant="glass" size="md" className="lg:col-span-4 space-y-3.5">
+              <div className="flex flex-wrap gap-1.5">
+                {(
+                  selectedFaction === 'EAO'
+                    ? ([
+                        { id: 'RIFLEMAN', label: 'RIFLEMAN' },
+                        { id: 'AIR_FORCE', label: 'AIR FORCE' },
+                        { id: 'HEAVY', label: 'HEAVY RPG' },
+                        { id: 'SQUAD_LEADER', label: 'LEADER' },
+                        { id: 'SUPPORT', label: 'SUPPORT' },
+                      ] as const)
+                    : ([
+                        { id: 'RIFLEMAN', label: 'RIFLEMAN' },
+                        { id: 'HEAVY', label: 'HEAVY RPG' },
+                        { id: 'SQUAD_LEADER', label: 'LEADER' },
+                        { id: 'SUPPORT', label: 'SUPPORT' },
+                      ] as const)
+                ).map((r) => (
+                  <Button
+                    key={r.id}
+                    variant={previewRole === r.id ? 'primary' : 'secondary'}
+                    size="sm"
+                    onClick={() => setPreviewRole(r.id)}
+                  >
+                    {r.label}
+                  </Button>
+                ))}
+              </div>
+
+              <SoldierInspectorViewport
+                faction={selectedFaction}
+                role={selectedFaction === 'TATMADAW' && previewRole === 'AIR_FORCE' ? 'RIFLEMAN' : previewRole}
+                walking={previewWalking}
+                engineReady={hud.isEngineReady}
+              />
+            </Card>
+
+            <Card variant="glass" size="md" className="lg:col-span-3 space-y-3.5">
               <div>
                 <div className="text-2xs font-mono text-text-muted">ACTIVE COMBAT LOADOUT</div>
                 <div
@@ -509,10 +646,15 @@ export const MainMenuHub: React.FC = () => {
                 >
                   {selectedFaction === 'TATMADAW'
                     ? 'MYANMAR ARMY SQUAD'
-                    : 'EAO JUNGLE SQUAD'}
+                    : 'EAO JUNGLE & UAV SQUAD'}
                 </div>
                 <div className="font-mono text-xs text-text-secondary mt-0.5 flex items-center gap-1.5">
-                  <Users className="w-3.5 h-3.5 text-accent" /> Leader • Rifleman • Heavy • Support
+                  <Users className="w-3.5 h-3.5 text-accent shrink-0" />
+                  <span>
+                    {selectedFaction === 'EAO'
+                      ? 'Leader • Air Force UAV • Rifleman • Heavy • Support'
+                      : 'Leader • Rifleman • Heavy • Support'}
+                  </span>
                 </div>
               </div>
 
@@ -572,10 +714,10 @@ export const MainMenuHub: React.FC = () => {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h2 className="font-display text-2xl uppercase">
-                    13-WEAPON PHOTOGRAPHIC ARMORY
+                    14-WEAPON & UAV PHOTOGRAPHIC ARMORY
                   </h2>
                   <p className="text-xs text-text-secondary">
-                    Every firearm & launcher is studio-rendered from its exact 3D PBR model. Click any card to inspect in 360°.
+                    Every firearm, heavy launcher & bomber drone is studio-rendered from its exact 3D PBR model. Click any card to inspect in 360°.
                   </p>
                 </div>
                 <Badge variant="accent">
@@ -586,7 +728,7 @@ export const MainMenuHub: React.FC = () => {
               <div className="flex flex-wrap gap-1.5">
                 {(
                   [
-                    { id: 'ALL', label: 'ALL (13)' },
+                    { id: 'ALL', label: 'ALL (14)' },
                     { id: 'ASSAULT RIFLE', label: 'ASSAULT RIFLES' },
                     { id: 'LIGHT MACHINE GUN', label: 'MACHINE GUNS' },
                     { id: 'SNIPER RIFLE', label: 'SNIPER / DMR' },
@@ -1076,7 +1218,7 @@ export const MainMenuHub: React.FC = () => {
       {/* Bottom Controls Hint Bar */}
       <footer className="tactical-glass rounded-sm px-5 py-2 flex flex-wrap items-center justify-between gap-2 font-mono text-2xs text-text-muted">
         <span>
-          CONTROLS: [WASD] MOVE • [SHIFT] SPRINT • [C] CROUCH • [SPACE] JUMP • [RMB] ADS • [R] RELOAD • [1-3 / 0] WEAPONS
+          CONTROLS: [WASD] MOVE • [SHIFT] SPRINT • [C] CROUCH • [SPACE] JUMP • [RMB] ADS • [R] RELOAD • [X] EAO BOMBER DRONE • [1-3 / 0] WEAPONS
         </span>
         <span className="text-accent">PRESET: {gameEngineSingleton.settings.graphicsPreset}</span>
       </footer>

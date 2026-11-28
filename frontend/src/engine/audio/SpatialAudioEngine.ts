@@ -30,6 +30,8 @@ const SOUND_FILES = [
   'hitmarker',
   'headshot',
   'explosion',
+  'drone_buzz',
+  'bomb_whistle',
   'ambience_urban',
 ] as const;
 

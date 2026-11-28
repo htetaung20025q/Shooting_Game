@@ -89,6 +89,12 @@ const WEAPON_HAND_ANCHORS: Record<WeaponId, WeaponHandAnchors> = {
     leftForegripPos: new THREE.Vector3(-0.01, -0.012, -0.155),
     leftForegripRot: new THREE.Euler(0.1, 0.22, 0.52),
   },
+  drone_bomber: {
+    rightGripPos: new THREE.Vector3(0.082, -0.028, 0.055),
+    rightGripRot: new THREE.Euler(0.16, -0.1, -0.18),
+    leftForegripPos: new THREE.Vector3(-0.082, -0.028, 0.055),
+    leftForegripRot: new THREE.Euler(0.16, 0.1, 0.18),
+  },
 };
 
 interface ArticulatedWeaponInstance {

@@ -7,6 +7,8 @@ import {
   type HitboxRegion,
   type HudTelemetrySnapshot,
   type KillFeedEntry,
+  type MissionDifficulty,
+  type MissionId,
   type ObjectiveMarker,
   type ScoreboardRow,
   type TeamId,
@@ -34,6 +36,9 @@ import { ALL_WEAPON_IDS, WEAPON_REGISTRY } from './weapons/WeaponRegistry';
 import { SpatialAudioEngine } from './audio/SpatialAudioEngine';
 import { EnemyAISystem, type EnemyBot } from './ai/EnemyAISystem';
 import { MultiplayerClient } from './net/MultiplayerClient';
+import { sampleSpawnWorldPos } from './mission/MissionDefinition';
+import { MissionManager } from './mission/MissionManager';
+import { missionUiController } from './mission/MissionUIController';
 
 const DEFAULT_SETTINGS: GameSettings = {
   graphicsPreset: 'HIGH',
@@ -60,6 +65,7 @@ export class GameEngine {
   public mapRenderer!: MapRenderer;
   public viewModel!: WeaponViewModel;
   public aiSystem!: EnemyAISystem;
+  public missionManager: MissionManager | null = null;
   public netClient!: MultiplayerClient;
 
   private scene: THREE.Scene | null = null;
@@ -82,7 +88,49 @@ export class GameEngine {
     vel: THREE.Vector3;
     age: number;
     smokeTimer: number;
+    attackerFaction: FactionId;
+    attackerCallsign: string;
+    isPlayerAttacker: boolean;
   }> = [];
+
+  // Autonomous EAO Tactical Quadcopter Bomber Drones (Strictly EAO Air Force — NEVER Tatmadaw!)
+  private readonly activeSkyDrones: Array<{
+    id: string;
+    group: THREE.Group;
+    rotors: THREE.Object3D[];
+    attachedBomb: THREE.Object3D | null;
+    pos: THREE.Vector3;
+    vel: THREE.Vector3;
+    hp: number;
+    hasBomb: boolean;
+    rearmTimer: number;
+    bombCooldown: number;
+    buzzTimer: number;
+    respawnTimer: number;
+  }> = [];
+
+  // Physical 3D Finned Aerial Mortar Bombs Dropped by Bomber Drones
+  private readonly activeFallingBombs: Array<{
+    group: THREE.Group;
+    pos: THREE.Vector3;
+    vel: THREE.Vector3;
+    age: number;
+    attackerFaction: FactionId;
+    attackerCallsign: string;
+    isPlayerAttacker: boolean;
+  }> = [];
+
+  // Playable FPV / Overhead Tactical Bomber Drone Flight State
+  private isDroneFpActive = false;
+  private readonly droneFpPos = new THREE.Vector3();
+  private droneFpBombsRemaining = 0;
+  private droneFpBatterySec = 0;
+  private droneFpBuzzTimer = 0;
+  private playerDroneVisual: {
+    group: THREE.Group;
+    rotors: THREE.Object3D[];
+    attachedBomb: THREE.Object3D | null;
+  } | null = null;
 
   private screenState: HudTelemetrySnapshot['screen'] = 'MAIN_MENU';
   private activeMode: GameModeId = 'SOLO_SKIRMISH';
@@ -138,6 +186,12 @@ export class GameEngine {
   private elapsedSec = 0;
   private menuOrbitAngle = 0;
   private initialized = false;
+  private interactHeld = false;
+  private pendingSoloMode: GameModeId | null = null;
+  private pendingCampaignLaunch: {
+    readonly missionId: MissionId;
+    readonly difficulty: MissionDifficulty;
+  } | null = null;
 
   public constructor() {
     const saved = localStorage.getItem('vanguard_settings_v1');
@@ -182,6 +236,10 @@ export class GameEngine {
     this.renderer = renderer;
     this.canvasEl = renderer.domElement;
 
+    camera.near = 0.08;
+    camera.far = 1200;
+    camera.updateProjectionMatrix();
+
     if (!this.initialized) {
       const profile = QUALITY_PROFILES[this.settings.graphicsPreset];
       await Promise.all([
@@ -208,6 +266,13 @@ export class GameEngine {
       this.viewModel.equipWeapon(this.weapons.activeConfig);
 
       this.aiSystem = new EnemyAISystem(this.assets, this.mapRenderer.root);
+      this.missionManager = new MissionManager(
+        this.assets,
+        this.mapRenderer.root,
+        missionUiController.progressTracker
+      );
+      missionUiController.attachMissionManager(this.missionManager);
+      void missionUiController.progressTracker.syncFromBackendIfAuthenticated();
       this.netClient = new MultiplayerClient(this.assets, this.mapRenderer.root, {
         onServerReconcile: (authFeetPos) => {
           this.player.feetPos.copy(authFeetPos);
@@ -261,6 +326,31 @@ export class GameEngine {
 
       this.bindDomControls();
       this.initialized = true;
+      if (this.pendingCampaignLaunch) {
+        const queuedMission = this.pendingCampaignLaunch;
+        this.pendingCampaignLaunch = null;
+        this.startCampaignMission(queuedMission.missionId, queuedMission.difficulty);
+      } else if (this.pendingSoloMode) {
+        const queued = this.pendingSoloMode;
+        this.pendingSoloMode = null;
+        this.startSoloMatch(queued);
+      } else {
+        this.emitSnapshot();
+      }
+    } else {
+      // Ensure HMR scene/camera remounts stay attached to the preloaded rainforest world
+      if (this.mapRenderer && !scene.children.includes(this.mapRenderer.root)) {
+        scene.add(this.mapRenderer.root);
+        scene.environment = this.assets.buildEnvironmentMap(renderer);
+        scene.background = new THREE.Color(0x6d8e9c);
+        scene.fog = new THREE.FogExp2(0x9fb8aa, 0.0042);
+      }
+      if (this.viewModel && !camera.children.includes(this.viewModel.rig)) {
+        camera.add(this.viewModel.rig);
+      }
+      if (!scene.children.includes(camera)) {
+        scene.add(camera);
+      }
       this.emitSnapshot();
     }
   }
@@ -290,8 +380,9 @@ export class GameEngine {
   }
 
   private onPointerLockChange = (): void => {
+    const wasLocked = this.pointerLocked;
     this.pointerLocked = document.pointerLockElement === this.canvasEl;
-    if (!this.pointerLocked && this.screenState === 'IN_GAME') {
+    if (wasLocked && !this.pointerLocked && this.screenState === 'IN_GAME') {
       this.screenState = 'PAUSED';
     }
     this.emitSnapshot();
@@ -346,8 +437,38 @@ export class GameEngine {
       case 'Space':
         this.player.input.jumpQueued = true;
         break;
+      case 'KeyE':
+        this.interactHeld = true;
+        break;
+      case 'KeyG':
+        if (this.activeMode === 'CAMPAIGN_MISSION') {
+          this.missionManager?.issueSquadCommand('FOLLOW', this.player.feetPos);
+        }
+        break;
+      case 'KeyH':
+        if (this.activeMode === 'CAMPAIGN_MISSION') {
+          this.missionManager?.issueSquadCommand('HOLD', this.player.feetPos);
+        }
+        break;
+      case 'KeyJ':
+        if (this.activeMode === 'CAMPAIGN_MISSION') {
+          this.missionManager?.issueSquadCommand('REGROUP', this.player.feetPos);
+        }
+        break;
+      case 'KeyX':
+        if (this.isDroneFpActive) {
+          this.exitDroneFpMode();
+        } else if (
+          !this.isMultiplayer &&
+          (this.playerFaction === 'EAO' ||
+            this.activeMode === 'PRACTICE_RANGE' ||
+            this.weapons.activeConfig.id === 'drone_bomber')
+        ) {
+          this.enterDroneFpMode(2);
+        }
+        break;
       case 'KeyR':
-        if (this.weapons.startReload()) {
+        if (!this.isDroneFpActive && this.weapons.startReload()) {
           this.netClient.sendReloadEvent(this.weapons.activeConfig.id);
         }
         break;
@@ -358,18 +479,21 @@ export class GameEngine {
         this.emitSnapshot();
         break;
       case 'Digit1':
+        if (this.isDroneFpActive) this.exitDroneFpMode();
         if (this.weapons.switchSlot(0)) {
           this.viewModel.equipWeapon(this.weapons.activeConfig);
           this.emitSnapshot();
         }
         break;
       case 'Digit2':
+        if (this.isDroneFpActive) this.exitDroneFpMode();
         if (this.weapons.switchSlot(1)) {
           this.viewModel.equipWeapon(this.weapons.activeConfig);
           this.emitSnapshot();
         }
         break;
       case 'Digit3':
+        if (this.isDroneFpActive) this.exitDroneFpMode();
         if (this.weapons.switchSlot(2)) {
           this.viewModel.equipWeapon(this.weapons.activeConfig);
           this.emitSnapshot();
@@ -382,6 +506,7 @@ export class GameEngine {
       case 'Digit8':
       case 'Digit9': {
         if (!this.isMultiplayer) {
+          if (this.isDroneFpActive) this.exitDroneFpMode();
           const idx = Number(e.code.replace('Digit', '')) - 1;
           const wId = ALL_WEAPON_IDS[idx];
           if (wId) {
@@ -394,6 +519,7 @@ export class GameEngine {
       }
       case 'Digit0': {
         if (!this.isMultiplayer) {
+          if (this.isDroneFpActive) this.exitDroneFpMode();
           const curIdx = ALL_WEAPON_IDS.indexOf(this.weapons.activeConfig.id);
           const nextId = ALL_WEAPON_IDS[(curIdx + 1) % ALL_WEAPON_IDS.length];
           this.weapons.equipSpecificWeapon(nextId);
@@ -434,6 +560,9 @@ export class GameEngine {
       case 'KeyC':
       case 'ControlLeft':
         this.player.input.crouch = false;
+        break;
+      case 'KeyE':
+        this.interactHeld = false;
         break;
       case 'Tab':
         e.preventDefault();
@@ -514,7 +643,65 @@ export class GameEngine {
     this.emitSnapshot();
   }
 
+  public startCampaignMission(
+    missionId: MissionId,
+    difficulty: MissionDifficulty = 'VETERAN'
+  ): void {
+    if (!this.initialized || !this.missionManager) {
+      this.pendingCampaignLaunch = { missionId, difficulty };
+      return;
+    }
+    if (!this.missionManager.progressTracker.isMissionUnlocked(missionId)) {
+      return;
+    }
+
+    this.netClient?.disconnect();
+    this.aiSystem?.clearBots();
+    this.isMultiplayer = false;
+    this.activeMode = 'CAMPAIGN_MISSION';
+    this.resetCommonMatchState();
+
+    this.viewModel.setFaction(this.playerFaction);
+    const def = this.missionManager.startMission(
+      missionId,
+      difficulty,
+      this.playerFaction
+    );
+    const spawnPos = sampleSpawnWorldPos(def.playerSpawn.x, def.playerSpawn.z);
+    this.player.resetAt(spawnPos, this.physics);
+    this.fpCamera.yaw = def.playerSpawn.yaw;
+    this.fpCamera.pitch = 0;
+    this.matchTimerSec = def.timeLimitSec;
+
+    this.configureObjectiveVisuals('CAMPAIGN_MISSION');
+    this.screenState = 'IN_GAME';
+    this.viewModel.rig.visible = true;
+    this.requestPointerLock();
+    missionUiController.publish();
+    this.emitSnapshot();
+  }
+
+  public restartCampaignMission(): void {
+    if (!this.missionManager) return;
+    this.startCampaignMission(
+      this.missionManager.activeMission.id,
+      this.missionManager.difficulty
+    );
+  }
+
   public startSoloMatch(mode: GameModeId): void {
+    if (mode === 'CAMPAIGN_MISSION') {
+      this.startCampaignMission(
+        missionUiController.getSnapshot().selectedMissionId,
+        missionUiController.getSnapshot().selectedDifficulty
+      );
+      return;
+    }
+    if (!this.initialized) {
+      this.pendingSoloMode = mode;
+      return;
+    }
+    this.missionManager?.clearRuntimeEntities();
     this.netClient?.disconnect();
     this.isMultiplayer = false;
     this.activeMode = mode;
@@ -530,18 +717,19 @@ export class GameEngine {
       this.fpCamera.pitch = 0;
       this.scoreLimit = 100;
       this.matchTimerSec = 900;
-      this.aiSystem.spawnTeamSquads(this.playerFaction, 0, 2, this.mapDef);
+      this.aiSystem.spawnTeamSquads(this.playerFaction, 0, 6, this.mapDef);
     } else {
-      // Spawn player with their chosen Faction Squad (Tatmadaw South Base vs EAO North Base)
+      // Spawn player with their chosen Faction Platoon (Tatmadaw vs EAO)
       const factionSpawns = this.mapDef.spawns.filter((s) => s.team === this.playerFaction);
       const sp = factionSpawns[0] ?? this.mapDef.spawns[0];
       this.player.resetAt(sp.pos, this.physics);
       this.fpCamera.yaw = sp.yaw;
       this.fpCamera.pitch = 0;
-      this.scoreLimit = mode === 'DOMINATION' ? 150 : 35;
-      this.matchTimerSec = 540;
-      // Full 6v6 Local War Squad Combat: Player + 5 Allied Human Soldiers vs 6 Rival Human Soldiers!
-      this.aiSystem.spawnTeamSquads(this.playerFaction, 5, 6, this.mapDef);
+      this.scoreLimit = mode === 'DOMINATION' ? 150 : 20;
+      this.matchTimerSec = 600;
+      // Large-Scale 20v20 Permadeath Platoon Warfare: Player + 19 Allied Soldiers vs 20 Rival Soldiers!
+      this.aiSystem.spawnTeamSquads(this.playerFaction, 19, 20, this.mapDef);
+      this.spawnAutonomousEaoSkyDrones();
     }
 
     this.configureObjectiveVisuals(mode);
@@ -552,6 +740,7 @@ export class GameEngine {
   }
 
   public startMultiplayerMatch(matchId: string, wsTicket: string, mode: GameModeId): void {
+    this.missionManager?.clearRuntimeEntities();
     this.aiSystem.clearBots();
     this.isMultiplayer = true;
     this.activeMode = mode;
@@ -592,10 +781,21 @@ export class GameEngine {
 
     this.weapons.configureLoadout(this.primaryLoadout, this.secondaryLoadout, this.heavyLoadout);
     this.viewModel.equipWeapon(this.weapons.activeConfig);
+    this.exitDroneFpMode();
     for (const r of this.activeRockets) {
       this.mapRenderer.removeRocketProjectileGroup(r.group);
     }
     this.activeRockets.length = 0;
+
+    for (const sd of this.activeSkyDrones) {
+      this.mapRenderer.removeSceneGroup(sd.group);
+    }
+    this.activeSkyDrones.length = 0;
+
+    for (const b of this.activeFallingBombs) {
+      this.mapRenderer.removeSceneGroup(b.group);
+    }
+    this.activeFallingBombs.length = 0;
 
     this.propHp.clear();
     for (const p of this.mapDef.props) {
@@ -648,8 +848,18 @@ export class GameEngine {
   }
 
   public returnToMainMenu(): void {
+    this.exitDroneFpMode();
+    this.missionManager?.clearRuntimeEntities();
     this.netClient?.disconnect();
     this.aiSystem?.clearBots();
+    for (const sd of this.activeSkyDrones) {
+      this.mapRenderer?.removeSceneGroup(sd.group);
+    }
+    this.activeSkyDrones.length = 0;
+    for (const b of this.activeFallingBombs) {
+      this.mapRenderer?.removeSceneGroup(b.group);
+    }
+    this.activeFallingBombs.length = 0;
     this.clearTransientInputs();
     this.releasePointerLock();
     this.screenState = 'MAIN_MENU';
@@ -669,6 +879,7 @@ export class GameEngine {
     i.fireJustPressed = false;
     i.adsHeld = false;
     i.scoreboardHeld = false;
+    this.interactHeld = false;
   }
 
   public tickFrame(rawDt: number): void {
@@ -706,19 +917,40 @@ export class GameEngine {
       return;
     }
 
-    this.viewModel.rig.visible = this.health > 0;
+    this.viewModel.rig.visible = this.health > 0 && !this.isDroneFpActive;
     const activePlay = this.screenState === 'IN_GAME';
 
     if (this.health <= 0) {
-      this.respawnCountdown = Math.max(0, this.respawnCountdown - dt);
-      if (this.respawnCountdown <= 0) {
-        const factionSpawns = this.mapDef.spawns.filter((s) => s.team === this.playerFaction);
-        const sp = factionSpawns[Math.floor(Math.random() * factionSpawns.length)] ?? this.mapDef.spawns[0];
-        this.player.resetAt(sp.pos, this.physics);
-        this.fpCamera.yaw = sp.yaw;
-        this.health = this.maxHealth;
-        this.weapons.refillAllAmmo();
-        if (this.isMultiplayer) this.netClient.sendRespawnRequest();
+      if (this.isDroneFpActive) {
+        this.exitDroneFpMode();
+      }
+      if (this.activeMode === 'CAMPAIGN_MISSION') {
+        if (this.screenState === 'IN_GAME') {
+          this.missionManager?.onPlayerDefeated();
+          this.screenState = 'MISSION_FAILED';
+          this.releasePointerLock();
+          missionUiController.publish();
+          this.emitSnapshot();
+        }
+      } else if (!this.isMultiplayer && this.activeMode !== 'PRACTICE_RANGE') {
+        // Strict Permadeath: once killed in battle, the soldier does NOT revive!
+        if (this.screenState === 'IN_GAME') {
+          this.winnerText = 'KILLED IN ACTION // DEFEAT — FALLEN SOLDIERS DO NOT REVIVE';
+          this.screenState = 'GAME_OVER';
+          this.releasePointerLock();
+          this.emitSnapshot();
+        }
+      } else {
+        this.respawnCountdown = Math.max(0, this.respawnCountdown - dt);
+        if (this.respawnCountdown <= 0) {
+          const factionSpawns = this.mapDef.spawns.filter((s) => s.team === this.playerFaction);
+          const sp = factionSpawns[Math.floor(Math.random() * factionSpawns.length)] ?? this.mapDef.spawns[0];
+          this.player.resetAt(sp.pos, this.physics);
+          this.fpCamera.yaw = sp.yaw;
+          this.health = this.maxHealth;
+          this.weapons.refillAllAmmo();
+          if (this.isMultiplayer) this.netClient.sendRespawnRequest();
+        }
       }
     } else {
       this.timeSinceLastHit += dt;
@@ -731,7 +963,7 @@ export class GameEngine {
     this.physicsAccumulator = Math.min(0.12, this.physicsAccumulator + dt);
     while (this.physicsAccumulator >= FIXED_STEP) {
       this.physicsAccumulator -= FIXED_STEP;
-      if (activePlay && this.health > 0) {
+      if (activePlay && this.health > 0 && !this.isDroneFpActive) {
         this.player.stepPhysics(
           FIXED_STEP,
           this.fpCamera.yaw,
@@ -753,53 +985,61 @@ export class GameEngine {
     }
 
     const cfg = this.weapons.activeConfig;
-    this.fpCamera.update(
-      dt,
-      this.camera,
-      this.player.eyePos,
-      this.player.horizontalSpeed,
-      this.player.grounded,
-      this.player.stance === 'SPRINT',
-      this.viewModel.adsBlend > 0.45,
-      this.settings.fov,
-      cfg.adsFovDeg
-    );
-
-    if (activePlay && this.health > 0) {
-      this.weapons.update(dt, (soundId) => this.audio.play2D(soundId, 0.72, 0.02));
-      const fireResult = this.weapons.tryFire(
-        this.player.input.fireHeld,
-        this.player.input.fireJustPressed,
-        this.camera,
-        this.viewModel.adsBlend,
-        this.player.horizontalSpeed,
-        this.player.stance === 'CROUCH'
-      );
-      this.player.input.fireJustPressed = false;
-
-      if (fireResult.dryFire) {
-        this.audio.play2D('dry_fire', 0.65, 0.02);
-      } else if (fireResult.fired) {
-        this.executeWeaponFire(fireResult.rays);
-      }
+    if (this.isDroneFpActive && activePlay && this.health > 0) {
+      this.stepPlayerDroneFpMode(dt);
     } else {
-      this.player.input.fireJustPressed = false;
+      this.fpCamera.update(
+        dt,
+        this.camera,
+        this.player.eyePos,
+        this.player.horizontalSpeed,
+        this.player.grounded,
+        this.player.stance === 'SPRINT',
+        this.viewModel.adsBlend > 0.45,
+        this.settings.fov,
+        cfg.adsFovDeg
+      );
+
+      if (activePlay && this.health > 0) {
+        this.weapons.update(dt, (soundId) => this.audio.play2D(soundId, 0.72, 0.02));
+        const fireResult = this.weapons.tryFire(
+          this.player.input.fireHeld,
+          this.player.input.fireJustPressed,
+          this.camera,
+          this.viewModel.adsBlend,
+          this.player.horizontalSpeed,
+          this.player.stance === 'CROUCH'
+        );
+        this.player.input.fireJustPressed = false;
+
+        if (fireResult.dryFire) {
+          this.audio.play2D('dry_fire', 0.65, 0.02);
+        } else if (fireResult.fired) {
+          this.executeWeaponFire(fireResult.rays);
+        }
+      } else {
+        this.player.input.fireJustPressed = false;
+      }
+
+      this.viewModel.update(
+        dt,
+        cfg,
+        activePlay && this.player.input.adsHeld && this.health > 0,
+        this.weapons.activeState.isReloading,
+        this.weapons.reloadProgress,
+        this.player.stance === 'SPRINT',
+        this.fpCamera.lastMouseDeltaX,
+        this.fpCamera.lastMouseDeltaY,
+        this.fpCamera.bobOffset,
+        this.weapons.activeState.ammoInMag
+      );
     }
 
-    this.viewModel.update(
-      dt,
-      cfg,
-      activePlay && this.player.input.adsHeld && this.health > 0,
-      this.weapons.activeState.isReloading,
-      this.weapons.reloadProgress,
-      this.player.stance === 'SPRINT',
-      this.fpCamera.lastMouseDeltaX,
-      this.fpCamera.lastMouseDeltaY,
-      this.fpCamera.bobOffset,
-      this.weapons.activeState.ammoInMag
-    );
-
     this.stepActiveRockets(dt);
+    this.stepActiveFallingBombs(dt);
+    if (!this.isMultiplayer && activePlay && this.activeMode !== 'CAMPAIGN_MISSION') {
+      this.stepAutonomousSkyDrones(dt);
+    }
 
     this.audio.updateListener(this.camera, this.physics.isPositionIndoors(this.player.feetPos));
 
@@ -859,6 +1099,11 @@ export class GameEngine {
 
     if (this.activeMode === 'PRACTICE_RANGE') {
       this.rangeShotsFired += 1;
+    } else if (this.activeMode === 'CAMPAIGN_MISSION') {
+      this.missionManager?.notifyPlayerWeaponFired(
+        this.player.feetPos,
+        cfg.isRocketLauncher ? 85.0 : 54.0
+      );
     } else if (!this.isMultiplayer) {
       this.aiSystem.notifySoundStimulus(
         this.player.feetPos,
@@ -869,6 +1114,21 @@ export class GameEngine {
 
     const eyeOrigin = this.camera.position.clone();
 
+    // Playable Tactical Quadcopter Bomber Drone Launch!
+    if (cfg.id === 'drone_bomber' && rays.length > 0) {
+      if (this.isMultiplayer) {
+        this.netClient.sendFireEvent(
+          eyeOrigin,
+          rays[0].direction,
+          cfg.id,
+          this.viewModel.adsBlend > 0.5
+        );
+      } else {
+        this.enterDroneFpMode(2);
+      }
+      return;
+    }
+
     // Physical 3D RPG-7 Rocket OR M79 40mm HE Grenade Launch!
     if (cfg.isRocketLauncher && rays.length > 0) {
       const isGrenade = cfg.projectileType === 'GRENADE';
@@ -877,19 +1137,16 @@ export class GameEngine {
         dir.y += 0.045;
         dir.normalize();
       }
-      const group = this.mapRenderer.createRocketProjectileGroup(isGrenade);
       const startPos = muzzleWorld.clone().addScaledVector(dir, 0.45);
-      group.position.copy(startPos);
-      group.lookAt(startPos.clone().add(dir));
-      this.activeRockets.push({
-        weaponId: cfg.id,
+      this.spawnOrdnanceProjectile(
+        cfg.id,
         isGrenade,
-        group,
-        pos: startPos,
-        vel: dir.clone().multiplyScalar(isGrenade ? 46.0 : 68.0),
-        age: 0,
-        smokeTimer: 0,
-      });
+        startPos,
+        dir,
+        this.playerFaction,
+        this.localCallsign,
+        true
+      );
       if (this.isMultiplayer) {
         this.netClient.sendFireEvent(eyeOrigin, dir, cfg.id, this.viewModel.adsBlend > 0.5);
       }
@@ -934,6 +1191,91 @@ export class GameEngine {
         continue;
       }
 
+      if (this.activeMode === 'CAMPAIGN_MISSION' && this.missionManager) {
+        const mHit = this.missionManager.enemyAI.raycastEnemies(
+          eyeOrigin,
+          ray.direction,
+          maxEntityDist
+        );
+        if (mHit) {
+          registeredHitThisShot = true;
+          bestHitRegion = bestHitRegion === 'HEAD' ? 'HEAD' : mHit.region;
+          const dist = mHit.distance;
+          const falloff =
+            dist <= cfg.effectiveRangeMeters
+              ? 1.0
+              : Math.max(
+                  0.45,
+                  1.0 -
+                    ((dist - cfg.effectiveRangeMeters) /
+                      Math.max(1, cfg.maxRangeMeters - cfg.effectiveRangeMeters)) *
+                      0.55
+                );
+          const mult =
+            mHit.region === 'HEAD'
+              ? cfg.headshotMultiplier
+              : mHit.region === 'LIMB'
+                ? cfg.limbMultiplier
+                : 1.0;
+          const finalDmg = Math.max(1, Math.round(cfg.damage * falloff * mult));
+          const res = this.missionManager.enemyAI.applyDamage(
+            mHit.unit,
+            finalDmg,
+            mHit.region,
+            this.player.feetPos,
+            this.mapDef,
+            this.physics
+          );
+          this.mapRenderer.spawnTracer(muzzleWorld, mHit.point);
+          this.audio.play3D('impact_flesh', mHit.point, 0.75);
+          if (res.fatal) {
+            anyFatal = true;
+            const isHs = mHit.region === 'HEAD';
+            this.localKills += 1;
+            this.missionManager.killsCount += 1;
+            if (isHs) {
+              this.localHeadshots += 1;
+              this.missionManager.headshotsCount += 1;
+            }
+            this.localScore += isHs ? 125 : 100;
+            this.pushKillFeed(
+              this.localCallsign,
+              this.playerFaction,
+              mHit.unit.callsign,
+              mHit.unit.faction,
+              cfg.name,
+              isHs
+            );
+            this.scoreNotification = {
+              text: `+100 ${mHit.unit.callsign} NEUTRALIZED`,
+              bonus: isHs ? '+25 HEADSHOT PRECISION' : null,
+              timestamp: performance.now(),
+            };
+          }
+        } else {
+          const endPt = worldHit
+            ? worldHit.point
+            : eyeOrigin.clone().addScaledVector(ray.direction, 65);
+          this.mapRenderer.spawnTracer(muzzleWorld, endPt);
+          if (worldHit) {
+            this.mapRenderer.spawnBulletDecal(
+              worldHit.point,
+              worldHit.normal,
+              worldHit.surfaceType
+            );
+            this.audio.play3D(
+              worldHit.surfaceType === 'metal' ? 'impact_metal' : 'impact_concrete',
+              worldHit.point,
+              0.55
+            );
+            if (worldHit.propId) {
+              this.damageDestructibleProp(worldHit.propId, cfg.damage);
+            }
+          }
+        }
+        continue;
+      }
+
       // Solo Team Warfare: Only intersect opposing faction bots (friendly-fire protected!)
       let closestBotHit: {
         bot: EnemyBot;
@@ -955,8 +1297,46 @@ export class GameEngine {
         }
       }
 
+      let hitSkyDrone = false;
+      if (!closestBotHit && this.playerFaction === 'TATMADAW') {
+        for (const sd of this.activeSkyDrones) {
+          if (sd.hp <= 0) continue;
+          const toD = sd.pos.clone().sub(eyeOrigin);
+          const proj = toD.dot(ray.direction);
+          if (proj > 0 && proj < maxEntityDist) {
+            const closestPt = eyeOrigin.clone().addScaledVector(ray.direction, proj);
+            if (closestPt.distanceTo(sd.pos) < 0.72) {
+              hitSkyDrone = true;
+              registeredHitThisShot = true;
+              bestHitRegion = 'TORSO';
+              sd.hp -= cfg.damage;
+              this.mapRenderer.spawnTracer(muzzleWorld, closestPt);
+              this.audio.play3D('impact_metal', closestPt, 0.85);
+              if (sd.hp <= 0) {
+                anyFatal = true;
+                sd.group.visible = false;
+                sd.respawnTimer = 14.0;
+                this.mapRenderer.spawnBlastCraterAndExplosion(
+                  sd.pos,
+                  new THREE.Vector3(0, 1, 0),
+                  0.95
+                );
+                this.audio.play3D('explosion', sd.pos, 1.25, 8.0, 120.0, 0.03);
+                this.localScore += 100;
+                this.scoreNotification = {
+                  text: '+100 EAO BOMBER DRONE SHOT DOWN',
+                  bonus: 'AIRSPACE CLEARED',
+                  timestamp: performance.now(),
+                };
+              }
+              break;
+            }
+          }
+        }
+      }
+
       let hitRangeTarget = false;
-      if (!closestBotHit) {
+      if (!closestBotHit && !hitSkyDrone) {
         for (const rt of this.mapRenderer.rangeTargets) {
           const tCenter = rt.group.position.clone().add(new THREE.Vector3(0, 1.25, 0));
           const toT = tCenter.clone().sub(eyeOrigin);
@@ -1041,7 +1421,7 @@ export class GameEngine {
             timestamp: performance.now(),
           };
         }
-      } else if (!hitRangeTarget) {
+      } else if (!hitRangeTarget && !hitSkyDrone) {
         const endPt = worldHit
           ? worldHit.point
           : eyeOrigin.clone().addScaledVector(ray.direction, 65);
@@ -1068,6 +1448,368 @@ export class GameEngine {
     }
   }
 
+  public spawnOrdnanceProjectile(
+    weaponId: WeaponId,
+    isGrenade: boolean,
+    startPos: THREE.Vector3,
+    dir: THREE.Vector3,
+    attackerFaction: FactionId,
+    attackerCallsign: string,
+    isPlayerAttacker: boolean
+  ): void {
+    const group = this.mapRenderer.createRocketProjectileGroup(isGrenade);
+    group.position.copy(startPos);
+    group.lookAt(startPos.clone().add(dir));
+    this.activeRockets.push({
+      weaponId,
+      isGrenade,
+      group,
+      pos: startPos.clone(),
+      vel: dir.clone().multiplyScalar(isGrenade ? 46.0 : 68.0),
+      age: 0,
+      smokeTimer: 0,
+      attackerFaction,
+      attackerCallsign,
+      isPlayerAttacker,
+    });
+  }
+
+  private enterDroneFpMode(bombCount = 2): void {
+    if (this.isDroneFpActive || this.health <= 0 || !this.mapRenderer) return;
+    this.isDroneFpActive = true;
+    this.droneFpBombsRemaining = bombCount;
+    this.droneFpBatterySec = 24.0;
+    this.droneFpBuzzTimer = 0;
+
+    const baseGround = sampleTerrainHeight(this.player.feetPos.x, this.player.feetPos.z);
+    this.droneFpPos.set(
+      this.player.feetPos.x,
+      baseGround + 22.5,
+      this.player.feetPos.z
+    );
+    this.fpCamera.pitch = -0.95;
+
+    if (!this.playerDroneVisual) {
+      this.playerDroneVisual = this.mapRenderer.createCombatDroneVisual();
+    }
+    this.playerDroneVisual.group.visible = true;
+    this.playerDroneVisual.group.position.copy(this.droneFpPos).add(new THREE.Vector3(0, 0.38, 0));
+    if (this.playerDroneVisual.attachedBomb) {
+      this.playerDroneVisual.attachedBomb.visible = this.droneFpBombsRemaining > 0;
+    }
+
+    this.audio.play2D('drone_buzz', 0.55, 0.02);
+    this.emitSnapshot();
+  }
+
+  private exitDroneFpMode(): void {
+    if (!this.isDroneFpActive) return;
+    this.isDroneFpActive = false;
+    this.droneFpBombsRemaining = 0;
+    if (this.playerDroneVisual) {
+      this.playerDroneVisual.group.visible = false;
+    }
+    this.fpCamera.pitch = THREE.MathUtils.clamp(this.fpCamera.pitch, -0.45, 0.45);
+    this.emitSnapshot();
+  }
+
+  private stepPlayerDroneFpMode(dt: number): void {
+    if (!this.camera) return;
+    this.droneFpBatterySec -= dt;
+    if (this.droneFpBatterySec <= 0) {
+      this.exitDroneFpMode();
+      return;
+    }
+
+    const speed = this.player.input.sprint ? 26.5 : 19.5;
+    const fwdX = -Math.sin(this.fpCamera.yaw);
+    const fwdZ = -Math.cos(this.fpCamera.yaw);
+    const rightX = Math.cos(this.fpCamera.yaw);
+    const rightZ = -Math.sin(this.fpCamera.yaw);
+
+    let mx = 0;
+    let mz = 0;
+    if (this.player.input.forward) {
+      mx += fwdX;
+      mz += fwdZ;
+    }
+    if (this.player.input.backward) {
+      mx -= fwdX;
+      mz -= fwdZ;
+    }
+    if (this.player.input.right) {
+      mx += rightX;
+      mz += rightZ;
+    }
+    if (this.player.input.left) {
+      mx -= rightX;
+      mz -= rightZ;
+    }
+    const mLen = Math.hypot(mx, mz);
+    if (mLen > 0.001) {
+      this.droneFpPos.x += (mx / mLen) * speed * dt;
+      this.droneFpPos.z += (mz / mLen) * speed * dt;
+    }
+
+    if (this.player.input.jumpQueued) {
+      this.droneFpPos.y += 4.5;
+      this.player.input.jumpQueued = false;
+    }
+    if (this.player.input.crouch) {
+      this.droneFpPos.y -= 9.0 * dt;
+    }
+
+    const bound = this.mapDef.boundsHalfExtent - 10;
+    this.droneFpPos.x = THREE.MathUtils.clamp(this.droneFpPos.x, -bound, bound);
+    this.droneFpPos.z = THREE.MathUtils.clamp(this.droneFpPos.z, -bound, bound);
+    const minAlt = sampleTerrainHeight(this.droneFpPos.x, this.droneFpPos.z) + 12.5;
+    const maxAlt = sampleTerrainHeight(this.droneFpPos.x, this.droneFpPos.z) + 38.0;
+    this.droneFpPos.y = THREE.MathUtils.clamp(this.droneFpPos.y, minAlt, maxAlt);
+
+    this.camera.position.copy(this.droneFpPos);
+    const euler = new THREE.Euler(this.fpCamera.pitch, this.fpCamera.yaw, 0, 'YXZ');
+    this.camera.quaternion.setFromEuler(euler);
+    if (Math.abs(this.camera.fov - 74) > 0.5) {
+      this.camera.fov = 74;
+      this.camera.updateProjectionMatrix();
+    }
+
+    if (this.playerDroneVisual) {
+      this.playerDroneVisual.group.position.set(
+        this.droneFpPos.x,
+        this.droneFpPos.y + 0.42,
+        this.droneFpPos.z
+      );
+      this.playerDroneVisual.group.rotation.y = this.fpCamera.yaw;
+      for (const rot of this.playerDroneVisual.rotors) {
+        rot.rotation.y += 45.0 * dt;
+      }
+      if (this.playerDroneVisual.attachedBomb) {
+        this.playerDroneVisual.attachedBomb.visible = this.droneFpBombsRemaining > 0;
+      }
+    }
+
+    this.droneFpBuzzTimer -= dt;
+    if (this.droneFpBuzzTimer <= 0) {
+      this.droneFpBuzzTimer = 1.95;
+      this.audio.play2D('drone_buzz', 0.34, 0.03);
+    }
+
+    if (this.player.input.fireJustPressed) {
+      this.player.input.fireJustPressed = false;
+      if (this.droneFpBombsRemaining > 0) {
+        this.droneFpBombsRemaining -= 1;
+        const dropOrigin = this.droneFpPos.clone().add(new THREE.Vector3(0, -0.45, 0));
+        const forwardCarry = new THREE.Vector3(fwdX * 3.5, -5.0, fwdZ * 3.5);
+        this.dropAerialBomb(
+          dropOrigin,
+          forwardCarry,
+          this.playerFaction,
+          this.localCallsign,
+          true
+        );
+        this.audio.play2D('bomb_whistle', 0.72, 0.02);
+        this.emitSnapshot();
+      } else {
+        this.audio.play2D('dry_fire', 0.65, 0.02);
+      }
+    }
+  }
+
+  private spawnAutonomousEaoSkyDrones(): void {
+    for (const sd of this.activeSkyDrones) {
+      this.mapRenderer.removeSceneGroup(sd.group);
+    }
+    this.activeSkyDrones.length = 0;
+
+    // Strictly EAO Air Force capability — autonomous bomber drones belong ONLY to EAO!
+    for (let i = 0; i < 2; i++) {
+      const vis = this.mapRenderer.createCombatDroneVisual();
+      const startX = (i === 0 ? -24 : 28);
+      const startZ = -48 - i * 18;
+      const startY = sampleTerrainHeight(startX, startZ) + 21.0 + i * 2.5;
+      const pos = new THREE.Vector3(startX, startY, startZ);
+      vis.group.position.copy(pos);
+      this.activeSkyDrones.push({
+        id: `eao_uav_${i + 1}`,
+        group: vis.group,
+        rotors: vis.rotors,
+        attachedBomb: vis.attachedBomb,
+        pos,
+        vel: new THREE.Vector3(0, 0, 5),
+        hp: 55,
+        hasBomb: true,
+        rearmTimer: 0,
+        bombCooldown: 4.5 + i * 3.5,
+        buzzTimer: 0.6 + i * 0.9,
+        respawnTimer: 0,
+      });
+    }
+  }
+
+  private dropAerialBomb(
+    startPos: THREE.Vector3,
+    initialVel: THREE.Vector3,
+    attackerFaction: FactionId,
+    attackerCallsign: string,
+    isPlayerAttacker: boolean
+  ): void {
+    const group = this.mapRenderer.createDroneBombVisual();
+    group.position.copy(startPos);
+    this.activeFallingBombs.push({
+      group,
+      pos: startPos.clone(),
+      vel: initialVel.clone(),
+      age: 0,
+      attackerFaction,
+      attackerCallsign,
+      isPlayerAttacker,
+    });
+  }
+
+  private stepAutonomousSkyDrones(dt: number): void {
+    const eaoAirForceActive =
+      this.playerFaction === 'EAO' || this.aiSystem.hasAliveEaoAirForce();
+
+    for (const sd of this.activeSkyDrones) {
+      if (!eaoAirForceActive) {
+        sd.group.visible = false;
+        continue;
+      }
+      if (sd.hp <= 0) {
+        // Destroyed drones stay permanently down for the rest of the battle!
+        sd.group.visible = false;
+        continue;
+      }
+      sd.group.visible = true;
+
+      for (const rot of sd.rotors) {
+        rot.rotation.y += 42.0 * dt;
+      }
+
+      if (!sd.hasBomb) {
+        sd.rearmTimer -= dt;
+        if (sd.rearmTimer <= 0) {
+          sd.hasBomb = true;
+          if (sd.attachedBomb) sd.attachedBomb.visible = true;
+        }
+      }
+      sd.bombCooldown = Math.max(0, sd.bombCooldown - dt);
+
+      // Acquire nearest opposing Myanmar Army (TATMADAW) target
+      let targetPos: THREE.Vector3 | null = null;
+      let bestDist = Infinity;
+
+      if (this.playerFaction === 'TATMADAW' && this.health > 0) {
+        const d = Math.hypot(
+          this.player.feetPos.x - sd.pos.x,
+          this.player.feetPos.z - sd.pos.z
+        );
+        bestDist = d;
+        targetPos = this.player.feetPos;
+      }
+
+      for (const bot of this.aiSystem.bots) {
+        if (bot.state === 'DEAD' || bot.faction !== 'TATMADAW') continue;
+        const d = Math.hypot(bot.pos.x - sd.pos.x, bot.pos.z - sd.pos.z);
+        if (d < bestDist) {
+          bestDist = d;
+          targetPos = bot.pos;
+        }
+      }
+
+      const goalX = targetPos ? targetPos.x : Math.sin(this.elapsedSec * 0.35) * 45;
+      const goalZ = targetPos ? targetPos.z : Math.cos(this.elapsedSec * 0.35) * 45;
+      const dx = goalX - sd.pos.x;
+      const dz = goalZ - sd.pos.z;
+      const horizDist = Math.hypot(dx, dz);
+
+      if (horizDist > 1.2) {
+        const desiredVx = (dx / horizDist) * 11.5;
+        const desiredVz = (dz / horizDist) * 11.5;
+        sd.vel.x = THREE.MathUtils.damp(sd.vel.x, desiredVx, 3.2, dt);
+        sd.vel.z = THREE.MathUtils.damp(sd.vel.z, desiredVz, 3.2, dt);
+      }
+
+      sd.pos.x += sd.vel.x * dt;
+      sd.pos.z += sd.vel.z * dt;
+      const desiredAlt = sampleTerrainHeight(sd.pos.x, sd.pos.z) + 20.5;
+      sd.pos.y = THREE.MathUtils.damp(sd.pos.y, desiredAlt, 3.5, dt);
+
+      sd.group.position.copy(sd.pos);
+      if (sd.vel.lengthSq() > 0.25) {
+        sd.group.rotation.y = Math.atan2(-sd.vel.x, -sd.vel.z);
+        sd.group.rotation.x = -0.12;
+      }
+
+      sd.buzzTimer -= dt;
+      if (sd.buzzTimer <= 0) {
+        sd.buzzTimer = 2.4;
+        this.audio.play3D('drone_buzz', sd.pos, 0.52, 6.0, 68.0, 0.04);
+      }
+
+      // Drop 60mm HE Mortar Bomb when hovering over opposing target!
+      if (targetPos && horizDist < 5.2 && sd.hasBomb && sd.bombCooldown <= 0) {
+        sd.hasBomb = false;
+        sd.rearmTimer = 11.0;
+        sd.bombCooldown = 11.5;
+        if (sd.attachedBomb) sd.attachedBomb.visible = false;
+
+        const dropStart = sd.pos.clone().add(new THREE.Vector3(0, -0.32, 0));
+        this.dropAerialBomb(
+          dropStart,
+          new THREE.Vector3(sd.vel.x * 0.35, -3.5, sd.vel.z * 0.35),
+          'EAO',
+          'EAO-UAV-AIR',
+          false
+        );
+        this.audio.play3D('bomb_whistle', dropStart, 0.95, 8.0, 95.0, 0.02);
+      }
+    }
+  }
+
+  private stepActiveFallingBombs(dt: number): void {
+    for (let i = this.activeFallingBombs.length - 1; i >= 0; i--) {
+      const b = this.activeFallingBombs[i];
+      b.age += dt;
+      if (b.age > 6.0) {
+        this.mapRenderer.removeSceneGroup(b.group);
+        this.activeFallingBombs.splice(i, 1);
+        continue;
+      }
+
+      b.vel.y -= 19.6 * dt;
+      const stepVec = b.vel.clone().multiplyScalar(dt);
+      const stepDist = stepVec.length();
+      const stepDir = stepVec.clone().divideScalar(Math.max(stepDist, 1e-5));
+
+      const worldHit = this.physics.castWorldRay(b.pos, stepDir, stepDist + 0.25);
+      const groundY = sampleTerrainHeight(b.pos.x, b.pos.z);
+
+      if (worldHit || b.pos.y + stepVec.y <= groundY + 0.08) {
+        const impactPoint = worldHit
+          ? worldHit.point
+          : new THREE.Vector3(b.pos.x, groundY + 0.05, b.pos.z);
+        const impactNormal = worldHit ? worldHit.normal : new THREE.Vector3(0, 1, 0);
+        this.detonateExplosiveOrdnance(
+          'drone_bomber',
+          impactPoint,
+          impactNormal,
+          worldHit?.propId ?? null,
+          b.attackerFaction,
+          b.attackerCallsign,
+          b.isPlayerAttacker
+        );
+        this.mapRenderer.removeSceneGroup(b.group);
+        this.activeFallingBombs.splice(i, 1);
+        continue;
+      }
+
+      b.pos.add(stepVec);
+      b.group.position.copy(b.pos);
+    }
+  }
+
   private stepActiveRockets(dt: number): void {
     for (let i = this.activeRockets.length - 1; i >= 0; i--) {
       const r = this.activeRockets[i];
@@ -1079,10 +1821,8 @@ export class GameEngine {
       }
 
       if (r.isGrenade) {
-        // Ballistic 40mm grenade parabolic gravity arc
         r.vel.y -= 13.5 * dt;
       } else {
-        // Rocket motor boost up to 112 m/s + slight ballistic gravity arc
         const speed = r.vel.length();
         if (speed < 112) {
           r.vel.multiplyScalar(1 + dt * 1.15);
@@ -1099,13 +1839,39 @@ export class GameEngine {
       let impactNormal: THREE.Vector3 = worldHit ? worldHit.normal : new THREE.Vector3(0, 1, 0);
 
       if (!this.isMultiplayer && !impactPoint) {
-        for (const bot of this.aiSystem.bots) {
-          if (bot.state === 'DEAD' || bot.isAllyToPlayer) continue;
-          const bHit = bot.rig.intersectRay(r.pos, stepDir, stepDist + 0.35, bot.crouched);
-          if (bHit) {
-            impactPoint = bHit.point;
+        if (this.activeMode === 'CAMPAIGN_MISSION' && this.missionManager) {
+          for (const u of this.missionManager.enemyAI.units) {
+            if (u.fsm.state === 'DEFEATED' || u.faction === r.attackerFaction) continue;
+            const uHit = u.rig.intersectRay(r.pos, stepDir, stepDist + 0.35, u.crouched);
+            if (uHit) {
+              impactPoint = uHit.point;
+              impactNormal = stepDir.clone().negate();
+              break;
+            }
+          }
+        } else {
+          for (const bot of this.aiSystem.bots) {
+            if (bot.state === 'DEAD' || bot.faction === r.attackerFaction) continue;
+            const bHit = bot.rig.intersectRay(r.pos, stepDir, stepDist + 0.35, bot.crouched);
+            if (bHit) {
+              impactPoint = bHit.point;
+              impactNormal = stepDir.clone().negate();
+              break;
+            }
+          }
+        }
+
+        // Check direct hit against local player if fired by an enemy AI Heavy RPG soldier!
+        if (
+          !impactPoint &&
+          !r.isPlayerAttacker &&
+          r.attackerFaction !== this.playerFaction &&
+          this.health > 0
+        ) {
+          const pCenter = this.player.feetPos.clone().add(new THREE.Vector3(0, 1.0, 0));
+          if (r.pos.distanceTo(pCenter) < 0.85) {
+            impactPoint = pCenter;
             impactNormal = stepDir.clone().negate();
-            break;
           }
         }
       }
@@ -1115,7 +1881,10 @@ export class GameEngine {
           r.weaponId,
           impactPoint,
           impactNormal,
-          worldHit?.propId ?? null
+          worldHit?.propId ?? null,
+          r.attackerFaction,
+          r.attackerCallsign,
+          r.isPlayerAttacker
         );
         this.mapRenderer.removeRocketProjectileGroup(r.group);
         this.activeRockets.splice(i, 1);
@@ -1139,135 +1908,292 @@ export class GameEngine {
     weaponId: WeaponId,
     impactPoint: THREE.Vector3,
     impactNormal: THREE.Vector3,
-    directPropId: string | null
+    directPropId: string | null,
+    attackerFaction: FactionId = this.playerFaction,
+    attackerCallsign: string = this.localCallsign,
+    isPlayerAttacker = true
   ): void {
     const ordCfg = WEAPON_REGISTRY[weaponId];
     const radius = ordCfg.splashRadiusMeters ?? 8.5;
     const maxDmg = ordCfg.damage;
 
-    this.mapRenderer.spawnBlastCraterAndExplosion(impactPoint, impactNormal);
+    this.mapRenderer.spawnBlastCraterAndExplosion(impactPoint, impactNormal, 1.15);
     this.audio.play3D('explosion', impactPoint, 1.45, 9.5, 145.0, 0.03);
-    this.combatStress = Math.min(1, this.combatStress + 0.72);
-    this.fpCamera.triggerLandingImpulse(11.0);
+    const distToPlayer = this.player.feetPos.distanceTo(impactPoint);
+    if (distToPlayer < 28) {
+      const shakeScale = 1 - distToPlayer / 28;
+      this.combatStress = Math.min(1, this.combatStress + 0.75 * shakeScale);
+      this.fpCamera.triggerLandingImpulse(12.0 * shakeScale);
+    }
 
+    // Universal Explosion: Blow up ANY car, APC, truck, container, bunker, tent, crate, or barrel in blast radius!
     if (directPropId) {
-      this.damageDestructibleProp(directPropId, maxDmg);
+      this.damageDestructibleProp(
+        directPropId,
+        maxDmg * 1.35,
+        attackerFaction,
+        attackerCallsign,
+        isPlayerAttacker
+      );
     }
     for (const p of this.mapDef.props) {
       if (!p.destructible) continue;
       const pPos = new THREE.Vector3(p.pos[0], p.pos[1], p.pos[2]);
-      if (pPos.distanceTo(impactPoint) < radius * 0.75) {
-        this.damageDestructibleProp(p.id, maxDmg);
+      if (pPos.distanceTo(impactPoint) <= radius * 0.95) {
+        this.damageDestructibleProp(
+          p.id,
+          maxDmg * 1.25,
+          attackerFaction,
+          attackerCallsign,
+          isPlayerAttacker
+        );
       }
     }
 
     if (!this.isMultiplayer) {
       let hitAnyEnemy = false;
       let anyFatal = false;
+
+      if (this.activeMode === 'CAMPAIGN_MISSION' && this.missionManager) {
+        this.missionManager.notifyExplosion(impactPoint, radius, attackerFaction);
+        for (const u of this.missionManager.enemyAI.units) {
+          if (u.fsm.state === 'DEFEATED' || u.faction === attackerFaction) continue;
+          const d = u.pos.distanceTo(impactPoint);
+          if (d <= radius) {
+            if (isPlayerAttacker) hitAnyEnemy = true;
+            const dmg = Math.max(28, Math.round(maxDmg * (1 - (d / radius) * 0.78)));
+            const res = this.missionManager.enemyAI.applyDamage(
+              u,
+              dmg,
+              'TORSO',
+              impactPoint,
+              this.mapDef,
+              this.physics,
+              impactPoint
+            );
+            if (res.fatal) {
+              this.pushKillFeed(
+                attackerCallsign,
+                attackerFaction,
+                u.callsign,
+                u.faction,
+                ordCfg.name,
+                false
+              );
+              if (isPlayerAttacker) {
+                anyFatal = true;
+                this.localKills += 1;
+                this.missionManager.killsCount += 1;
+                this.localScore += 125;
+              }
+            }
+          }
+        }
+      }
+
       for (const bot of this.aiSystem.bots) {
-        if (bot.state === 'DEAD' || bot.isAllyToPlayer) continue;
+        if (bot.state === 'DEAD' || bot.faction === attackerFaction) continue;
         const d = bot.pos.distanceTo(impactPoint);
         if (d <= radius) {
-          hitAnyEnemy = true;
-          const dmg = Math.max(25, Math.round(maxDmg * (1 - (d / radius) * 0.82)));
+          if (isPlayerAttacker) hitAnyEnemy = true;
+          const dmg = Math.max(28, Math.round(maxDmg * (1 - (d / radius) * 0.78)));
           const res = this.aiSystem.applyDamageToBot(
             bot,
             dmg,
             'TORSO',
             impactPoint,
             this.mapDef,
-            this.physics
+            this.physics,
+            impactPoint // Launches killed human soldiers violently through the air!
           );
           if (res.fatal) {
-            anyFatal = true;
-            this.localKills += 1;
-            this.localScore += 125;
-            this.incrementFactionScore(this.playerFaction, 1);
+            this.incrementFactionScore(attackerFaction, 1);
             this.pushKillFeed(
-              this.localCallsign,
-              this.playerFaction,
+              attackerCallsign,
+              attackerFaction,
               bot.callsign,
               bot.faction,
               ordCfg.name,
               false
             );
-            this.scoreNotification = {
-              text: `+125 ${ordCfg.name} BLAST`,
-              bonus: `${bot.faction} SOLDIER ELIMINATED`,
-              timestamp: performance.now(),
-            };
+            if (isPlayerAttacker) {
+              anyFatal = true;
+              this.localKills += 1;
+              this.localScore += 125;
+              this.scoreNotification = {
+                text: `+125 ${ordCfg.name} BLAST`,
+                bonus: `${bot.faction} SOLDIER ELIMINATED`,
+                timestamp: performance.now(),
+              };
+            }
           }
         }
       }
 
-      for (const rt of this.mapRenderer.rangeTargets) {
-        if (rt.group.position.distanceTo(impactPoint) <= radius) {
-          rt.hitTilt = -1.05;
-          hitAnyEnemy = true;
-          this.rangeTargetsHit += 1;
+      if (isPlayerAttacker) {
+        for (const rt of this.mapRenderer.rangeTargets) {
+          if (rt.group.position.distanceTo(impactPoint) <= radius) {
+            rt.hitTilt = -1.05;
+            hitAnyEnemy = true;
+            this.rangeTargetsHit += 1;
+          }
+        }
+
+        if (hitAnyEnemy) {
+          if (this.activeMode === 'PRACTICE_RANGE') this.rangeShotsHit += 1;
+          this.lastHitmarker = { timestamp: performance.now(), headshot: false, fatal: anyFatal };
+          this.audio.play2D('hitmarker', 0.9, 0.02);
         }
       }
 
-      if (hitAnyEnemy) {
-        if (this.activeMode === 'PRACTICE_RANGE') this.rangeShotsHit += 1;
-        this.lastHitmarker = { timestamp: performance.now(), headshot: false, fatal: anyFatal };
-        this.audio.play2D('hitmarker', 0.9, 0.02);
-      }
-
-      const selfDist = this.player.feetPos.distanceTo(impactPoint);
-      if (selfDist < radius * 0.65 && this.health > 0) {
-        const selfDmg = Math.round(95 * (1 - selfDist / (radius * 0.65)));
-        if (selfDmg > 5) {
-          const rivalFaction: FactionId = this.playerFaction === 'TATMADAW' ? 'EAO' : 'TATMADAW';
-          this.applyLocalDamage(selfDmg, impactPoint, 'RPG BLAST', rivalFaction);
+      // Apply blast damage to local player from enemy AI Heavy RPGs, enemy Drones, OR close self-blast!
+      if (this.health > 0) {
+        if (!isPlayerAttacker && attackerFaction !== this.playerFaction && distToPlayer <= radius) {
+          const enemyBlastDmg = Math.max(
+            18,
+            Math.round(maxDmg * 0.62 * (1 - (distToPlayer / radius) * 0.75))
+          );
+          this.applyLocalDamage(enemyBlastDmg, impactPoint, attackerCallsign, attackerFaction);
+        } else if (isPlayerAttacker && distToPlayer < radius * 0.62 && !this.isDroneFpActive) {
+          const selfDmg = Math.round(88 * (1 - distToPlayer / (radius * 0.62)));
+          if (selfDmg > 5) {
+            const rivalFaction: FactionId = this.playerFaction === 'TATMADAW' ? 'EAO' : 'TATMADAW';
+            this.applyLocalDamage(selfDmg, impactPoint, 'BLAST SHOCKWAVE', rivalFaction);
+          }
         }
       }
     }
   }
 
-  private damageDestructibleProp(propId: string, damage: number): void {
+  private damageDestructibleProp(
+    propId: string,
+    damage: number,
+    attackerFaction: FactionId = this.playerFaction,
+    attackerCallsign: string = this.localCallsign,
+    isPlayerAttacker = true
+  ): void {
     const curHp = this.propHp.get(propId);
     if (curHp === undefined || curHp <= 0) return;
     const nextHp = curHp - damage;
     this.propHp.set(propId, nextHp);
     if (nextHp > 0) return;
 
+    this.propHp.set(propId, 0);
     const def = this.mapDef.props.find((p) => p.id === propId);
     if (!def || !def.destructible) return;
 
     const worldPos = new THREE.Vector3(def.pos[0], def.pos[1], def.pos[2]);
-    this.physics.removePropCollider(propId);
-    this.mapRenderer.destroyPropVisual(propId, worldPos, def.destructible.explosive);
+    const isVehicle =
+      def.modelPath.includes('apc_vehicle') || def.modelPath.includes('military_truck');
+
+    // Keep solid charred hull collider for exploded APCs/Trucks; remove collider for shattered crates/barrels/tents
+    if (!isVehicle) {
+      this.physics.removePropCollider(propId);
+    }
+    this.mapRenderer.destroyPropVisual(
+      propId,
+      worldPos,
+      def.destructible.explosive,
+      def.modelPath
+    );
+    if (this.activeMode === 'CAMPAIGN_MISSION') {
+      this.missionManager?.notifyPropDestroyed(propId, def.modelPath, worldPos);
+    }
 
     if (def.destructible.explosive) {
-      this.audio.play3D('explosion', worldPos, 1.35, 8.0, 120.0, 0.04);
-      this.combatStress = Math.min(1, this.combatStress + 0.65);
-      const radius = def.destructible.explosionRadius ?? 7.5;
-      const maxDmg = def.destructible.explosionDamage ?? 125;
+      this.audio.play3D('explosion', worldPos, 1.45, 9.0, 135.0, 0.04);
+      this.combatStress = Math.min(1, this.combatStress + 0.68);
+      const radius = def.destructible.explosionRadius ?? 8.5;
+      const maxDmg = def.destructible.explosionDamage ?? 140;
+      const blastLabel = isVehicle ? 'VEHICLE EXPLOSION' : 'FUEL EXPLOSION';
+
+      if (isPlayerAttacker && isVehicle) {
+        this.localScore += 150;
+        this.scoreNotification = {
+          text: '+150 MILITARY VEHICLE DESTROYED',
+          bonus: 'CATASTROPHIC HULL DETONATION',
+          timestamp: performance.now(),
+        };
+      }
+
+      // Chain-detonate nearby explosive barrels/vehicles in shockwave radius
+      for (const other of this.mapDef.props) {
+        if (other.id === propId || !other.destructible) continue;
+        const oPos = new THREE.Vector3(other.pos[0], other.pos[1], other.pos[2]);
+        if (oPos.distanceTo(worldPos) < radius * 0.72) {
+          this.damageDestructibleProp(
+            other.id,
+            maxDmg,
+            attackerFaction,
+            attackerCallsign,
+            isPlayerAttacker
+          );
+        }
+      }
+
+      if (this.activeMode === 'CAMPAIGN_MISSION' && this.missionManager) {
+        for (const u of this.missionManager.enemyAI.units) {
+          if (u.fsm.state === 'DEFEATED') continue;
+          const d = u.pos.distanceTo(worldPos);
+          if (d < radius) {
+            const dmg = Math.max(25, Math.round(maxDmg * (1 - d / radius)));
+            const res = this.missionManager.enemyAI.applyDamage(
+              u,
+              dmg,
+              'TORSO',
+              worldPos,
+              this.mapDef,
+              this.physics,
+              worldPos
+            );
+            if (res.fatal) {
+              if (isPlayerAttacker) {
+                this.localKills += 1;
+                this.missionManager.killsCount += 1;
+                this.localScore += 120;
+              }
+              this.pushKillFeed(
+                attackerCallsign,
+                attackerFaction,
+                u.callsign,
+                u.faction,
+                blastLabel,
+                false
+              );
+            }
+          }
+        }
+      }
 
       for (const bot of this.aiSystem.bots) {
-        if (bot.state === 'DEAD' || bot.isAllyToPlayer) continue;
+        if (bot.state === 'DEAD') continue;
+        if (isPlayerAttacker && bot.isAllyToPlayer) continue;
         const d = bot.pos.distanceTo(worldPos);
         if (d < radius) {
-          const dmg = Math.round(maxDmg * (1 - d / radius));
+          const dmg = Math.max(25, Math.round(maxDmg * (1 - d / radius)));
           const res = this.aiSystem.applyDamageToBot(
             bot,
             dmg,
             'TORSO',
             worldPos,
             this.mapDef,
-            this.physics
+            this.physics,
+            worldPos
           );
           if (res.fatal) {
-            this.localKills += 1;
-            this.localScore += 110;
-            this.incrementFactionScore(this.playerFaction, 1);
+            if (bot.faction !== attackerFaction) {
+              this.incrementFactionScore(attackerFaction, 1);
+            }
+            if (isPlayerAttacker && !bot.isAllyToPlayer) {
+              this.localKills += 1;
+              this.localScore += 120;
+            }
             this.pushKillFeed(
-              this.localCallsign,
-              this.playerFaction,
+              attackerCallsign,
+              attackerFaction,
               bot.callsign,
               bot.faction,
-              'FUEL EXPLOSION',
+              blastLabel,
               false
             );
           }
@@ -1275,10 +2201,12 @@ export class GameEngine {
       }
 
       const playerDist = this.player.feetPos.distanceTo(worldPos);
-      if (playerDist < radius && this.health > 0) {
-        const selfDmg = Math.round(maxDmg * 0.55 * (1 - playerDist / radius));
-        const rivalFaction: FactionId = this.playerFaction === 'TATMADAW' ? 'EAO' : 'TATMADAW';
-        this.applyLocalDamage(selfDmg, worldPos, 'EXPLOSION', rivalFaction);
+      if (playerDist < radius && this.health > 0 && !this.isDroneFpActive) {
+        const selfDmg = Math.round(maxDmg * 0.52 * (1 - playerDist / radius));
+        if (selfDmg > 5) {
+          const rivalFaction: FactionId = this.playerFaction === 'TATMADAW' ? 'EAO' : 'TATMADAW';
+          this.applyLocalDamage(selfDmg, worldPos, blastLabel, rivalFaction);
+        }
       }
     } else {
       this.audio.play3D('impact_concrete', worldPos, 0.9);
@@ -1286,6 +2214,63 @@ export class GameEngine {
   }
 
   private updateSoloMatchLogic(dt: number): void {
+    if (this.activeMode === 'CAMPAIGN_MISSION' && this.missionManager) {
+      const mRes = this.missionManager.update(
+        dt,
+        this.player.feetPos,
+        this.player.eyePos,
+        this.fpCamera.yaw,
+        this.player.stance === 'CROUCH',
+        this.health > 0,
+        this.interactHeld,
+        this.mapDef,
+        this.physics,
+        this.audio,
+        this.mapRenderer,
+        (dmg, botOrigin, botCallsign, botFaction) => {
+          this.applyLocalDamage(dmg, botOrigin, botCallsign, botFaction);
+        },
+        (enemy) => {
+          this.pushKillFeed(
+            'ALLIED SQUAD',
+            this.playerFaction,
+            enemy.callsign,
+            enemy.faction,
+            'SQUAD RIFLE',
+            false
+          );
+        },
+        (rocketOrigin, rocketDir, botFaction, botCallsign) => {
+          this.spawnOrdnanceProjectile(
+            'rpg7_launcher',
+            false,
+            rocketOrigin,
+            rocketDir,
+            botFaction,
+            botCallsign,
+            false
+          );
+        }
+      );
+
+      this.matchTimerSec = Math.max(
+        0,
+        this.missionManager.activeMission.timeLimitSec - this.missionManager.elapsedSec
+      );
+      missionUiController.publish();
+
+      if (mRes.justCompleted) {
+        this.screenState = 'MISSION_COMPLETE';
+        this.releasePointerLock();
+        this.emitSnapshot();
+      } else if (mRes.justFailed) {
+        this.screenState = 'MISSION_FAILED';
+        this.releasePointerLock();
+        this.emitSnapshot();
+      }
+      return;
+    }
+
     this.matchTimerSec = Math.max(0, this.matchTimerSec - dt);
 
     this.aiSystem.update(
@@ -1308,6 +2293,18 @@ export class GameEngine {
           victimBot.faction,
           'MA ASSAULT RIFLE',
           headshot
+        );
+      },
+      (rocketOrigin, rocketDir, botFaction, botCallsign) => {
+        // AI Heavy Soldiers on BOTH factions fire physical 3D RPG-7 HEAT rockets!
+        this.spawnOrdnanceProjectile(
+          'rpg7_launcher',
+          false,
+          rocketOrigin,
+          rocketDir,
+          botFaction,
+          botCallsign,
+          false
         );
       }
     );
@@ -1376,6 +2373,21 @@ export class GameEngine {
           );
         }
       }
+    }
+
+    const platoonCounts = this.aiSystem.getSquadAliveCounts();
+    if (
+      this.activeMode !== 'PRACTICE_RANGE' &&
+      platoonCounts.enemiesTotal > 0 &&
+      platoonCounts.enemiesAlive === 0
+    ) {
+      this.winnerText = `VICTORY // ALL ${
+        this.playerFaction === 'TATMADAW' ? 'EAO RESISTANCE' : 'MYANMAR ARMY'
+      } SOLDIERS ELIMINATED`;
+      this.screenState = 'GAME_OVER';
+      this.releasePointerLock();
+      this.emitSnapshot();
+      return;
     }
 
     if (
@@ -1477,25 +2489,43 @@ export class GameEngine {
     );
     const crosshairSpreadPx = Math.round(6 + spreadRad * 540);
 
+    const isCampaign =
+      this.activeMode === 'CAMPAIGN_MISSION' && this.missionManager !== null;
+
     const objectives: ObjectiveMarker[] = this.isMultiplayer
       ? this.netClient?.objectives ?? []
-      : this.soloZones.map((z) => ({
-          id: z.id,
-          label: z.label,
-          x: z.x,
-          y: z.y,
-          z: z.z,
-          owner: z.owner,
-          captureProgress: z.progress,
-        }));
+      : isCampaign
+        ? this.missionManager!.getObjectiveMarkers()
+        : this.soloZones.map((z) => ({
+            id: z.id,
+            label: z.label,
+            x: z.x,
+            y: z.y,
+            z: z.z,
+            owner: z.owner,
+            captureProgress: z.progress,
+          }));
 
     const minimapEntities = this.isMultiplayer
       ? this.netClient?.getRemoteMinimapEntities(this.activeMode) ?? []
-      : this.aiSystem?.getMinimapEntities() ?? [];
+      : isCampaign
+        ? this.missionManager!.getMinimapEntities()
+        : this.aiSystem?.getMinimapEntities() ?? [];
 
-    const squadCounts = this.aiSystem
-      ? this.aiSystem.getSquadAliveCounts()
-      : { alliesAlive: 0, enemiesAlive: 0 };
+    const squadCounts = isCampaign
+      ? (() => {
+          const surv = this.missionManager!.squad.getSurvivalRatio();
+          const enm = this.missionManager!.enemyAI.getCounts();
+          return {
+            alliesAlive: surv.alive,
+            alliesTotal: surv.total,
+            enemiesAlive: enm.alive,
+            enemiesTotal: enm.total,
+          };
+        })()
+      : this.aiSystem
+        ? this.aiSystem.getSquadAliveCounts()
+        : { alliesAlive: 0, alliesTotal: 0, enemiesAlive: 0, enemiesTotal: 0 };
 
     const scoreboard: ScoreboardRow[] =
       this.isMultiplayer && this.netClient
@@ -1539,6 +2569,7 @@ export class GameEngine {
         : 100;
 
     return {
+      isEngineReady: this.initialized,
       screen: this.screenState,
       pointerLocked: this.pointerLocked,
       mode: this.activeMode,
@@ -1550,6 +2581,16 @@ export class GameEngine {
       isReloading: st.isReloading,
       reloadProgress: this.weapons.reloadProgress,
       isAds: (this.viewModel?.adsBlend ?? 0) > 0.55,
+      isDroneFpActive: this.isDroneFpActive,
+      droneAltitude: this.isDroneFpActive
+        ? Math.max(
+            1,
+            Math.round(
+              this.droneFpPos.y - sampleTerrainHeight(this.droneFpPos.x, this.droneFpPos.z)
+            )
+          )
+        : 0,
+      droneBombsRemaining: this.droneFpBombsRemaining,
       stance: this.player.stance,
       activeWeaponId: cfg.id,
       activeWeaponName: cfg.name,
@@ -1575,13 +2616,19 @@ export class GameEngine {
       playerYaw: this.fpCamera.yaw,
       regionName: sampleRegionName(this.player.feetPos.x, this.player.feetPos.z),
       compassDeg: Math.round((((-THREE.MathUtils.radToDeg(this.fpCamera.yaw)) % 360) + 360) % 360),
-      squadRoles: this.aiSystem ? this.aiSystem.getFriendlySquadRoles() : [],
+      squadRoles: isCampaign
+        ? this.missionManager!.getSquadRoles()
+        : this.aiSystem
+          ? this.aiSystem.getFriendlySquadRoles()
+          : [],
       tatmadawScore: this.isMultiplayer
         ? (this.netClient?.tatmadawScore ?? 0)
         : this.tatmadawScore,
       eaoScore: this.isMultiplayer ? (this.netClient?.eaoScore ?? 0) : this.eaoScore,
       alliesAlive: squadCounts.alliesAlive + (this.health > 0 ? 1 : 0),
+      alliesTotal: squadCounts.alliesTotal + 1,
       enemiesAlive: squadCounts.enemiesAlive,
+      enemiesTotal: squadCounts.enemiesTotal,
       scoreLimit: this.isMultiplayer ? (this.netClient?.scoreLimit ?? 50) : this.scoreLimit,
       matchTimerSec: Math.ceil(
         this.isMultiplayer ? (this.netClient?.timerSec ?? 480) : this.matchTimerSec

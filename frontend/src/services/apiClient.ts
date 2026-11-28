@@ -1,11 +1,17 @@
 import { z } from 'zod';
 import {
   AuthResponseDtoSchema,
+  CampaignProgressDtoSchema,
+  MissionCompleteResponseDtoSchema,
   PlayerProfileDtoSchema,
   RoomSummaryDtoSchema,
   type AuthResponseDto,
+  type CampaignProgressDto,
   type FactionId,
   type GameModeId,
+  type MissionCompleteResponseDto,
+  type MissionDifficulty,
+  type MissionId,
   type PlayerProfileDto,
   type RoomSummaryDto,
   type WeaponId,
@@ -186,6 +192,32 @@ class ApiClientService {
       body: JSON.stringify({}),
     });
     return res.ticket;
+  }
+
+  public async fetchCampaignProgress(): Promise<CampaignProgressDto> {
+    return this.request('/missions/progress', CampaignProgressDtoSchema, {
+      method: 'GET',
+    });
+  }
+
+  public async completeMission(payload: {
+    mission_id: MissionId;
+    difficulty: MissionDifficulty;
+    duration_sec: number;
+    kills: number;
+    headshots: number;
+    optional_completed: boolean;
+    squad_survived_ratio: number;
+  }): Promise<MissionCompleteResponseDto> {
+    return this.request(
+      '/missions/complete',
+      MissionCompleteResponseDtoSchema,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+      true
+    );
   }
 }
 

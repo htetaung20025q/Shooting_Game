@@ -8,16 +8,6 @@ export interface OperatorRayHit {
   readonly region: HitboxRegion;
 }
 
-export type OperatorAnimAction =
-  | 'IDLE'
-  | 'WALK'
-  | 'RUN'
-  | 'SPRINT'
-  | 'CROUCH'
-  | 'AIM'
-  | 'RELOAD'
-  | 'DEAD';
-
 export class OperatorRigVisual {
   public readonly root = new THREE.Group();
   public readonly role: SoldierRole;
@@ -38,9 +28,9 @@ export class OperatorRigVisual {
 
   private readonly muzzleFlash: THREE.Mesh;
   private readonly allyMarker: THREE.Mesh | null = null;
+  private readonly origColors = new Map<THREE.MeshStandardMaterial, number>();
   private muzzleTimer = 0;
 
-  // Stride-locked locomotion state (prevents foot sliding!)
   private readonly prevWorldPos = new THREE.Vector3();
   private hasPrevPos = false;
   private stridePhase = Math.random() * Math.PI * 2;
@@ -53,7 +43,14 @@ export class OperatorRigVisual {
   private shootRecoil = 0;
   private flinchAmount = 0;
   private deathBlend = 0;
+  private deathSettledSec = 0;
   private currentCrouchBlend = 0;
+
+  // Explosive Heavy-Ordnance Ragdoll Launch State
+  private isExplodedDeath = false;
+  public readonly blastOffset = new THREE.Vector3();
+  private readonly blastVel = new THREE.Vector3();
+  private readonly blastSpin = new THREE.Vector3();
 
   public constructor(
     assets: AssetRegistry,
@@ -64,6 +61,12 @@ export class OperatorRigVisual {
     this.role = role;
     const faction: FactionId = team === 'TATMADAW' ? 'TATMADAW' : 'EAO';
     this.model = assets.cloneSoldierRoleModel(faction, role);
+
+    this.model.traverse((obj) => {
+      if (obj instanceof THREE.Mesh && obj.material instanceof THREE.MeshStandardMaterial) {
+        this.origColors.set(obj.material, obj.material.color.getHex());
+      }
+    });
 
     this.pelvis = this.model.getObjectByName('Pelvis') ?? null;
     this.torso = this.model.getObjectByName('Torso') ?? null;
@@ -120,6 +123,48 @@ export class OperatorRigVisual {
     this.muzzleFlash.visible = true;
   }
 
+  /**
+   * Launches the 3D human body violently away from an RPG-7, M79, Drone Bomb, or Vehicle Explosion!
+   */
+  public triggerExplosiveBlast(blastOrigin: THREE.Vector3): void {
+    this.isExplodedDeath = true;
+    this.blastOffset.set(0, 0, 0);
+    const dir = this.root.position.clone().sub(blastOrigin);
+    dir.y = 0;
+    if (dir.lengthSq() < 0.01) {
+      dir.set(Math.random() - 0.5, 0, Math.random() - 0.5);
+    }
+    dir.normalize();
+    const horizImpulse = 9.5 + Math.random() * 5.5;
+    const upImpulse = 6.8 + Math.random() * 3.8;
+    this.blastVel.set(dir.x * horizImpulse, upImpulse, dir.z * horizImpulse);
+    this.blastSpin.set(
+      (Math.random() > 0.5 ? 1 : -1) * (5.5 + Math.random() * 4.0),
+      (Math.random() - 0.5) * 6.0,
+      (Math.random() - 0.5) * 5.0
+    );
+
+    // Char uniform & gear from thermal fireball blast
+    for (const [mat, origHex] of this.origColors) {
+      const c = new THREE.Color(origHex).multiplyScalar(0.42);
+      mat.color.copy(c);
+    }
+  }
+
+  public resetAfterRespawn(): void {
+    this.deathSettledSec = 0;
+    if (!this.isExplodedDeath && this.deathBlend < 0.01) return;
+    this.isExplodedDeath = false;
+    this.blastOffset.set(0, 0, 0);
+    this.blastVel.set(0, 0, 0);
+    this.blastSpin.set(0, 0, 0);
+    this.model.rotation.set(0, 0, 0);
+    this.model.position.set(0, 0, 0);
+    for (const [mat, origHex] of this.origColors) {
+      mat.color.setHex(origHex);
+    }
+  }
+
   public updateAnimation(
     dt: number,
     worldFeetPos: THREE.Vector3,
@@ -130,7 +175,21 @@ export class OperatorRigVisual {
     isAiming = false,
     isReloading = false
   ): void {
-    // Compute true world horizontal displacement so foot stride matches ground speed 1:1
+    if (!isDead && this.isExplodedDeath) {
+      this.resetAfterRespawn();
+    }
+    if (!isDead) {
+      this.deathSettledSec = 0;
+    } else {
+      this.deathSettledSec += dt;
+      // Once permanent KIA corpse or blast ragdoll has settled on terrain, freeze bone math for 60 FPS!
+      if (this.deathSettledSec > 2.4) {
+        if (this.allyMarker) this.allyMarker.visible = false;
+        this.muzzleFlash.visible = false;
+        return;
+      }
+    }
+
     let stepDist = horizontalSpeed * dt;
     if (this.hasPrevPos) {
       const dx = worldFeetPos.x - this.prevWorldPos.x;
@@ -185,11 +244,40 @@ export class OperatorRigVisual {
       if (this.muzzleTimer <= 0) this.muzzleFlash.visible = false;
     }
 
-    // Full articulated ragdoll-style collapse when KIA
+    // Explosive Ragdoll Flight OR Standard Collapse when KIA
     if (isDead || this.deathBlend > 0.02) {
+      if (this.isExplodedDeath) {
+        this.blastVel.y -= 21.0 * dt;
+        this.blastOffset.addScaledVector(this.blastVel, dt);
+        if (this.blastOffset.y <= 0.12 && this.blastVel.y < 0) {
+          this.blastOffset.y = 0.12;
+          this.blastVel.y = Math.abs(this.blastVel.y) * 0.25;
+          this.blastVel.x *= 0.52;
+          this.blastVel.z *= 0.52;
+          this.blastSpin.multiplyScalar(0.45);
+        }
+        this.root.position.add(this.blastOffset);
+        if (this.blastOffset.y > 0.16) {
+          this.model.rotation.x += this.blastSpin.x * dt;
+          this.model.rotation.y += this.blastSpin.y * dt;
+          this.model.rotation.z += this.blastSpin.z * dt;
+        } else {
+          this.model.rotation.x = THREE.MathUtils.damp(this.model.rotation.x, -Math.PI * 0.48, 8, dt);
+        }
+        // Flail articulated limbs outward during blast shockwave flight
+        const d = this.deathBlend;
+        if (this.leftLeg) this.leftLeg.rotation.set(0.45 * d, 0, -0.35 * d);
+        if (this.leftShin) this.leftShin.rotation.set(-0.65 * d, 0, 0);
+        if (this.rightLeg) this.rightLeg.rotation.set(-0.38 * d, 0, 0.35 * d);
+        if (this.rightShin) this.rightShin.rotation.set(-0.55 * d, 0, 0);
+        if (this.leftArm) this.leftArm.rotation.set(-0.85 * d, 0, -0.95 * d);
+        if (this.rightArm) this.rightArm.rotation.set(-0.75 * d, 0, 0.85 * d);
+        return;
+      }
+
       const d = this.deathBlend;
-      this.model.rotation.x = -d * (Math.PI * 0.47);
-      this.model.position.y = -d * 0.74;
+      this.model.rotation.set(-d * (Math.PI * 0.47), 0, 0);
+      this.model.position.set(0, -d * 0.74, 0);
       if (this.leftLeg) this.leftLeg.rotation.set(0.25 * d, 0, -0.14 * d);
       if (this.leftShin) this.leftShin.rotation.set(-0.42 * d, 0, 0);
       if (this.rightLeg) this.rightLeg.rotation.set(-0.18 * d, 0, 0.16 * d);
@@ -199,11 +287,11 @@ export class OperatorRigVisual {
       return;
     }
 
-    this.model.rotation.x = 0;
-    this.model.position.y = 0;
+    this.model.rotation.set(0, 0, 0);
+    this.model.position.set(0, 0, 0);
 
-    // Stride length scales naturally with crouch / walk / sprint
-    const strideLength = THREE.MathUtils.lerp(0.76, 1.08, this.sprintBlend) * (1 - this.currentCrouchBlend * 0.28);
+    const strideLength =
+      THREE.MathUtils.lerp(0.76, 1.08, this.sprintBlend) * (1 - this.currentCrouchBlend * 0.28);
     if (stepDist > 0.0005) {
       this.stridePhase = (this.stridePhase + (stepDist / strideLength) * Math.PI * 2) % (Math.PI * 2);
     }
@@ -214,14 +302,12 @@ export class OperatorRigVisual {
     const bounce = Math.abs(cosP) * 0.042 * this.locoBlend;
     const breath = Math.sin(this.idleBreathTime * 2.1) * 0.014 * (1 - this.locoBlend * 0.6);
 
-    // 1. Pelvis vertical dip & subtle lateral weight transfer
     if (this.pelvis) {
       this.pelvis.position.y = 0.94 - this.currentCrouchBlend * 0.32 + bounce;
       this.pelvis.position.x = sinP * 0.018 * this.locoBlend;
       this.pelvis.rotation.y = -sinP * 0.06 * this.locoBlend;
     }
 
-    // 2. Torso counter-twist, tactical forward lean, recoil & flinch
     if (this.torso) {
       const leanX =
         0.08 +
@@ -234,41 +320,29 @@ export class OperatorRigVisual {
       this.torso.rotation.z = cosP * 0.025 * this.locoBlend;
     }
 
-    // 3. Head stays level on target while torso leans
     if (this.head) {
       this.head.rotation.x =
         -0.06 -
         this.currentCrouchBlend * 0.18 -
         this.sprintBlend * 0.12 +
         this.flinchAmount * 0.55;
-      this.head.rotation.y = this.aimBlend * 0.16 + Math.sin(this.idleBreathTime * 0.7) * 0.04 * (1 - this.aimBlend);
+      this.head.rotation.y =
+        this.aimBlend * 0.16 + Math.sin(this.idleBreathTime * 0.7) * 0.04 * (1 - this.aimBlend);
     }
 
-    // 4. Articulated Thigh + Knee + Ankle Gait (negative rotation.x on Shin bends knee backward!)
     const crouchThigh = 0.68 * this.currentCrouchBlend;
     const crouchKnee = -1.18 * this.currentCrouchBlend;
 
     const leftHipPitch = sinP * hipAmp + crouchThigh;
     const rightHipPitch = -sinP * hipAmp + crouchThigh;
-    // Knee flexes during forward swing recovery (cosP > 0 for left, cosP < 0 for right)
     const leftKneeFlex = -Math.max(0, cosP) * 0.82 * this.locoBlend + crouchKnee;
     const rightKneeFlex = -Math.max(0, -cosP) * 0.82 * this.locoBlend + crouchKnee;
 
-    if (this.leftLeg) {
-      this.leftLeg.rotation.set(leftHipPitch, 0, -0.03);
-    }
-    if (this.leftShin) {
-      this.leftShin.rotation.set(leftKneeFlex, 0, 0);
-    }
-    if (this.rightLeg) {
-      this.rightLeg.rotation.set(rightHipPitch, 0, 0.03);
-    }
-    if (this.rightShin) {
-      this.rightShin.rotation.set(rightKneeFlex, 0, 0);
-    }
+    if (this.leftLeg) this.leftLeg.rotation.set(leftHipPitch, 0, -0.03);
+    if (this.leftShin) this.leftShin.rotation.set(leftKneeFlex, 0, 0);
+    if (this.rightLeg) this.rightLeg.rotation.set(rightHipPitch, 0, 0.03);
+    if (this.rightShin) this.rightShin.rotation.set(rightKneeFlex, 0, 0);
 
-    // 5. Two-Handed Tactical Weapon Ready / Aim / Sprint / Reload Arm Choreography
-    // Note: ForeArm geometry already extends forward along -Z from elbow!
     const aimShoulderR = THREE.MathUtils.lerp(-0.18, -0.46, this.aimBlend);
     const sprintAcross = this.sprintBlend * 0.38;
     const recoilPitch = this.shootRecoil * 0.16;
@@ -290,38 +364,22 @@ export class OperatorRigVisual {
 
     if (this.leftArm && this.leftForeArm) {
       if (this.reloadBlend > 0.05) {
-        // Left hand drops to chest rig mag pouch and inserts fresh magazine into receiver!
         const magReach = Math.sin(this.reloadPhase);
-        this.leftArm.rotation.set(
-          -0.38 + magReach * 0.28,
-          -0.42 - magReach * 0.12,
-          0.22
-        );
-        this.leftForeArm.rotation.set(
-          0.35 + magReach * 0.25,
-          -0.45,
-          0.18
-        );
+        this.leftArm.rotation.set(-0.38 + magReach * 0.28, -0.42 - magReach * 0.12, 0.22);
+        this.leftForeArm.rotation.set(0.35 + magReach * 0.25, -0.45, 0.18);
       } else {
-        // Left support hand reaches across chest to grip rifle handguard!
         this.leftArm.rotation.set(
-          THREE.MathUtils.lerp(-0.36, -0.58, this.aimBlend) + recoilPitch - sinP * 0.08 * this.sprintBlend,
+          THREE.MathUtils.lerp(-0.36, -0.58, this.aimBlend) +
+            recoilPitch -
+            sinP * 0.08 * this.sprintBlend,
           -0.52 + sprintAcross * 0.35,
           0.18
         );
-        this.leftForeArm.rotation.set(
-          0.22 * this.aimBlend,
-          -0.36,
-          0.12
-        );
+        this.leftForeArm.rotation.set(0.22 * this.aimBlend, -0.36, 0.12);
       }
     }
 
-    this.muzzleFlash.position.set(
-      0.14,
-      (crouched ? 1.04 : 1.38) + this.aimBlend * 0.06,
-      -0.88
-    );
+    this.muzzleFlash.position.set(0.14, (crouched ? 1.04 : 1.38) + this.aimBlend * 0.06, -0.88);
   }
 
   public intersectRay(

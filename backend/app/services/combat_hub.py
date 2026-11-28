@@ -156,6 +156,17 @@ SERVER_WEAPON_SPECS: dict[
         "max_range": 210.0,
         "splash_radius": 6.8,
     },
+    "drone_bomber": {
+        "damage": 165,
+        "hs_mult": 1.0,
+        "limb_mult": 1.0,
+        "min_interval": 1.8,
+        "mag_size": 2,
+        "reserve": 6,
+        "eff_range": 140.0,
+        "max_range": 280.0,
+        "splash_radius": 8.5,
+    },
 }
 
 
@@ -361,8 +372,8 @@ class MatchInstanceActor:
         dx, dy, dz = fire.dir[0] / dir_len, fire.dir[1] / dir_len, fire.dir[2] / dir_len
         max_range = float(spec["max_range"])
 
-        # Server-Authoritative RPG-7 & M79 Splash Detonation Validation
-        if fire.weapon_id in ("rpg7_launcher", "m79_launcher"):
+        # Server-Authoritative RPG-7, M79 & Bomber Drone Splash Detonation Validation
+        if fire.weapon_id in ("rpg7_launcher", "m79_launcher", "drone_bomber"):
             splash_r = float(spec.get("splash_radius", 9.5))
             # Intersect ground plane y=0 or max range along ray
             t_ground = (

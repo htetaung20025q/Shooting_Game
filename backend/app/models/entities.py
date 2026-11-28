@@ -142,3 +142,23 @@ class IdempotencyRecordModel(Base):
     response_code: Mapped[int] = mapped_column(SmallInteger, nullable=False)
     response_body: Mapped[dict[str, object]] = mapped_column(JSON, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class MissionCompletionModel(Base):
+    __tablename__ = "mission_completions"
+    __table_args__ = (
+        UniqueConstraint("user_id", "mission_id", name="uq_user_mission_completion"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
+    user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    mission_id: Mapped[str] = mapped_column(String(40), nullable=False)
+    difficulty: Mapped[str] = mapped_column(String(16), nullable=False)
+    rating: Mapped[str] = mapped_column(String(4), nullable=False)
+    best_duration_sec: Mapped[int] = mapped_column(Integer, nullable=False)
+    kills: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    optional_completed: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    completions_count: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    completed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)

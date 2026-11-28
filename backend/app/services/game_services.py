@@ -18,11 +18,18 @@ from app.models.entities import MatchModel, PlayerProfileModel
 from app.repositories.game_repository import GameRepository
 from app.schemas.dto import (
     AuthResponseDto,
+    CampaignProgressResponseDto,
+    CompleteMissionRequestDto,
     CustomizationDto,
     FactionLiteral,
     LeaderboardEntryResponseDto,
     LoginRequestDto,
     MatchmakeRequestDto,
+    MissionCompleteResponseDto,
+    MissionCompletionRecordResponseDto,
+    MissionDifficultyLiteral,
+    MissionIdLiteral,
+    MissionRatingLiteral,
     PlayerProfileResponseDto,
     RegisterRequestDto,
     RoomSummaryResponseDto,
@@ -41,6 +48,7 @@ STARTER_WEAPONS: list[WeaponIdLiteral] = [
     "glock19_pistol",
     "rpg7_launcher",
     "m79_launcher",
+    "drone_bomber",
 ]
 
 WEAPON_CATALOG: dict[WeaponIdLiteral, tuple[int, int]] = {
@@ -55,6 +63,7 @@ WEAPON_CATALOG: dict[WeaponIdLiteral, tuple[int, int]] = {
     "glock19_pistol": (1, 0),
     "rpg7_launcher": (1, 0),
     "m79_launcher": (1, 0),
+    "drone_bomber": (1, 0),
     "awm_sniper": (1, 500),
     "svd_marksman": (1, 0),
     "m1014_shotgun": (1, 750),
@@ -353,3 +362,170 @@ class MatchmakingService:
                 user_id, idempotency_key, f"/matches/rooms/{match_id}/join", 200, dto.model_dump()
             )
             return dto
+
+
+# Canonical Server-Side Campaign Unlock Chain & Reward Specs
+# (mission_id -> (prereq_mission_id, base_xp, base_credits, optional_bonus_credits, par_sec))
+CAMPAIGN_MISSION_ORDER: list[MissionIdLiteral] = [
+    "op_01_river_outpost",
+    "op_02_bridge_defense",
+    "op_03_valley_sweep",
+    "op_04_village_rescue",
+    "op_05_convoy_escort",
+    "op_06_ruins_survival",
+]
+
+CAMPAIGN_MISSION_SPECS: dict[
+    MissionIdLiteral, tuple[MissionIdLiteral | None, int, int, int, int]
+] = {
+    "op_01_river_outpost": (None, 400, 320, 150, 240),
+    "op_02_bridge_defense": ("op_01_river_outpost", 500, 380, 175, 260),
+    "op_03_valley_sweep": ("op_02_bridge_defense", 580, 440, 200, 300),
+    "op_04_village_rescue": ("op_03_valley_sweep", 650, 500, 225, 270),
+    "op_05_convoy_escort": ("op_04_village_rescue", 720, 560, 250, 280),
+    "op_06_ruins_survival": ("op_05_convoy_escort", 850, 680, 300, 180),
+}
+
+DIFFICULTY_REWARD_MULT: dict[MissionDifficultyLiteral, float] = {
+    "RECRUIT": 1.0,
+    "VETERAN": 1.25,
+    "ELITE": 1.55,
+}
+
+
+class CampaignService:
+    def __init__(self, session: AsyncSession) -> None:
+        self.session = session
+        self.repo = GameRepository(session)
+
+    def _build_progress_dto(
+        self, rows: list[object]
+    ) -> tuple[CampaignProgressResponseDto, set[str]]:
+        from app.models.entities import MissionCompletionModel
+
+        typed_rows = [cast(MissionCompletionModel, r) for r in rows]
+        completed_ids = {r.mission_id for r in typed_rows}
+
+        unlocked: list[MissionIdLiteral] = []
+        for m_id in CAMPAIGN_MISSION_ORDER:
+            prereq = CAMPAIGN_MISSION_SPECS[m_id][0]
+            if prereq is None or prereq in completed_ids:
+                unlocked.append(m_id)
+
+        records = [
+            MissionCompletionRecordResponseDto(
+                mission_id=cast(MissionIdLiteral, r.mission_id),
+                difficulty=cast(MissionDifficultyLiteral, r.difficulty),
+                rating=cast(MissionRatingLiteral, r.rating),
+                best_duration_sec=r.best_duration_sec,
+                kills=r.kills,
+                optional_completed=r.optional_completed,
+                completions_count=r.completions_count,
+            )
+            for r in typed_rows
+            if r.mission_id in CAMPAIGN_MISSION_SPECS
+        ]
+        return (
+            CampaignProgressResponseDto(
+                unlocked_missions=unlocked,
+                completed_missions=records,
+            ),
+            completed_ids,
+        )
+
+    async def get_campaign_progress(self, user_id: str) -> CampaignProgressResponseDto:
+        rows = await self.repo.list_mission_completions(user_id)
+        progress_dto, _ = self._build_progress_dto(list(rows))
+        return progress_dto
+
+    async def complete_mission(
+        self,
+        user_id: str,
+        req: CompleteMissionRequestDto,
+        idempotency_key: str,
+    ) -> MissionCompleteResponseDto:
+        async with self.session.begin():
+            cached = await self.repo.get_idempotency_record(user_id, idempotency_key)
+            if cached is not None:
+                return MissionCompleteResponseDto.model_validate(cached.response_body)
+
+            existing_rows = await self.repo.list_mission_completions(user_id)
+            prev_progress, prev_completed_ids = self._build_progress_dto(list(existing_rows))
+
+            prereq_id, base_xp, base_cr, opt_bonus_cr, par_sec = CAMPAIGN_MISSION_SPECS[
+                req.mission_id
+            ]
+            if prereq_id is not None and prereq_id not in prev_completed_ids:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail=f"Mission {req.mission_id} is locked until {prereq_id} is completed",
+                )
+
+            score_pts = 0
+            if req.duration_sec <= par_sec:
+                score_pts += 2
+            elif req.duration_sec <= par_sec * 1.45:
+                score_pts += 1
+            if req.optional_completed:
+                score_pts += 2
+            if req.squad_survived_ratio >= 0.99:
+                score_pts += 1
+
+            rating: MissionRatingLiteral = (
+                "S"
+                if score_pts >= 4
+                else ("A" if score_pts >= 3 else ("B" if score_pts >= 1 else "C"))
+            )
+
+            mult = DIFFICULTY_REWARD_MULT[req.difficulty]
+            xp_awarded = int(round((base_xp + req.kills * 15) * mult))
+            credits_awarded = int(
+                round((base_cr + (opt_bonus_cr if req.optional_completed else 0)) * mult)
+            )
+
+            await self.repo.upsert_mission_completion(
+                user_id=user_id,
+                mission_id=req.mission_id,
+                difficulty=req.difficulty,
+                rating=rating,
+                duration_sec=int(round(req.duration_sec)),
+                kills=req.kills,
+                optional_completed=req.optional_completed,
+            )
+            await self.repo.atomic_grant_mission_rewards(
+                user_id=user_id,
+                xp_gain=xp_awarded,
+                credits_gain=credits_awarded,
+                kills_gain=req.kills,
+                headshots_gain=min(req.kills, req.headshots),
+            )
+
+            updated_rows = await self.repo.list_mission_completions(user_id)
+            new_progress, _ = self._build_progress_dto(list(updated_rows))
+
+            prev_unlocked_set = set(prev_progress.unlocked_missions)
+            newly_unlocked: MissionIdLiteral | None = next(
+                (m for m in new_progress.unlocked_missions if m not in prev_unlocked_set),
+                None,
+            )
+
+            profile, unlocked_weapons = await self.repo.get_profile_and_unlocks(user_id)
+            if profile is None:
+                raise HTTPException(status_code=404, detail="Operator profile not found")
+
+            resp_dto = MissionCompleteResponseDto(
+                xp_awarded=xp_awarded,
+                credits_awarded=credits_awarded,
+                rating=rating,
+                newly_unlocked_mission=newly_unlocked,
+                progress=new_progress,
+                profile=map_profile_dto(profile, unlocked_weapons),
+            )
+            await self.repo.save_idempotency_record(
+                user_id,
+                idempotency_key,
+                "/missions/complete",
+                200,
+                resp_dto.model_dump(),
+            )
+            return resp_dto

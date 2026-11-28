@@ -36,6 +36,29 @@ class MeshPartBuilder {
     return idx;
   }
 
+  /**
+   * Emits a triangle guaranteed to wind Counter-Clockwise (CCW) along the vertex outward normal!
+   * Prevents inside-out backface culling on any lofted limb, cylinder, or ellipsoid.
+   */
+  pushAlignedTriangle(i0, i1, i2) {
+    const p0x = this.positions[i0 * 3], p0y = this.positions[i0 * 3 + 1], p0z = this.positions[i0 * 3 + 2];
+    const p1x = this.positions[i1 * 3], p1y = this.positions[i1 * 3 + 1], p1z = this.positions[i1 * 3 + 2];
+    const p2x = this.positions[i2 * 3], p2y = this.positions[i2 * 3 + 1], p2z = this.positions[i2 * 3 + 2];
+    const ax = p1x - p0x, ay = p1y - p0y, az = p1z - p0z;
+    const bx = p2x - p0x, by = p2y - p0y, bz = p2z - p0z;
+    const fnx = ay * bz - az * by;
+    const fny = az * bx - ax * bz;
+    const fnz = ax * by - ay * bx;
+    const avNx = this.normals[i0 * 3] + this.normals[i1 * 3] + this.normals[i2 * 3];
+    const avNy = this.normals[i0 * 3 + 1] + this.normals[i1 * 3 + 1] + this.normals[i2 * 3 + 1];
+    const avNz = this.normals[i0 * 3 + 2] + this.normals[i1 * 3 + 2] + this.normals[i2 * 3 + 2];
+    if (fnx * avNx + fny * avNy + fnz * avNz < 0) {
+      this.indices.push(i0, i2, i1);
+    } else {
+      this.indices.push(i0, i1, i2);
+    }
+  }
+
   addQuad(v0, v1, v2, v3, uScale = 1, vScale = 1) {
     const ax = v1[0] - v0[0], ay = v1[1] - v0[1], az = v1[2] - v0[2];
     const bx = v2[0] - v0[0], by = v2[1] - v0[1], bz = v2[2] - v0[2];
@@ -46,7 +69,8 @@ class MeshPartBuilder {
     const i1 = this.pushVertex(v1[0], v1[1], v1[2], nx, ny, nz, uScale, 0);
     const i2 = this.pushVertex(v2[0], v2[1], v2[2], nx, ny, nz, uScale, vScale);
     const i3 = this.pushVertex(v3[0], v3[1], v3[2], nx, ny, nz, 0, vScale);
-    this.indices.push(i0, i1, i2, i0, i2, i3);
+    this.pushAlignedTriangle(i0, i1, i2);
+    this.pushAlignedTriangle(i0, i2, i3);
   }
 
   /**
@@ -163,7 +187,8 @@ class MeshPartBuilder {
       ring1.push(this.pushVertex(p1[0], p1[1], p1[2], n[0], n[1], n[2], i / segments, 1));
     }
     for (let i = 0; i < segments; i++) {
-      this.indices.push(ring0[i], ring1[i], ring1[i + 1], ring0[i], ring1[i + 1], ring0[i + 1]);
+      this.pushAlignedTriangle(ring0[i], ring1[i], ring1[i + 1]);
+      this.pushAlignedTriangle(ring0[i], ring1[i + 1], ring0[i + 1]);
     }
 
     // End caps (or hollow bore ring for barrels/scopes)
@@ -181,8 +206,7 @@ class MeshPartBuilder {
           capVerts.push(this.pushVertex(p[0], p[1], p[2], nCap[0], nCap[1], nCap[2], 0.5 + 0.5 * Math.cos(a), 0.5 + 0.5 * Math.sin(a)));
         }
         for (let i = 0; i < segments; i++) {
-          if (dir > 0) this.indices.push(cIdx, capVerts[i], capVerts[i + 1]);
-          else this.indices.push(cIdx, capVerts[i + 1], capVerts[i]);
+          this.pushAlignedTriangle(cIdx, capVerts[i], capVerts[i + 1]);
         }
       } else {
         const outRing = [], inRing = [];
@@ -195,11 +219,8 @@ class MeshPartBuilder {
           inRing.push(this.pushVertex(pi[0], pi[1], pi[2], nCap[0], nCap[1], nCap[2], 1, 1));
         }
         for (let i = 0; i < segments; i++) {
-          if (dir > 0) {
-            this.indices.push(inRing[i], outRing[i], outRing[i + 1], inRing[i], outRing[i + 1], inRing[i + 1]);
-          } else {
-            this.indices.push(inRing[i], outRing[i + 1], outRing[i], inRing[i], inRing[i + 1], outRing[i + 1]);
-          }
+          this.pushAlignedTriangle(inRing[i], outRing[i], outRing[i + 1]);
+          this.pushAlignedTriangle(inRing[i], outRing[i + 1], inRing[i + 1]);
         }
       }
     }
@@ -264,7 +285,8 @@ class MeshPartBuilder {
       for (let j = 0; j < lonSeg; j++) {
         const a = rings[i][j], b = rings[i][j + 1];
         const c = rings[i + 1][j + 1], d = rings[i + 1][j];
-        this.indices.push(a, b, c, a, c, d);
+        this.pushAlignedTriangle(a, b, c);
+        this.pushAlignedTriangle(a, c, d);
       }
     }
   }
@@ -305,18 +327,63 @@ class MeshPartBuilder {
       for (let j = 0; j < radialSegs; j++) {
         const a = rings[s][j], b = rings[s][j + 1];
         const c = rings[s + 1][j + 1], d = rings[s + 1][j];
-        this.indices.push(a, d, c, a, c, b);
+        this.pushAlignedTriangle(a, d, c);
+        this.pushAlignedTriangle(a, c, b);
       }
     }
     if (capEnds) {
+      const yAscending = sections[sections.length - 1].y >= sections[0].y;
       for (const [sec, ring, dir] of [
-        [sections[0], rings[0], -1],
-        [sections[sections.length - 1], rings[rings.length - 1], 1],
+        [sections[0], rings[0], yAscending ? -1 : 1],
+        [sections[sections.length - 1], rings[rings.length - 1], yAscending ? 1 : -1],
       ]) {
         const cIdx = this.pushVertex(sec.x, sec.y, sec.z, 0, dir, 0, 0.5, 0.5);
         for (let j = 0; j < radialSegs; j++) {
-          if (dir < 0) this.indices.push(cIdx, ring[j], ring[j + 1]);
-          else this.indices.push(cIdx, ring[j + 1], ring[j]);
+          this.pushAlignedTriangle(cIdx, ring[j], ring[j + 1]);
+        }
+      }
+    }
+  }
+
+  /**
+   * Smooth Organic Lofted Forearm/Barrel along Z-axis!
+   */
+  addLoftedZ(sections, radialSegs = 14, capEnds = true) {
+    if (sections.length < 2) return;
+    const rings = [];
+    for (let s = 0; s < sections.length; s++) {
+      const sec = sections[s];
+      const v = s / (sections.length - 1);
+      const row = [];
+      for (let j = 0; j <= radialSegs; j++) {
+        const u = j / radialSegs;
+        const theta = u * Math.PI * 2;
+        const ct = Math.cos(theta);
+        const st = Math.sin(theta);
+        const px = sec.x + ct * sec.rx;
+        const py = sec.y + st * sec.ry;
+        const pz = sec.z;
+        row.push(this.pushVertex(px, py, pz, ct / Math.max(0.01, sec.rx), st / Math.max(0.01, sec.ry), 0, u * 2.0, v * 2.0));
+      }
+      rings.push(row);
+    }
+    for (let s = 0; s < sections.length - 1; s++) {
+      for (let j = 0; j < radialSegs; j++) {
+        const a = rings[s][j], b = rings[s][j + 1];
+        const c = rings[s + 1][j + 1], d = rings[s + 1][j];
+        this.pushAlignedTriangle(a, d, c);
+        this.pushAlignedTriangle(a, c, b);
+      }
+    }
+    if (capEnds) {
+      const zAscending = sections[sections.length - 1].z >= sections[0].z;
+      for (const [sec, ring, dir] of [
+        [sections[0], rings[0], zAscending ? -1 : 1],
+        [sections[sections.length - 1], rings[rings.length - 1], zAscending ? 1 : -1],
+      ]) {
+        const cIdx = this.pushVertex(sec.x, sec.y, sec.z, 0, 0, dir, 0.5, 0.5);
+        for (let j = 0; j < radialSegs; j++) {
+          this.pushAlignedTriangle(cIdx, ring[j], ring[j + 1]);
         }
       }
     }
@@ -406,6 +473,27 @@ class GlbSceneBuilder {
         const uvArr = new Float32Array(part.uvs);
         const useU32 = part.positions.length / 3 > 65535;
         const idxArr = useU32 ? new Uint32Array(part.indices) : new Uint16Array(part.indices);
+
+        // Compile-time mathematical verification: 0 inside-out triangles allowed!
+        for (let t = 0; t < idxArr.length; t += 3) {
+          const i0 = idxArr[t], i1 = idxArr[t + 1], i2 = idxArr[t + 2];
+          const ax = posArr[i1 * 3] - posArr[i0 * 3];
+          const ay = posArr[i1 * 3 + 1] - posArr[i0 * 3 + 1];
+          const az = posArr[i1 * 3 + 2] - posArr[i0 * 3 + 2];
+          const bx = posArr[i2 * 3] - posArr[i0 * 3];
+          const by = posArr[i2 * 3 + 1] - posArr[i0 * 3 + 1];
+          const bz = posArr[i2 * 3 + 2] - posArr[i0 * 3 + 2];
+          const fnx = ay * bz - az * by;
+          const fny = az * bx - ax * bz;
+          const fnz = ax * by - ay * bx;
+          if (Math.hypot(fnx, fny, fnz) < 1e-9) continue;
+          const vnx = normArr[i0 * 3] + normArr[i1 * 3] + normArr[i2 * 3];
+          const vny = normArr[i0 * 3 + 1] + normArr[i1 * 3 + 1] + normArr[i2 * 3 + 1];
+          const vnz = normArr[i0 * 3 + 2] + normArr[i1 * 3 + 2] + normArr[i2 * 3 + 2];
+          if (fnx * vnx + fny * vny + fnz * vnz < -1e-6) {
+            throw new Error(`Inverted triangle detected in ${filePath} (${m.name})`);
+          }
+        }
 
         let minX = Infinity, minY = Infinity, minZ = Infinity;
         let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
@@ -1387,34 +1475,50 @@ function buildM79GrenadeLauncher() {
 // 4. Organic Smooth-Normal 3D Human Soldiers (Myanmar Army & EAO)
 //    + Articulated First-Person Human Arms & Hands Rig
 // ============================================================================
-function buildHumanHeadParts(headSkin, headHair, headEye) {
-  // Smooth organic neck lofted into lower jaw & sculpted human cranium
+function buildHumanHeadParts(headSkin, headHair, headEye, headSclera, headWarPaint) {
+  // Muscular sternocleidomastoid neck lofted smoothly into clenched jaw & 3D human cranium
   headSkin.addLoftedLimb([
-    { x: 0, y: -0.01, z: 0.012, rx: 0.058, rz: 0.058 },
-    { x: 0, y: 0.035, z: 0.008, rx: 0.052, rz: 0.053 },
-    { x: 0, y: 0.072, z: -0.008, rx: 0.076, rz: 0.086 },
-    { x: 0, y: 0.115, z: -0.006, rx: 0.094, rz: 0.104 },
-    { x: 0, y: 0.165, z: 0.0, rx: 0.096, rz: 0.106 },
-    { x: 0, y: 0.215, z: 0.008, rx: 0.074, rz: 0.084 },
-    { x: 0, y: 0.242, z: 0.012, rx: 0.032, rz: 0.036 },
-  ], 18, true);
+    { x: 0, y: -0.025, z: 0.015, rx: 0.068, rz: 0.068 },
+    { x: 0, y: 0.028, z: 0.01, rx: 0.058, rz: 0.059 },
+    { x: 0, y: 0.068, z: -0.012, rx: 0.08, rz: 0.092 },
+    { x: 0, y: 0.115, z: -0.008, rx: 0.096, rz: 0.108 },
+    { x: 0, y: 0.165, z: 0.0, rx: 0.098, rz: 0.11 },
+    { x: 0, y: 0.215, z: 0.008, rx: 0.078, rz: 0.088 },
+    { x: 0, y: 0.246, z: 0.012, rx: 0.036, rz: 0.04 },
+  ], 20, true);
 
-  // Cheekbones, chin contour, sculpted nose & nostrils, lips, brow ridge, and human ears
-  headSkin.addEllipsoid(0, 0.068, -0.078, 0.036, 0.024, 0.028, 8, 12); // Chin
-  headSkin.addEllipsoid(-0.052, 0.118, -0.076, 0.032, 0.026, 0.025, 8, 10); // Cheek L
-  headSkin.addEllipsoid(0.052, 0.118, -0.076, 0.032, 0.026, 0.025, 8, 10);  // Cheek R
-  headSkin.addChamferBox(0, 0.128, -0.106, 0.022, 0.042, 0.026, 0.008, -0.2, 0, 0); // Nose bridge
-  headSkin.addEllipsoid(0, 0.112, -0.114, 0.016, 0.012, 0.014, 8, 10); // Nose tip
-  headSkin.addEllipsoid(0, 0.091, -0.096, 0.024, 0.009, 0.012, 6, 10); // Lips
-  headSkin.addEllipsoid(-0.096, 0.128, 0.004, 0.016, 0.03, 0.02, 8, 10); // Ear L
-  headSkin.addEllipsoid(0.096, 0.128, 0.004, 0.016, 0.03, 0.02, 8, 10);  // Ear R
+  // Intense Real War-Face Anatomy: Heavy furrowed brow scowl, recessed eye sockets, sharp jaw & cheekbones
+  headSkin.addChamferBox(-0.032, 0.157, -0.098, 0.046, 0.014, 0.024, 0.004, 0.08, 0.12, -0.18); // Scowling brow L
+  headSkin.addChamferBox(0.032, 0.157, -0.098, 0.046, 0.014, 0.024, 0.004, 0.08, -0.12, 0.18);  // Scowling brow R
+  headSkin.addEllipsoid(0, 0.065, -0.086, 0.04, 0.027, 0.032, 8, 12);   // Strong clenched chin
+  headSkin.addEllipsoid(-0.058, 0.084, -0.052, 0.028, 0.026, 0.034, 8, 12); // Masseter jaw muscle L
+  headSkin.addEllipsoid(0.058, 0.084, -0.052, 0.028, 0.026, 0.034, 8, 12);  // Masseter jaw muscle R
+  headSkin.addEllipsoid(-0.056, 0.116, -0.08, 0.035, 0.028, 0.028, 8, 12);  // High cheekbone L
+  headSkin.addEllipsoid(0.056, 0.116, -0.08, 0.035, 0.028, 0.028, 8, 12);   // High cheekbone R
+  headSkin.addChamferBox(0, 0.128, -0.109, 0.022, 0.045, 0.029, 0.008, -0.22, 0, 0); // Sharp nose bridge
+  headSkin.addEllipsoid(0, 0.109, -0.119, 0.019, 0.014, 0.016, 8, 12);  // Nose tip & flared nostrils
+  headSkin.addChamferBox(0, 0.088, -0.103, 0.038, 0.011, 0.016, 0.004); // Grimacing set mouth/lips
+  headSkin.addEllipsoid(-0.098, 0.128, 0.004, 0.018, 0.032, 0.022, 8, 12); // Human Ear L
+  headSkin.addEllipsoid(0.098, 0.128, 0.004, 0.018, 0.032, 0.022, 8, 12);  // Human Ear R
 
-  // Expressive eyes, eyebrows & hairline
-  headEye.addEllipsoid(-0.035, 0.144, -0.099, 0.012, 0.008, 0.008, 8, 10);
-  headEye.addEllipsoid(0.035, 0.144, -0.099, 0.012, 0.008, 0.008, 8, 10);
-  headHair.addChamferBox(-0.035, 0.16, -0.103, 0.032, 0.006, 0.01, 0.002, 0, 0, -0.06);
-  headHair.addChamferBox(0.035, 0.16, -0.103, 0.032, 0.006, 0.01, 0.002, 0, 0, 0.06);
-  headHair.addEllipsoid(0, 0.158, 0.018, 0.099, 0.102, 0.104, 10, 16, 0.05, 1.0);
+  // Tactical Combat Camo War-Paint Stripes (Cheekbone slashes, nose anti-glare & jaw grit!)
+  if (headWarPaint) {
+    headWarPaint.addChamferBox(-0.054, 0.118, -0.096, 0.044, 0.009, 0.012, 0.002, 0.12, 0.42, -0.22);
+    headWarPaint.addChamferBox(-0.052, 0.103, -0.094, 0.04, 0.008, 0.012, 0.002, 0.12, 0.42, -0.22);
+    headWarPaint.addChamferBox(0.054, 0.118, -0.096, 0.044, 0.009, 0.012, 0.002, 0.12, -0.42, 0.22);
+    headWarPaint.addChamferBox(0.052, 0.103, -0.094, 0.04, 0.008, 0.012, 0.002, 0.12, -0.42, 0.22);
+    headWarPaint.addChamferBox(0, 0.126, -0.118, 0.024, 0.012, 0.008, 0.002, -0.2, 0, 0); // Nose anti-glare stripe
+    headWarPaint.addEllipsoid(0, 0.068, -0.088, 0.041, 0.022, 0.028, 8, 12, -1, 0.3);     // Combat stubble / jaw grit
+  }
+
+  // Intense Piercing Eyes + Angled Furrowed Eyebrows + Hairline
+  headSclera.addEllipsoid(-0.035, 0.143, -0.099, 0.015, 0.0085, 0.009, 8, 12);
+  headSclera.addEllipsoid(0.035, 0.143, -0.099, 0.015, 0.0085, 0.009, 8, 12);
+  headEye.addEllipsoid(-0.035, 0.143, -0.105, 0.008, 0.008, 0.005, 8, 10);
+  headEye.addEllipsoid(0.035, 0.143, -0.105, 0.008, 0.008, 0.005, 8, 10);
+  headHair.addChamferBox(-0.034, 0.159, -0.106, 0.038, 0.008, 0.012, 0.002, 0, 0.08, -0.19);
+  headHair.addChamferBox(0.034, 0.159, -0.106, 0.038, 0.008, 0.012, 0.002, 0, -0.08, 0.19);
+  headHair.addEllipsoid(0, 0.158, 0.018, 0.101, 0.104, 0.108, 12, 18, 0.02, 1.0);
 }
 
 /**
@@ -1441,50 +1545,73 @@ function buildHumanSoldierRole(faction, role, outFile) {
     0.03,
     0.58
   );
+  const isAirForce = !isTatmadaw && role === 'AIR_FORCE';
   const darkHairMat = s.addMaterial('HairAndEyes', [0.07, 0.06, 0.06, 1.0], 0.08, 0.78);
-  const uniformMat = s.addMaterial(
-    isTatmadaw ? 'TatmadawCamoUniform' : 'EAOCamoUniform',
-    [0.88, 0.9, 0.86, 1.0],
+  const eyeWhiteMat = s.addMaterial('EyeSclera', [0.92, 0.91, 0.89, 1.0], 0.05, 0.32);
+  const warPaintMat = s.addMaterial(
+    'CombatWarPaint',
+    isTatmadaw ? [0.12, 0.17, 0.1, 1.0] : [0.09, 0.12, 0.09, 1.0],
     0.04,
-    0.85
+    0.88
+  );
+  const fpvVisorMat = s.addMaterial(
+    'FPVDroneVisor',
+    [0.08, 0.32, 0.44, 1.0],
+    0.75,
+    0.15,
+    [0.06, 0.42, 0.58]
+  );
+  const uniformMat = s.addMaterial(
+    isAirForce
+      ? 'EAOAirWingSuit'
+      : isTatmadaw
+        ? 'TatmadawCamoUniform'
+        : 'EAOCamoUniform',
+    isAirForce ? [0.16, 0.23, 0.31, 1.0] : [0.88, 0.9, 0.86, 1.0],
+    0.06,
+    0.8
   );
   const vestMat = s.addMaterial(
     isTatmadaw ? 'OliveWebbingRig' : 'EAOTacticalRig',
     isTatmadaw
       ? [0.19, 0.28, 0.15, 1.0]
-      : role === 'RIFLEMAN' || role === 'SUPPORT'
-        ? [0.42, 0.36, 0.25, 1.0] // Coyote/Tan MOLLE carrier & kneepads (like Image 1 & 4!)
-        : [0.18, 0.2, 0.17, 1.0],
+      : isAirForce
+        ? [0.14, 0.18, 0.22, 1.0]
+        : role === 'RIFLEMAN' || role === 'SUPPORT'
+          ? [0.42, 0.36, 0.25, 1.0]
+          : [0.18, 0.2, 0.17, 1.0],
     0.08,
     0.74
   );
   const packMat = s.addMaterial(
     'TacticalBackpack',
-    isTatmadaw ? [0.17, 0.25, 0.14, 1.0] : [0.34, 0.3, 0.21, 1.0],
+    isTatmadaw ? [0.17, 0.25, 0.14, 1.0] : isAirForce ? [0.18, 0.24, 0.28, 1.0] : [0.34, 0.3, 0.21, 1.0],
     0.06,
     0.82
   );
   const gloveMat = s.addMaterial(
     'TacticalGloves',
-    isTatmadaw ? [0.16, 0.2, 0.14, 1.0] : [0.52, 0.44, 0.32, 1.0], // Tan tactical combat gloves on EAO!
+    isTatmadaw ? [0.16, 0.2, 0.14, 1.0] : isAirForce ? [0.15, 0.18, 0.22, 1.0] : [0.52, 0.44, 0.32, 1.0],
     0.05,
     0.76
   );
   const headgearMat = s.addMaterial(
-    isTatmadaw ? 'PASGTOliveHelmet' : 'JungleBoonieHat',
+    isTatmadaw ? 'PASGTOliveHelmet' : isAirForce ? 'EAOAirFlightHelmet' : 'JungleBoonieHat',
     isTatmadaw
       ? [0.2, 0.29, 0.16, 1.0]
-      : role === 'SUPPORT'
-        ? [0.54, 0.48, 0.36, 1.0] // High-cut tan bump helmet (Image 4!)
-        : [0.85, 0.88, 0.84, 1.0],
-    isTatmadaw || role === 'SUPPORT' ? 0.2 : 0.04,
-    0.58
+      : isAirForce
+        ? [0.17, 0.25, 0.34, 1.0]
+        : role === 'SUPPORT'
+          ? [0.54, 0.48, 0.36, 1.0]
+          : [0.85, 0.88, 0.84, 1.0],
+    isTatmadaw || role === 'SUPPORT' || isAirForce ? 0.28 : 0.04,
+    0.52
   );
   const badgeMat = s.addMaterial(
     'FictionalInsignia',
-    isTatmadaw ? [0.84, 0.68, 0.2, 1.0] : [0.22, 0.62, 0.36, 1.0],
-    0.14,
-    0.52
+    isTatmadaw ? [0.84, 0.68, 0.2, 1.0] : isAirForce ? [0.22, 0.68, 0.88, 1.0] : [0.22, 0.62, 0.36, 1.0],
+    0.18,
+    0.48
   );
   const bootMat = s.addMaterial('JungleBoots', [0.11, 0.11, 0.115, 1.0], 0.18, 0.6);
   const gunSteelMat = s.addMaterial('RifleSteel', [0.12, 0.13, 0.15, 1.0], 0.88, 0.34);
@@ -1495,13 +1622,16 @@ function buildHumanSoldierRole(faction, role, outFile) {
     0.64
   );
 
-  // 1. Head + Role-Specific Headgear, Comms Headset, Boom Mic & Eye Protection
+  // 1. Head + Real War-Face Paint + Role-Specific Headgear (including EAO-Exclusive Air Force Flight/FPV Helmet!)
   const hSkin = new MeshPartBuilder();
   const hHair = new MeshPartBuilder();
   const hEye = new MeshPartBuilder();
+  const hSclera = new MeshPartBuilder();
+  const hWarPaint = new MeshPartBuilder();
   const hHat = new MeshPartBuilder();
   const hGear = new MeshPartBuilder();
-  buildHumanHeadParts(hSkin, hHair, hEye);
+  const hVisor = new MeshPartBuilder();
+  buildHumanHeadParts(hSkin, hHair, hEye, hSclera, hWarPaint);
 
   if (isTatmadaw) {
     if (role === 'SQUAD_LEADER') {
@@ -1518,23 +1648,33 @@ function buildHumanSoldierRole(faction, role, outFile) {
       hGear.addChamferBox(-0.088, 0.096, -0.025, 0.009, 0.095, 0.013, 0.002, 0.25, 0, -0.18);
       hGear.addChamferBox(0.088, 0.096, -0.025, 0.009, 0.095, 0.013, 0.002, 0.25, 0, 0.18);
       if (role === 'HEAVY') {
-        hGear.addChamferBox(0, 0.195, -0.115, 0.155, 0.038, 0.032, 0.008); // Helmet goggles
+        hGear.addChamferBox(0, 0.195, -0.115, 0.155, 0.038, 0.032, 0.008);
       }
     }
   } else {
-    if (role === 'SQUAD_LEADER') {
-      // Curved-Brim Camo Cap + Over-Ear Peltor Headset + Boom Mic + Neck Gaiter (Reference Image 1!)
+    if (isAirForce) {
+      // EAO-ONLY Air Force / UAV Bomber Specialist Flight Helmet + Illuminated FPV Drone Goggles + Dual Antennas!
+      hHat.addEllipsoid(0, 0.18, 0.008, 0.118, 0.098, 0.125, 14, 20, -0.12, 1.0);
+      hGear.addChamferBox(0, 0.146, -0.114, 0.152, 0.044, 0.042, 0.008); // FPV Goggle Housing
+      hVisor.addChamferBox(0, 0.146, -0.136, 0.138, 0.03, 0.008, 0.003);  // Glowing Cyan FPV Telemetry Visor
+      hGear.addCylinder(-0.055, 0.23, -0.11, 0.004, 0.003, 0.11, 8, 'y'); // Left FPV Patch/Cloverleaf Antenna
+      hGear.addCylinder(0.055, 0.23, -0.11, 0.004, 0.003, 0.11, 8, 'y');  // Right FPV Antenna
+      hGear.addCylinder(-0.11, 0.13, 0.004, 0.032, 0.032, 0.028, 12, 'x'); // Flight Ear-Cups
+      hGear.addCylinder(0.11, 0.13, 0.004, 0.032, 0.032, 0.028, 12, 'x');
+      hGear.addCylinder(0, 0.068, -0.105, 0.038, 0.032, 0.045, 12, 'z');  // Aviator Oxygen/Comms Mask
+    } else if (role === 'SQUAD_LEADER') {
+      // Curved-Brim Camo Cap + Over-Ear Peltor Headset + Boom Mic + Neck Gaiter
       hHat.addEllipsoid(0, 0.185, 0.006, 0.103, 0.082, 0.108, 12, 18, -0.05, 1.0);
       hHat.addChamferBox(0, 0.166, -0.122, 0.132, 0.01, 0.075, 0.004, 0.18, 0, 0);
       hGear.addCylinder(-0.108, 0.13, 0.004, 0.03, 0.03, 0.028, 12, 'x');
       hGear.addCylinder(0.108, 0.13, 0.004, 0.03, 0.03, 0.028, 12, 'x');
       hGear.addChamferBox(-0.06, 0.092, -0.08, 0.007, 0.007, 0.095, 0.002, 0.15, -0.45, 0);
-      hGear.addCylinder(0, 0.032, 0.005, 0.078, 0.068, 0.048, 16, 'y'); // Neck gaiter
+      hGear.addCylinder(0, 0.032, 0.005, 0.078, 0.068, 0.048, 16, 'y');
     } else if (role === 'SUPPORT') {
-      // High-Cut FAST Bump Helmet + NVG Mount + Tactical Sunglasses + Ear-Pro (Reference Image 4!)
+      // High-Cut FAST Bump Helmet + NVG Mount + Tactical Sunglasses + Ear-Pro
       hHat.addEllipsoid(0, 0.182, 0.006, 0.112, 0.088, 0.12, 12, 18, 0.02, 1.0);
-      hGear.addChamferBox(0, 0.205, -0.116, 0.038, 0.032, 0.028, 0.004); // NVG Shroud
-      hGear.addChamferBox(0, 0.144, -0.102, 0.132, 0.026, 0.022, 0.006); // Dark ballistic glasses
+      hGear.addChamferBox(0, 0.205, -0.116, 0.038, 0.032, 0.028, 0.004);
+      hGear.addChamferBox(0, 0.144, -0.102, 0.132, 0.026, 0.022, 0.006);
       hGear.addCylinder(-0.106, 0.13, 0.004, 0.028, 0.028, 0.026, 12, 'x');
       hGear.addCylinder(0.106, 0.13, 0.004, 0.028, 0.028, 0.026, 12, 'x');
     } else {
@@ -1545,42 +1685,62 @@ function buildHumanSoldierRole(faction, role, outFile) {
     }
   }
 
-  const headIdx = s.addNode(
-    'Head',
-    [
-      { part: hSkin, material: skinMat },
-      { part: hHair, material: darkHairMat },
-      { part: hEye, material: darkHairMat },
-      { part: hHat, material: headgearMat },
-      { part: hGear, material: bootMat },
-    ],
-    { translation: [0, 0.5, 0], isRoot: false }
-  );
+  const headPrims = [
+    { part: hSkin, material: skinMat },
+    { part: hWarPaint, material: warPaintMat },
+    { part: hHair, material: darkHairMat },
+    { part: hSclera, material: eyeWhiteMat },
+    { part: hEye, material: darkHairMat },
+    { part: hHat, material: headgearMat },
+    { part: hGear, material: bootMat },
+  ];
+  if (isAirForce) headPrims.push({ part: hVisor, material: fpvVisorMat });
 
-  // 2. Two-Segment Articulated Human Arms: UpperArm (Shoulder) -> ForeArm (Elbow + Gloved Hand + Role Weapon)
+  const headIdx = s.addNode('Head', headPrims, { translation: [0, 0.5, 0], isRoot: false });
+
+  // 2. Two-Segment Articulated Muscular 3D Human Arms: UpperArm (Deltoid + Rolled Sleeve) -> ForeArm (Muscular Arm + Glove + Role Weapon)
   const makeArticulatedArm = (side, withWeapon) => {
     const upperSleeve = new MeshPartBuilder();
     const patch = new MeshPartBuilder();
+    // Rounded 3D deltoid shoulder cap + bicep sleeve + rolled ripstop cuff ring!
+    upperSleeve.addEllipsoid(0, 0.015, 0, 0.076, 0.078, 0.078, 10, 14);
     upperSleeve.addLoftedLimb([
-      { x: 0, y: 0.03, z: 0, rx: 0.066, rz: 0.068 },
-      { x: side * 0.008, y: -0.05, z: 0, rx: 0.068, rz: 0.07 },
-      { x: side * 0.005, y: -0.18, z: 0, rx: 0.056, rz: 0.058 },
-      { x: 0, y: -0.26, z: 0, rx: 0.054, rz: 0.054 },
+      { x: 0, y: 0.02, z: 0, rx: 0.072, rz: 0.074 },
+      { x: side * 0.008, y: -0.08, z: 0, rx: 0.068, rz: 0.07 },
+      { x: side * 0.005, y: -0.2, z: 0, rx: 0.062, rz: 0.064 },
+      { x: 0, y: -0.24, z: 0, rx: 0.068, rz: 0.07 },  // Rolled sleeve cuff flare!
+      { x: 0, y: -0.265, z: 0, rx: 0.056, rz: 0.058 },
+    ], 16, true);
+
+    if (side < 0) {
+      patch.addChamferBox(side * 0.066, -0.09, 0, 0.016, 0.068, 0.054, 0.004);
+    }
+
+    // ForeArm node (Pivot at Elbow: y = -0.26, muscular forearm tapering to wrist + 5-finger tactical glove)
+    const foreSkin = new MeshPartBuilder();
+    const foreGlove = new MeshPartBuilder();
+    const foreGear = new MeshPartBuilder();
+    foreSkin.addEllipsoid(0, 0, 0, 0.052, 0.052, 0.052, 8, 12); // Smooth elbow joint ball
+    foreSkin.addLoftedZ([
+      { x: 0, y: 0, z: 0.01, rx: 0.052, ry: 0.054 },
+      { x: 0, y: -0.002, z: -0.07, rx: 0.055, ry: 0.056 }, // Brachioradialis forearm muscle belly
+      { x: 0, y: -0.004, z: -0.16, rx: 0.042, ry: 0.04 },
+      { x: 0, y: -0.004, z: -0.205, rx: 0.038, ry: 0.034 }, // Wrist
     ], 14, true);
 
     if (side < 0) {
-      patch.addChamferBox(side * 0.052, -0.1, 0, 0.018, 0.065, 0.052, 0.004);
+      foreGear.addCylinder(0, -0.004, -0.185, 0.042, 0.042, 0.022, 14, 'z'); // Tactical field watch
     }
 
-    // ForeArm node (Pivot at Elbow: y = -0.26, extending along -Z in combat ready pose!)
-    const foreSkin = new MeshPartBuilder();
-    const foreGlove = new MeshPartBuilder();
-    foreSkin.addCylinder(0, 0, -0.11, 0.046, 0.036, 0.21, 14, 'z');
-    foreGlove.addChamferBox(0, -0.004, -0.23, 0.048, 0.048, 0.075, 0.014); // Full-finger combat glove
+    // Sculpted combat glove palm, hard knuckle guard, finger block & opposable thumb
+    foreGlove.addChamferBox(0, -0.004, -0.235, 0.054, 0.046, 0.078, 0.014);
+    foreGear.addChamferBox(0, 0.018, -0.235, 0.048, 0.012, 0.024, 0.004); // Hard knuckle armor
+    foreGlove.addChamferBox(-side * 0.028, 0.008, -0.228, 0.02, 0.022, 0.044, 0.008, 0, side * 0.35, 0); // Thumb
 
     const forePrims = [
       { part: foreSkin, material: skinMat },
       { part: foreGlove, material: gloveMat },
+      { part: foreGear, material: bootMat },
     ];
 
     if (withWeapon) {
@@ -1626,35 +1786,48 @@ function buildHumanSoldierRole(faction, role, outFile) {
   const leftArmIdx = makeArticulatedArm(-1, false);
   const rightArmIdx = makeArticulatedArm(1, true);
 
-  // 3. Two-Segment Articulated Human Legs: Thigh (Hip) -> Shin (Knee + Calf + Kneepad + Combat Boot)
+  // 3. Two-Segment Articulated 3D Human Legs: Muscular Thigh (Cargo Pocket + Drop Holster) -> Shin (3D Kneepad + Bloused Calf + Treaded Boot)
   const makeArticulatedLeg = (side) => {
     const thigh = new MeshPartBuilder();
+    const thighGear = new MeshPartBuilder();
+    thigh.addEllipsoid(0, 0.01, 0, 0.098, 0.092, 0.1, 8, 12); // Hip joint volume
     thigh.addLoftedLimb([
-      { x: 0, y: 0.02, z: 0, rx: 0.094, rz: 0.098 },
-      { x: 0, y: -0.22, z: 0, rx: 0.086, rz: 0.09 },
-      { x: 0, y: -0.43, z: -0.008, rx: 0.072, rz: 0.075 },
-    ], 14, true);
-    thigh.addChamferBox(side * 0.072, -0.22, 0, 0.032, 0.14, 0.11, 0.008);
+      { x: 0, y: 0.02, z: 0, rx: 0.102, rz: 0.106 },
+      { x: 0, y: -0.14, z: -0.004, rx: 0.098, rz: 0.104 },
+      { x: 0, y: -0.29, z: -0.006, rx: 0.088, rz: 0.092 },
+      { x: 0, y: -0.43, z: -0.008, rx: 0.076, rz: 0.08 },
+    ], 16, true);
+    // Bellowed 3D cargo pocket on outer thigh
+    thigh.addChamferBox(side * 0.086, -0.22, 0, 0.038, 0.155, 0.125, 0.01);
+    if (side > 0) {
+      // Tactical drop-leg sidearm holster & thigh strap on right leg!
+      thighGear.addChamferBox(0.098, -0.18, -0.01, 0.046, 0.15, 0.095, 0.01);
+      thighGear.addCylinder(0, -0.18, 0, 0.102, 0.101, 0.028, 14, 'y');
+    }
 
     const shinPants = new MeshPartBuilder();
     const shinBoots = new MeshPartBuilder();
     const shinPad = new MeshPartBuilder();
 
     shinPants.addLoftedLimb([
-      { x: 0, y: 0.01, z: 0, rx: 0.072, rz: 0.074 },
-      { x: 0, y: -0.16, z: 0.006, rx: 0.075, rz: 0.078 },
-      { x: 0, y: -0.34, z: 0, rx: 0.058, rz: 0.06 },
-    ], 14, true);
+      { x: 0, y: 0.02, z: 0, rx: 0.076, rz: 0.078 },
+      { x: 0, y: -0.14, z: 0.008, rx: 0.082, rz: 0.086 }, // Muscular gastrocnemius calf curve
+      { x: 0, y: -0.29, z: 0.002, rx: 0.072, rz: 0.074 }, // Bloused trouser cuff over boot top
+      { x: 0, y: -0.34, z: 0, rx: 0.06, rz: 0.062 },
+    ], 16, true);
 
-    // Molded Tactical Kneepad
-    shinPad.addEllipsoid(0, -0.01, -0.068, 0.054, 0.058, 0.028, 8, 10);
+    // Molded 3D Hard-Shell Tactical Kneepad + Retention Strap
+    shinPad.addEllipsoid(0, -0.01, -0.074, 0.058, 0.064, 0.034, 10, 14);
+    shinPad.addCylinder(0, -0.01, 0, 0.079, 0.078, 0.032, 14, 'y');
 
+    // Chunky 3D Jungle Combat Boot (Ankle shaft, instep vamp, rounded toe box & thick lugged sole)
     shinBoots.addLoftedLimb([
-      { x: 0, y: -0.33, z: 0, rx: 0.056, rz: 0.058 },
-      { x: 0, y: -0.44, z: -0.01, rx: 0.054, rz: 0.064 },
-      { x: 0, y: -0.5, z: -0.02, rx: 0.058, rz: 0.07 },
-    ], 12, true);
-    shinBoots.addChamferBox(0, -0.475, -0.048, 0.094, 0.072, 0.225, 0.022);
+      { x: 0, y: -0.32, z: 0, rx: 0.062, rz: 0.064 },
+      { x: 0, y: -0.43, z: -0.01, rx: 0.058, rz: 0.07 },
+      { x: 0, y: -0.495, z: -0.02, rx: 0.062, rz: 0.076 },
+    ], 14, true);
+    shinBoots.addChamferBox(0, -0.468, -0.055, 0.102, 0.074, 0.238, 0.026);
+    shinBoots.addChamferBox(0, -0.496, -0.055, 0.108, 0.024, 0.248, 0.008); // Heavy rubber tread sole
 
     const shinIdx = s.addNode(
       side > 0 ? 'RightShin' : 'LeftShin',
@@ -1666,10 +1839,13 @@ function buildHumanSoldierRole(faction, role, outFile) {
       { translation: [0, -0.43, 0], isRoot: false }
     );
 
+    const thighPrims = [{ part: thigh, material: uniformMat }];
+    if (side > 0) thighPrims.push({ part: thighGear, material: bootMat });
+
     return s.addNode(
       side > 0 ? 'RightLeg' : 'LeftLeg',
-      [{ part: thigh, material: uniformMat }],
-      { translation: [side * 0.106, 0, 0], children: [shinIdx], isRoot: false }
+      thighPrims,
+      { translation: [side * 0.108, 0, 0], children: [shinIdx], isRoot: false }
     );
   };
   const leftLegIdx = makeArticulatedLeg(-1);
@@ -1690,32 +1866,45 @@ function buildHumanSoldierRole(faction, role, outFile) {
     { x: 0, y: 0.5, z: 0.005, rx: 0.122, rz: 0.088 },
   ], 18, true);
 
-  torsoSkin.addCylinder(0, 0.49, -0.025, 0.056, 0.064, 0.05, 12, 'y');
-  rig.addLoftedLimb([
-    { x: 0, y: 0.09, z: 0, rx: 0.172, rz: 0.124 },
-    { x: 0, y: 0.28, z: -0.005, rx: 0.192, rz: 0.136 },
-    { x: 0, y: 0.41, z: 0, rx: 0.168, rz: 0.128 },
-  ], 16, false);
+  torsoSkin.addCylinder(0, 0.49, -0.02, 0.06, 0.068, 0.055, 14, 'y');
+  // 3D Ballistic Plate Carrier + Padded Shoulder Straps + Cummerbund + 4 Mag Pouches + Chest Admin/Radio
+  rig.addChamferBox(0, 0.27, -0.105, 0.26, 0.31, 0.055, 0.014); // Front SAPI plate bag
+  rig.addChamferBox(0, 0.28, 0.095, 0.25, 0.31, 0.05, 0.014);   // Rear SAPI plate bag
+  rig.addChamferBox(-0.11, 0.445, -0.01, 0.062, 0.036, 0.22, 0.01); // Padded shoulder strap L
+  rig.addChamferBox(0.11, 0.445, -0.01, 0.062, 0.036, 0.22, 0.01);  // Padded shoulder strap R
+  rig.addCylinder(0, 0.16, 0, 0.188, 0.182, 0.11, 18, 'y');         // Cummerbund wrap
 
-  for (const xOff of [-0.098, -0.032, 0.032, 0.098]) {
-    rig.addChamferBox(xOff, 0.19, -0.142, 0.055, 0.125, 0.044, 0.008);
+  for (const xOff of [-0.098, -0.033, 0.033, 0.098]) {
+    rig.addChamferBox(xOff, 0.185, -0.148, 0.056, 0.13, 0.048, 0.008);
+    pack.addChamferBox(xOff, 0.265, -0.148, 0.046, 0.045, 0.026, 0.004); // Exposed rifle mag top!
   }
-  rig.addCylinder(0, 0.03, 0, 0.168, 0.165, 0.058, 16, 'y');
+  rig.addChamferBox(-0.085, 0.34, -0.138, 0.06, 0.085, 0.038, 0.006); // Chest PTT Radio pouch
+  rig.addChamferBox(0.055, 0.34, -0.136, 0.095, 0.068, 0.028, 0.006); // Chest admin patch panel
+  rig.addCylinder(0, 0.025, 0, 0.174, 0.17, 0.064, 18, 'y');          // Heavy battle belt
+  rig.addChamferBox(-0.168, 0.025, 0.02, 0.055, 0.11, 0.085, 0.01);   // Dump/IFAK belt pouch L
 
   // Role-Distinctive Backpacks!
-  if (role === 'HEAVY') {
+  if (isAirForce) {
+    // EAO Air-Wing Drone & Aerial Mortar-Bomb Carrier Pack + Chest FPV Tablet!
+    pack.addChamferBox(0, 0.28, 0.18, 0.29, 0.36, 0.16, 0.026);
+    // Folded Quadcopter Arms + Twin 60mm Aerial Drop-Bombs strapped to pack!
+    rig.addCylinder(-0.12, 0.52, 0.18, 0.036, 0.014, 0.24, 12, 'y');
+    rig.addCylinder(0.12, 0.52, 0.18, 0.036, 0.014, 0.24, 12, 'y');
+    rig.addCylinder(0, 0.62, 0.16, 0.005, 0.003, 0.42, 8, 'y'); // Long-range UAV telemetry mast
+    rig.addChamferBox(0, 0.31, -0.165, 0.15, 0.1, 0.025, 0.006, -0.35, 0, 0); // Chest fold-out FPV Drone Tablet
+  } else if (role === 'HEAVY') {
     pack.addChamferBox(0, 0.27, 0.175, 0.28, 0.34, 0.15, 0.028);
     // Spare RPG Warheads protruding out top of backpack!
     pack.addCylinder(-0.065, 0.52, 0.175, 0.032, 0.012, 0.22, 10, 'y');
     pack.addCylinder(0.065, 0.52, 0.175, 0.032, 0.012, 0.22, 10, 'y');
   } else if (role === 'SUPPORT') {
-    pack.addChamferBox(0, 0.29, 0.185, 0.31, 0.42, 0.17, 0.032); // Large heavy sustainment pack
-    pack.addCylinder(0, 0.06, 0.175, 0.065, 0.065, 0.32, 12, 'x'); // Bedroll
+    pack.addChamferBox(0, 0.29, 0.185, 0.31, 0.42, 0.17, 0.032);
+    pack.addCylinder(0, 0.06, 0.175, 0.065, 0.065, 0.32, 12, 'x');
   } else if (role === 'SQUAD_LEADER') {
-    pack.addChamferBox(0, 0.27, 0.16, 0.24, 0.3, 0.12, 0.024); // Field radio pack + long whip antenna
+    pack.addChamferBox(0, 0.27, 0.16, 0.24, 0.3, 0.12, 0.024);
     rig.addCylinder(0.095, 0.58, 0.16, 0.004, 0.002, 0.36, 6, 'y');
   } else {
-    pack.addChamferBox(0, 0.27, 0.165, 0.25, 0.31, 0.135, 0.028); // Standard tactical assault pack
+    pack.addChamferBox(0, 0.27, 0.165, 0.25, 0.31, 0.135, 0.028);
   }
 
   const torsoIdx = s.addNode(
@@ -2492,6 +2681,214 @@ function buildAllPbrTextures() {
       height: moss * 0.5 + leaves * 0.35 + twigs * 0.15,
     };
   }, 2.8);
+
+  // 11. Gritty Combat Skin, Sweat Sheen & Camo War-Paint PBR Texture ('human_warface')
+  generatePbrTextureSet('human_warface', S, (u, v) => {
+    const pores = tileNoise(u, v, 64, 4101);
+    const blotch = fbmTile(u, v, 10, 3, 4102);
+    const soot = fbmTile(u * 1.4, v * 1.4, 8, 3, 4103);
+    const stripeDiag = Math.sin((u * 3.0 + v * 2.0) * Math.PI * 2 + blotch * 2.2);
+    const isWarPaint = stripeDiag > 0.72 && soot > 0.46;
+
+    // Southeast Asian sun-weathered skin tone + battle soot + camo face paint streaks
+    let r = 0.69 + (blotch - 0.5) * 0.08 - soot * 0.09;
+    let g = 0.49 + (blotch - 0.5) * 0.06 - soot * 0.08;
+    let b = 0.35 + (blotch - 0.5) * 0.05 - soot * 0.06;
+
+    if (isWarPaint) {
+      r = 0.15 + blotch * 0.06;
+      g = 0.2 + blotch * 0.07;
+      b = 0.12 + blotch * 0.04;
+    }
+
+    return {
+      r,
+      g,
+      b,
+      roughness: isWarPaint ? 0.86 : 0.42 + pores * 0.22, // Sweat specular sheen on bare skin!
+      height: pores * 0.45 + (isWarPaint ? 0.25 : 0),
+    };
+  }, 1.8);
+}
+
+/**
+ * Builds:
+ *  1) combat_drone.glb — Tactical Quadcopter Bomber UAV with 4 spinning Rotor nodes & ventral HE Bomb
+ *  2) drone_bomb.glb   — High-Explosive Finned 60mm Aerial Mortar Drop-Bomb
+ *  3) drone_bomber.glb — Armory & FP Tactical FPV Drone Controller + Armed Bomber UAV Rig
+ */
+function buildTacticalBomberDroneAssets() {
+  // 1. Finned 60mm Aerial Mortar Bomb (drone_bomb.glb)
+  {
+    const s = new GlbSceneBuilder();
+    const olive = s.addMaterial('OrdnanceOlive', [0.24, 0.31, 0.18, 1.0], 0.38, 0.52);
+    const brass = s.addMaterial('FuseBrass', [0.82, 0.66, 0.24, 1.0], 0.88, 0.28);
+    const steel = s.addMaterial('TailFinSteel', [0.16, 0.18, 0.2, 1.0], 0.82, 0.38);
+
+    const body = new MeshPartBuilder();
+    const nose = new MeshPartBuilder();
+    const fins = new MeshPartBuilder();
+
+    // Vertical teardrop mortar shell (nose pointing -Y so falling straight down looks authentic!)
+    body.addLoftedLimb([
+      { x: 0, y: -0.18, z: 0, rx: 0.016, rz: 0.016 },
+      { x: 0, y: -0.1, z: 0, rx: 0.052, rz: 0.052 },
+      { x: 0, y: 0.02, z: 0, rx: 0.056, rz: 0.056 },
+      { x: 0, y: 0.12, z: 0, rx: 0.024, rz: 0.024 },
+      { x: 0, y: 0.22, z: 0, rx: 0.014, rz: 0.014 },
+    ], 16, true);
+    nose.addCylinder(0, -0.205, 0, 0.014, 0.008, 0.05, 12, 'y');
+    for (let f = 0; f < 4; f++) {
+      const ang = (f / 4) * Math.PI * 2;
+      fins.addChamferBox(
+        Math.cos(ang) * 0.036,
+        0.18,
+        Math.sin(ang) * 0.036,
+        0.055,
+        0.095,
+        0.006,
+        0.001,
+        0,
+        -ang,
+        0
+      );
+    }
+    s.addNode('DroneBomb', [
+      { part: body, material: olive },
+      { part: nose, material: brass },
+      { part: fins, material: steel },
+    ]);
+    s.writeGlb(path.join(MODELS_DIR, 'drone_bomb.glb'));
+  }
+
+  // 2. Quadcopter Bomber UAV (combat_drone.glb)
+  {
+    const s = new GlbSceneBuilder();
+    const carbon = s.addMaterial('CarbonFrame', [0.1, 0.11, 0.13, 1.0], 0.55, 0.36);
+    const armor = s.addMaterial('UAVCanopySlate', [0.18, 0.25, 0.32, 1.0], 0.42, 0.48);
+    const lens = s.addMaterial('OpticLens', [0.08, 0.45, 0.62, 1.0], 0.85, 0.12, [0.05, 0.35, 0.5]);
+    const ledRed = s.addMaterial('NavLedRed', [1.0, 0.18, 0.12, 1.0], 0.1, 0.2, [2.2, 0.2, 0.1]);
+    const bombOlive = s.addMaterial('UnderBombOlive', [0.25, 0.33, 0.19, 1.0], 0.35, 0.52);
+
+    const frame = new MeshPartBuilder();
+    const body = new MeshPartBuilder();
+    const cam = new MeshPartBuilder();
+    const leds = new MeshPartBuilder();
+
+    // Central avionics pod + battery pack + landing skids
+    body.addChamferBox(0, 0.04, 0, 0.24, 0.095, 0.38, 0.024);
+    frame.addChamferBox(0, 0.1, 0.02, 0.16, 0.055, 0.22, 0.012);
+    // Electro-optical gimbal turret under nose
+    frame.addEllipsoid(0, -0.045, -0.14, 0.052, 0.052, 0.052, 10, 14);
+    cam.addCylinder(0, -0.045, -0.185, 0.026, 0.026, 0.02, 12, 'z');
+    // Landing skids
+    frame.addCylinder(-0.14, -0.12, 0, 0.01, 0.01, 0.42, 8, 'z');
+    frame.addCylinder(0.14, -0.12, 0, 0.01, 0.01, 0.42, 8, 'z');
+    frame.addCylinder(-0.14, -0.05, -0.12, 0.009, 0.009, 0.15, 8, 'y');
+    frame.addCylinder(0.14, -0.05, -0.12, 0.009, 0.009, 0.15, 8, 'y');
+    frame.addCylinder(-0.14, -0.05, 0.12, 0.009, 0.009, 0.15, 8, 'y');
+    frame.addCylinder(0.14, -0.05, 0.12, 0.009, 0.009, 0.15, 8, 'y');
+
+    // 4 Diagonal X-Frame Arms + Brushless Motor Pods + Articulated Rotor Nodes
+    const rotorSpecs = [
+      ['RotorFL', -0.34, -0.34],
+      ['RotorFR', 0.34, -0.34],
+      ['RotorRL', -0.34, 0.34],
+      ['RotorRR', 0.34, 0.34],
+    ];
+    const childIndices = [];
+    for (const [rName, rx, rz] of rotorSpecs) {
+      const ang = Math.atan2(rx, rz);
+      frame.addChamferBox(rx * 0.5, 0.035, rz * 0.5, 0.028, 0.022, 0.48, 0.005, 0, ang, 0);
+      frame.addCylinder(rx, 0.06, rz, 0.036, 0.036, 0.045, 14, 'y');
+      leds.addEllipsoid(rx, 0.02, rz, 0.016, 0.012, 0.016, 6, 8);
+
+      const blade = new MeshPartBuilder();
+      blade.addChamferBox(0, 0, 0, 0.38, 0.005, 0.034, 0.001, 0.08, 0, 0);
+      blade.addChamferBox(0, 0, 0, 0.034, 0.005, 0.38, 0.001, 0, 0, 0.08);
+      blade.addCylinder(0, 0.008, 0, 0.016, 0.01, 0.02, 10, 'y');
+      childIndices.push(
+        s.addNode(rName, [{ part: blade, material: carbon }], {
+          translation: [rx, 0.09, rz],
+          isRoot: false,
+        })
+      );
+    }
+
+    // Underslung Finned Mortar Payload Node ('AttachedBomb')
+    const bPart = new MeshPartBuilder();
+    bPart.addCylinder(0, 0, 0, 0.044, 0.032, 0.28, 14, 'z');
+    bPart.addChamferBox(0, 0, 0.13, 0.095, 0.008, 0.065, 0.001);
+    bPart.addChamferBox(0, 0, 0.13, 0.008, 0.095, 0.065, 0.001);
+    childIndices.push(
+      s.addNode('AttachedBomb', [{ part: bPart, material: bombOlive }], {
+        translation: [0, -0.075, 0.02],
+        isRoot: false,
+      })
+    );
+
+    s.addNode(
+      'CombatDroneRoot',
+      [
+        { part: frame, material: carbon },
+        { part: body, material: armor },
+        { part: cam, material: lens },
+        { part: leds, material: ledRed },
+      ],
+      { children: childIndices }
+    );
+    s.writeGlb(path.join(MODELS_DIR, 'combat_drone.glb'));
+  }
+
+  // 3. Armory & First-Person Tactical Bomber Drone + FPV Ground Controller Rig (drone_bomber.glb)
+  {
+    const s = new GlbSceneBuilder();
+    const carbon = s.addMaterial('ControllerBody', [0.12, 0.14, 0.17, 1.0], 0.48, 0.42);
+    const slate = s.addMaterial('DroneSlate', [0.19, 0.27, 0.35, 1.0], 0.4, 0.48);
+    const screen = s.addMaterial('FPVScreenGlow', [0.1, 0.48, 0.58, 1.0], 0.2, 0.15, [0.08, 0.42, 0.52]);
+    const olive = s.addMaterial('WarheadOlive', [0.26, 0.35, 0.19, 1.0], 0.35, 0.52);
+
+    const ctrl = new MeshPartBuilder();
+    const lcd = new MeshPartBuilder();
+    const uav = new MeshPartBuilder();
+    const bomb = new MeshPartBuilder();
+
+    // Rugged Twin-Stick FPV Tactical Transmitter held in hands
+    ctrl.addChamferBox(0, -0.02, 0.04, 0.22, 0.048, 0.14, 0.012, -0.28, 0, 0);
+    lcd.addChamferBox(0, 0.012, 0.032, 0.14, 0.01, 0.085, 0.002, -0.28, 0, 0);
+    ctrl.addCylinder(-0.072, 0.02, 0.045, 0.006, 0.004, 0.042, 8, 'y'); // Left Stick
+    ctrl.addCylinder(0.072, 0.02, 0.045, 0.006, 0.004, 0.042, 8, 'y');  // Right Stick
+    ctrl.addCylinder(-0.055, 0.05, -0.03, 0.005, 0.004, 0.12, 8, 'y');  // Telemetry Antenna L
+    ctrl.addCylinder(0.055, 0.05, -0.03, 0.005, 0.004, 0.12, 8, 'y');   // Telemetry Antenna R
+
+    // Armed Quadcopter + Finned Mortar Bomb perched forward for studio inspection & launch!
+    uav.addChamferBox(0, 0.045, -0.28, 0.14, 0.058, 0.24, 0.014);
+    for (const [rx, rz] of [[-0.19, -0.42], [0.19, -0.42], [-0.19, -0.14], [0.19, -0.14]]) {
+      ctrl.addChamferBox(rx * 0.5, 0.045, (rz - 0.28) * 0.5 - 0.14, 0.018, 0.014, 0.26, 0.003, 0, rx * rz > 0 ? 0.78 : -0.78, 0);
+      ctrl.addCylinder(rx, 0.068, rz, 0.11, 0.11, 0.006, 16, 'y');
+    }
+    bomb.addCylinder(0, -0.01, -0.28, 0.032, 0.02, 0.2, 14, 'z');
+    bomb.addChamferBox(0, -0.01, -0.19, 0.075, 0.006, 0.048, 0.001);
+
+    const magIdx = s.addNode('Magazine', [
+      { part: uav, material: slate },
+      { part: bomb, material: olive },
+    ], { isRoot: false });
+    const boltIdx = s.addNode('SlideOrBolt', [], { translation: [0, 0.02, 0.02], isRoot: false });
+    const trigIdx = s.addNode('Trigger', [], { translation: [0, -0.03, 0.04], isRoot: false });
+    const muzIdx = s.addNode('Muzzle', [], { translation: [0, 0.04, -0.42], isRoot: false });
+    const adsIdx = s.addNode('ADS_Anchor', [], { translation: [0, 0.055, 0.02], isRoot: false });
+
+    s.addNode(
+      'DroneBomberWeapon',
+      [
+        { part: ctrl, material: carbon },
+        { part: lcd, material: screen },
+      ],
+      { children: [magIdx, boltIdx, trigIdx, muzIdx, adsIdx] }
+    );
+    s.writeGlb(path.join(MODELS_DIR, 'drone_bomber.glb'));
+  }
 }
 
 /**
@@ -2640,8 +3037,9 @@ buildUSP45Pistol();
 buildGlock19Pistol();
 buildRPG7LauncherAndRocket();
 buildM79GrenadeLauncher();
+buildTacticalBomberDroneAssets();
 
-// 4 Myanmar Army Role Variations + 4 EAO Forces Role Variations
+// 4 Myanmar Army Role Variations (NO Air Force!) + 5 EAO Forces Role Variations (Includes EAO Air Force!)
 buildHumanSoldierRole('TATMADAW', 'RIFLEMAN', 'myanmar_rifleman.glb');
 buildHumanSoldierRole('TATMADAW', 'HEAVY', 'myanmar_heavy.glb');
 buildHumanSoldierRole('TATMADAW', 'SQUAD_LEADER', 'myanmar_leader.glb');
@@ -2652,6 +3050,7 @@ buildHumanSoldierRole('EAO', 'RIFLEMAN', 'eao_rifleman.glb');
 buildHumanSoldierRole('EAO', 'HEAVY', 'eao_heavy.glb');
 buildHumanSoldierRole('EAO', 'SQUAD_LEADER', 'eao_leader.glb');
 buildHumanSoldierRole('EAO', 'SUPPORT', 'eao_support.glb');
+buildHumanSoldierRole('EAO', 'AIR_FORCE', 'eao_airforce.glb');
 buildHumanSoldierRole('EAO', 'RIFLEMAN', 'eao_soldier.glb');
 
 buildFirstPersonHumanArms();

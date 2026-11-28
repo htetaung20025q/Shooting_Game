@@ -15,6 +15,7 @@ export class PostProcessingPipeline {
   private width = 0;
   private height = 0;
   private samples = 4;
+  private fboUnsupported = false;
 
   public constructor() {
     this.compositeMat = new THREE.ShaderMaterial({
@@ -117,27 +118,55 @@ export class PostProcessingPipeline {
     msaaSamples: number,
     combatStress: number
   ): void {
+    if (this.fboUnsupported) {
+      renderer.setRenderTarget(null);
+      renderer.render(scene, camera);
+      return;
+    }
+
     const drawingSize = renderer.getDrawingBufferSize(new THREE.Vector2());
     const w = Math.max(1, Math.floor(drawingSize.x));
     const h = Math.max(1, Math.floor(drawingSize.y));
 
-    if (!this.target || this.width !== w || this.height !== h || this.samples !== msaaSamples) {
+    const canHalfFloat =
+      renderer.capabilities.isWebGL2 &&
+      (renderer.extensions.has('EXT_color_buffer_half_float') ||
+        renderer.extensions.has('EXT_color_buffer_float'));
+    const maxSamples = renderer.capabilities.maxSamples ?? 0;
+    const safeSamples = canHalfFloat ? Math.min(msaaSamples, maxSamples, 4) : 0;
+    const texType = canHalfFloat ? THREE.HalfFloatType : THREE.UnsignedByteType;
+
+    let recreated = false;
+    if (!this.target || this.width !== w || this.height !== h || this.samples !== safeSamples) {
       this.target?.dispose();
       this.width = w;
       this.height = h;
-      this.samples = msaaSamples;
+      this.samples = safeSamples;
       this.target = new THREE.WebGLRenderTarget(w, h, {
-        type: THREE.HalfFloatType,
-        samples: msaaSamples,
+        type: texType,
+        samples: safeSamples,
         depthBuffer: true,
         stencilBuffer: false,
       });
       this.compositeMat.uniforms.uTexelSize.value.set(1 / w, 1 / h);
+      recreated = true;
     }
 
     const prevToneMapping = renderer.toneMapping;
     renderer.toneMapping = THREE.NoToneMapping;
     renderer.setRenderTarget(this.target);
+
+    if (recreated) {
+      const gl = renderer.getContext();
+      if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
+        this.fboUnsupported = true;
+        renderer.setRenderTarget(null);
+        renderer.toneMapping = prevToneMapping;
+        renderer.render(scene, camera);
+        return;
+      }
+    }
+
     renderer.clear();
     renderer.render(scene, camera);
 

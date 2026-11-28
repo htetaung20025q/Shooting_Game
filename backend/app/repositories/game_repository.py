@@ -1,11 +1,12 @@
 from datetime import datetime
-from sqlalchemy import func, or_, select, update
+from sqlalchemy import Integer, cast, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.entities import (
     IdempotencyRecordModel,
     MatchModel,
     MatchParticipantModel,
+    MissionCompletionModel,
     PlayerProfileModel,
     RefreshSessionModel,
     UserModel,
@@ -251,6 +252,84 @@ class GameRepository:
                 endpoint=endpoint,
                 response_code=response_code,
                 response_body=response_body,
+            )
+        )
+        await self.session.flush()
+
+    async def list_mission_completions(self, user_id: str) -> list[MissionCompletionModel]:
+        res = await self.session.execute(
+            select(MissionCompletionModel)
+            .where(MissionCompletionModel.user_id == user_id)
+            .order_by(MissionCompletionModel.completed_at.asc())
+        )
+        return list(res.scalars().all())
+
+    async def upsert_mission_completion(
+        self,
+        user_id: str,
+        mission_id: str,
+        difficulty: str,
+        rating: str,
+        duration_sec: int,
+        kills: int,
+        optional_completed: bool,
+    ) -> MissionCompletionModel:
+        res = await self.session.execute(
+            select(MissionCompletionModel).where(
+                MissionCompletionModel.user_id == user_id,
+                MissionCompletionModel.mission_id == mission_id,
+            )
+        )
+        existing = res.scalar_one_or_none()
+        rank_order = {"S": 4, "A": 3, "B": 2, "C": 1}
+        diff_order = {"ELITE": 3, "VETERAN": 2, "RECRUIT": 1}
+
+        if existing is None:
+            rec = MissionCompletionModel(
+                user_id=user_id,
+                mission_id=mission_id,
+                difficulty=difficulty,
+                rating=rating,
+                best_duration_sec=max(1, duration_sec),
+                kills=kills,
+                optional_completed=optional_completed,
+                completions_count=1,
+            )
+            self.session.add(rec)
+            await self.session.flush()
+            return rec
+
+        existing.completions_count += 1
+        existing.best_duration_sec = min(existing.best_duration_sec, max(1, duration_sec))
+        existing.kills = max(existing.kills, kills)
+        existing.optional_completed = existing.optional_completed or optional_completed
+        if rank_order.get(rating, 1) >= rank_order.get(existing.rating, 1):
+            existing.rating = rating
+        if diff_order.get(difficulty, 1) >= diff_order.get(existing.difficulty, 1):
+            existing.difficulty = difficulty
+        await self.session.flush()
+        return existing
+
+    async def atomic_grant_mission_rewards(
+        self,
+        user_id: str,
+        xp_gain: int,
+        credits_gain: int,
+        kills_gain: int,
+        headshots_gain: int,
+    ) -> None:
+        """Atomic conditional reward grant inside ACID transaction (zero TOCTOU lost updates)."""
+        await self.session.execute(
+            update(PlayerProfileModel)
+            .where(PlayerProfileModel.user_id == user_id)
+            .values(
+                xp=PlayerProfileModel.xp + xp_gain,
+                credits=PlayerProfileModel.credits + credits_gain,
+                kills=PlayerProfileModel.kills + kills_gain,
+                headshots=PlayerProfileModel.headshots + headshots_gain,
+                wins=PlayerProfileModel.wins + 1,
+                matches_played=PlayerProfileModel.matches_played + 1,
+                level=1 + cast((PlayerProfileModel.xp + xp_gain) / 1000, Integer),
             )
         )
         await self.session.flush()

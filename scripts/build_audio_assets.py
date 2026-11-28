@@ -169,8 +169,35 @@ def build_all_audio() -> None:
         synthesize_click_clack([(0.002, 1950.0, 55.0, 0.15), (0.035, 3120.0, 42.0, 0.08)], 0.26, 405),
     )
 
-    # Explosive Barrel Detonation
+    # Explosive Barrel / Ordnance Detonation + Drone Rotor Buzz & Falling Bomb Whistle
     write_wav("explosion.wav", synthesize_gunshot(1.85, 62.0, 6.5, 9.0, 2.2, 501, 0.26))
+
+    # Quadcopter 4-Rotor Harmonic Buzz (0.9s)
+    drone_n = int(SAMPLE_RATE * 0.9)
+    drone_samples: list[float] = []
+    for i in range(drone_n):
+        t = i / SAMPLE_RATE
+        env = min(1.0, i / 1800.0, (drone_n - 1 - i) / 1800.0)
+        buzz = (
+            math.sin(2.0 * math.pi * 168.0 * t) * 0.42
+            + math.sin(2.0 * math.pi * 336.0 * t + 0.4) * 0.28
+            + math.sin(2.0 * math.pi * 508.0 * t) * 0.18
+            + math.sin(2.0 * math.pi * 173.0 * t) * 0.24
+        )
+        drone_samples.append(math.tanh(buzz * 1.3) * env * 0.55)
+    write_wav("drone_buzz.wav", drone_samples)
+
+    # Descending Aerial Mortar Bomb Whistle (0.75s)
+    whistle_n = int(SAMPLE_RATE * 0.75)
+    whistle_samples: list[float] = []
+    w_phase = 0.0
+    for i in range(whistle_n):
+        t = i / SAMPLE_RATE
+        freq = 1480.0 - 820.0 * (t / 0.75)
+        w_phase += 2.0 * math.pi * freq / SAMPLE_RATE
+        env = math.sin(math.pi * (t / 0.75))
+        whistle_samples.append(math.sin(w_phase) * env * 0.48)
+    write_wav("bomb_whistle.wav", whistle_samples)
 
     # Seamless Urban Wind & Distant Battlefield Ambience Loop (4.0s)
     rng = random.Random(601)

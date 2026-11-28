@@ -42,21 +42,35 @@ export interface EnemyBot {
   coverTarget: THREE.Vector3 | null;
   coverCrouch: boolean;
   fireCooldown: number;
+  rocketCooldown: number;
   burstRemaining: number;
   reactionTimer: number;
   reloadTimer: number;
   respawnTimer: number;
+  perceptionTimer: number;
+  cachedTarget: PerceivedTarget | null;
   kills: number;
   deaths: number;
 }
 
-const SQUAD_ROLE_ROSTER: readonly SoldierRole[] = [
+// Strictly NO AIR_FORCE in Myanmar Army (TATMADAW)
+const TATMADAW_ROLE_ROSTER: readonly SoldierRole[] = [
   'SQUAD_LEADER',
   'RIFLEMAN',
   'HEAVY',
   'SUPPORT',
   'RIFLEMAN',
   'SUPPORT',
+];
+
+// EAO Forces exclusively deploy Tactical Air-Wing / UAV Bomber Operators ('AIR_FORCE')!
+const EAO_ROLE_ROSTER: readonly SoldierRole[] = [
+  'SQUAD_LEADER',
+  'AIR_FORCE',
+  'HEAVY',
+  'SUPPORT',
+  'RIFLEMAN',
+  'AIR_FORCE',
 ];
 
 const TATMADAW_CALLSIGNS = [
@@ -66,15 +80,51 @@ const TATMADAW_CALLSIGNS = [
   'MM-SUP-04',
   'MM-RFL-05',
   'MM-SUP-06',
+  'MM-LDR-07',
+  'MM-RFL-08',
+  'MM-HVY-09',
+  'MM-SUP-10',
+  'MM-RFL-11',
+  'MM-SUP-12',
+  'MM-LDR-13',
+  'MM-RFL-14',
+  'MM-HVY-15',
+  'MM-SUP-16',
+  'MM-RFL-17',
+  'MM-SUP-18',
+  'MM-LDR-19',
+  'MM-RFL-20',
+  'MM-HVY-21',
+  'MM-SUP-22',
+  'MM-RFL-23',
+  'MM-SUP-24',
 ] as const;
 
 const EAO_CALLSIGNS = [
   'EAO-CMD-01',
-  'EAO-RGR-02',
+  'EAO-AIR-02',
   'EAO-HVY-03',
   'EAO-MG-04',
   'EAO-RGR-05',
-  'EAO-MG-06',
+  'EAO-UAV-06',
+  'EAO-CMD-07',
+  'EAO-AIR-08',
+  'EAO-HVY-09',
+  'EAO-MG-10',
+  'EAO-RGR-11',
+  'EAO-UAV-12',
+  'EAO-CMD-13',
+  'EAO-AIR-14',
+  'EAO-HVY-15',
+  'EAO-MG-16',
+  'EAO-RGR-17',
+  'EAO-UAV-18',
+  'EAO-CMD-19',
+  'EAO-AIR-20',
+  'EAO-HVY-21',
+  'EAO-MG-22',
+  'EAO-RGR-23',
+  'EAO-UAV-24',
 ] as const;
 
 interface PerceivedTarget {
@@ -121,29 +171,29 @@ export class EnemyAISystem {
   ): void {
     const spawns = mapDef.spawns.filter((s) => s.team === faction);
     const callsigns = faction === 'TATMADAW' ? TATMADAW_CALLSIGNS : EAO_CALLSIGNS;
+    const roleRoster = faction === 'TATMADAW' ? TATMADAW_ROLE_ROSTER : EAO_ROLE_ROSTER;
 
     for (let i = 0; i < count; i++) {
-      const role = SQUAD_ROLE_ROSTER[i % SQUAD_ROLE_ROSTER.length];
+      const role = roleRoster[i % roleRoster.length];
       const route =
         mapDef.patrolRoutes[(i + (faction === 'TATMADAW' ? 2 : 0)) % mapDef.patrolRoutes.length];
       const sp = spawns[i % spawns.length];
       const rig = new OperatorRigVisual(this.assets, faction, isAllyToPlayer, role);
       this.sceneRoot.add(rig.root);
 
-      const jitterX = ((i % 3) - 1) * 3.8;
-      const jitterZ = Math.floor(i / 3) * (faction === 'TATMADAW' ? 3.8 : -3.8);
-      const rawX = isAllyToPlayer
-        ? sp.pos[0] + jitterX
-        : route.waypoints[i % route.waypoints.length][0] + jitterX * 0.5;
-      const rawZ = isAllyToPlayer
-        ? sp.pos[2] + jitterZ
-        : route.waypoints[i % route.waypoints.length][2] + jitterZ * 0.5;
+      const col = (i % 5) - 2;
+      const rank = Math.floor(i / 5);
+      const jitterX = col * 4.4 + (rank % 2) * 1.4;
+      const jitterZ = rank * (faction === 'TATMADAW' ? 4.2 : -4.2);
+      const wpAnchor = route.waypoints[(i + rank) % route.waypoints.length];
+      const rawX = isAllyToPlayer ? sp.pos[0] + jitterX : wpAnchor[0] + jitterX * 0.75;
+      const rawZ = isAllyToPlayer ? sp.pos[2] + jitterZ : wpAnchor[2] + jitterZ * 0.75;
       const groundY = sampleWalkableSurfaceHeight(rawX, rawZ);
       const startPos = new THREE.Vector3(rawX, groundY, rawZ);
 
       rig.root.position.copy(startPos);
 
-      const maxHp = role === 'HEAVY' ? 115 : role === 'SUPPORT' ? 105 : 100;
+      const maxHp = role === 'HEAVY' ? 115 : role === 'SUPPORT' || role === 'AIR_FORCE' ? 105 : 100;
       const magCapacity = role === 'SUPPORT' ? 60 : 30;
       const fireSound: SoundId =
         role === 'SUPPORT'
@@ -176,10 +226,13 @@ export class EnemyAISystem {
         coverTarget: null,
         coverCrouch: false,
         fireCooldown: 0.35 + Math.random() * 0.45,
+        rocketCooldown: 3.5 + Math.random() * 4.5,
         burstRemaining: 0,
         reactionTimer: 0.28,
         reloadTimer: 0,
         respawnTimer: 0,
+        perceptionTimer: (i % 5) * 0.03,
+        cachedTarget: null,
         kills: 0,
         deaths: 0,
       });
@@ -191,6 +244,10 @@ export class EnemyAISystem {
       this.sceneRoot.remove(b.rig.root);
     }
     this.bots.length = 0;
+  }
+
+  public hasAliveEaoAirForce(): boolean {
+    return this.bots.some((b) => b.faction === 'EAO' && b.role === 'AIR_FORCE' && b.state !== 'DEAD');
   }
 
   public notifySoundStimulus(
@@ -215,7 +272,8 @@ export class EnemyAISystem {
     _region: HitboxRegion,
     attackerPos: THREE.Vector3,
     mapDef: TacticalMapDefinition,
-    physics: PhysicsWorld
+    physics: PhysicsWorld,
+    explosiveBlastOrigin?: THREE.Vector3
   ): { fatal: boolean } {
     if (bot.state === 'DEAD') return { fatal: false };
 
@@ -226,6 +284,9 @@ export class EnemyAISystem {
       bot.state = 'DEAD';
       bot.deaths += 1;
       bot.respawnTimer = 4.5;
+      if (explosiveBlastOrigin) {
+        bot.rig.triggerExplosiveBlast(explosiveBlastOrigin);
+      }
       return { fatal: true };
     }
 
@@ -341,20 +402,33 @@ export class EnemyAISystem {
       botCallsign: string,
       botFaction: FactionId
     ) => void,
-    onBotKilledBot?: (killer: EnemyBot, victim: EnemyBot, headshot: boolean) => void
+    onBotKilledBot?: (killer: EnemyBot, victim: EnemyBot, headshot: boolean) => void,
+    onBotLaunchRocket?: (
+      origin: THREE.Vector3,
+      dir: THREE.Vector3,
+      faction: FactionId,
+      callsign: string
+    ) => void
   ): void {
     for (const bot of this.bots) {
       if (bot.state === 'DEAD') {
-        bot.respawnTimer -= dt;
+        // Permanent KIA: once a soldier is dead, he NEVER revives!
         bot.rig.updateAnimation(dt, bot.pos, bot.yaw, 0, false, true, false, false);
-        if (bot.respawnTimer <= 0) {
-          this.respawnBot(bot, playerEyePos, mapDef);
-        }
         continue;
       }
 
       bot.fireCooldown = Math.max(0, bot.fireCooldown - dt);
-      const target = this.acquireBestTarget(bot, playerEyePos, playerAlive, physics);
+      bot.rocketCooldown = Math.max(0, bot.rocketCooldown - dt);
+      bot.perceptionTimer -= dt;
+      if (
+        bot.perceptionTimer <= 0 ||
+        (bot.cachedTarget?.bot && bot.cachedTarget.bot.state === 'DEAD') ||
+        (bot.cachedTarget?.kind === 'PLAYER' && !playerAlive)
+      ) {
+        bot.perceptionTimer = 0.12 + (Math.random() * 0.04);
+        bot.cachedTarget = this.acquireBestTarget(bot, playerEyePos, playerAlive, physics);
+      }
+      const target = bot.cachedTarget;
 
       let moveSpeed = 0;
 
@@ -387,7 +461,10 @@ export class EnemyAISystem {
             break;
           }
           moveSpeed = this.steerToward(bot, bot.investigateTarget, 4.1, dt, physics);
-          if (Math.hypot(bot.pos.x - bot.investigateTarget.x, bot.pos.z - bot.investigateTarget.z) < 2.2) {
+          if (
+            Math.hypot(bot.pos.x - bot.investigateTarget.x, bot.pos.z - bot.investigateTarget.z) <
+            2.2
+          ) {
             bot.investigateTarget = null;
             bot.state = 'PATROL';
           }
@@ -448,6 +525,26 @@ export class EnemyAISystem {
           }
 
           bot.reactionTimer = Math.max(0, bot.reactionTimer - dt);
+
+          // HEAVY Role Soldiers Fire Physical 3D RPG-7 Rockets that Explode Vehicles & Soldiers!
+          if (
+            bot.role === 'HEAVY' &&
+            bot.rocketCooldown <= 0 &&
+            bot.reactionTimer <= 0 &&
+            target.distance >= 12.0 &&
+            onBotLaunchRocket
+          ) {
+            const muzzle = new THREE.Vector3(bot.pos.x, bot.pos.y + 1.44, bot.pos.z);
+            const aimFeet = new THREE.Vector3(target.eyePos.x, target.eyePos.y - 0.65, target.eyePos.z);
+            const dir = aimFeet.sub(muzzle).normalize();
+            bot.rig.triggerMuzzleFlash();
+            audio.play3D('rpg_launch', muzzle, 1.15, 8.0, 150.0, 0.03);
+            onBotLaunchRocket(muzzle, dir, bot.faction, bot.callsign);
+            bot.rocketCooldown = 8.5 + Math.random() * 4.5;
+            bot.fireCooldown = 1.4;
+            break;
+          }
+
           if (bot.reactionTimer <= 0 && bot.fireCooldown <= 0) {
             if (bot.burstRemaining <= 0) {
               bot.burstRemaining =
@@ -473,7 +570,6 @@ export class EnemyAISystem {
         }
       }
 
-      // Snap bot feet smoothly to continuous 3D terrain & wooden bridges
       const targetGroundY = sampleWalkableSurfaceHeight(bot.pos.x, bot.pos.z);
       bot.pos.y = THREE.MathUtils.damp(bot.pos.y, targetGroundY, 18.0, dt);
 
@@ -500,7 +596,6 @@ export class EnemyAISystem {
     let goalX = target.x;
     let goalZ = target.z;
 
-    // Route soldiers across the nearest wooden bridge if target is on the opposite side of the river
     const riverAtBot = sampleRiverCenterX(bot.pos.z);
     const riverAtTarget = sampleRiverCenterX(goalZ);
     const botSide = bot.pos.x - riverAtBot;
@@ -509,7 +604,10 @@ export class EnemyAISystem {
       const northDist = Math.abs(bot.pos.z - LANDMARKS.NORTH_BRIDGE_Z);
       const southDist = Math.abs(bot.pos.z - LANDMARKS.SOUTH_BRIDGE_Z);
       const bridgeZ = northDist < southDist ? LANDMARKS.NORTH_BRIDGE_Z : LANDMARKS.SOUTH_BRIDGE_Z;
-      if (Math.abs(bot.pos.z - bridgeZ) > 2.4 || Math.abs(bot.pos.x - sampleRiverCenterX(bridgeZ)) > 8.5) {
+      if (
+        Math.abs(bot.pos.z - bridgeZ) > 2.4 ||
+        Math.abs(bot.pos.x - sampleRiverCenterX(bridgeZ)) > 8.5
+      ) {
         goalX = sampleRiverCenterX(bridgeZ);
         goalZ = bridgeZ;
       }
@@ -559,7 +657,8 @@ export class EnemyAISystem {
     const muzzlePos = new THREE.Vector3(bot.pos.x, bot.pos.y + 1.38, bot.pos.z);
     audio.play3D(bot.fireSound, muzzlePos, 0.78, 6.0, 125.0, 0.05);
 
-    const roleAccuracyBonus = bot.role === 'SQUAD_LEADER' ? 0.85 : bot.role === 'SUPPORT' ? 1.15 : 1.0;
+    const roleAccuracyBonus =
+      bot.role === 'SQUAD_LEADER' ? 0.85 : bot.role === 'SUPPORT' ? 1.15 : 1.0;
     const spread = (0.03 + Math.min(0.055, target.distance * 0.0009)) * roleAccuracyBonus;
     const aimPoint = target.eyePos.clone().add(
       new THREE.Vector3(
@@ -597,32 +696,26 @@ export class EnemyAISystem {
     }
   }
 
-  private respawnBot(
-    bot: EnemyBot,
-    _playerPos: THREE.Vector3,
-    mapDef: TacticalMapDefinition
-  ): void {
-    const teamSpawns = mapDef.spawns.filter((s) => s.team === bot.faction);
-    const sp = teamSpawns[Math.floor(Math.random() * teamSpawns.length)] ?? mapDef.spawns[0];
-    const rx = sp.pos[0] + (Math.random() - 0.5) * 5.0;
-    const rz = sp.pos[2] + (Math.random() - 0.5) * 4.0;
-    bot.pos.set(rx, sampleWalkableSurfaceHeight(rx, rz), rz);
-    bot.yaw = sp.yaw;
-    bot.hp = bot.maxHp;
-    bot.ammoInMag = bot.magCapacity;
-    bot.crouched = false;
-    bot.state = 'PATROL';
-  }
-
-  public getSquadAliveCounts(): { alliesAlive: number; enemiesAlive: number } {
+  public getSquadAliveCounts(): {
+    alliesAlive: number;
+    alliesTotal: number;
+    enemiesAlive: number;
+    enemiesTotal: number;
+  } {
     let alliesAlive = 0;
+    let alliesTotal = 0;
     let enemiesAlive = 0;
+    let enemiesTotal = 0;
     for (const b of this.bots) {
-      if (b.state === 'DEAD') continue;
-      if (b.isAllyToPlayer) alliesAlive++;
-      else enemiesAlive++;
+      if (b.isAllyToPlayer) {
+        alliesTotal++;
+        if (b.state !== 'DEAD') alliesAlive++;
+      } else {
+        enemiesTotal++;
+        if (b.state !== 'DEAD') enemiesAlive++;
+      }
     }
-    return { alliesAlive, enemiesAlive };
+    return { alliesAlive, alliesTotal, enemiesAlive, enemiesTotal };
   }
 
   public getFriendlySquadRoles(): SquadRoleMemberStatus[] {

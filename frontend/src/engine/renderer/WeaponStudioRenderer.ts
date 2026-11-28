@@ -1,7 +1,8 @@
 import * as THREE from 'three';
-import type { WeaponId } from '../../contracts/game.contracts';
+import type { FactionId, SoldierRole, WeaponId } from '../../contracts/game.contracts';
 import type { AssetRegistry } from './AssetRegistry';
 import { ALL_WEAPON_IDS } from '../weapons/WeaponRegistry';
+import { OperatorRigVisual } from '../combat/OperatorRigVisual';
 
 /**
  * Studio PBR 3-Point Rim-Lit Weapon Photograph Generator & Live 360° 3D Turntable Inspector.
@@ -64,8 +65,12 @@ class WeaponStudioService {
       for (const wId of ALL_WEAPON_IDS) {
         weaponHolder.clear();
         const model = assets.cloneWeaponModel(wId);
-        // Orient weapon in crisp left-facing studio side profile (barrel left, stock right, slight 3D depth angle)
-        model.rotation.set(0.05, -Math.PI * 0.5 + 0.12, 0.02);
+        // Orient weapon in crisp left-facing studio side profile (isometric 3/4 view for UAV quadcopter drone)
+        if (wId === 'drone_bomber') {
+          model.rotation.set(0.38, -0.62, 0.06);
+        } else {
+          model.rotation.set(0.05, -Math.PI * 0.5 + 0.12, 0.02);
+        }
         weaponHolder.add(model);
         weaponHolder.updateMatrixWorld(true);
 
@@ -256,6 +261,205 @@ class WeaponStudioService {
     } catch {
       return {
         setWeapon: () => {},
+        dispose: () => {},
+      };
+    }
+  }
+
+  /**
+   * Mounts a Live 60 FPS 360° 3D Human Soldier Inspector on the Deploy Command Hub!
+   * Renders the full 11-bone articulated 3D human soldier (Myanmar Army or EAO Forces)
+   * with live breathing, two-handed weapon aiming, and optional patrol-gait preview.
+   */
+  public mountInteractiveSoldierInspector(
+    canvas: HTMLCanvasElement,
+    initialFaction: FactionId,
+    initialRole: SoldierRole,
+    assets: AssetRegistry
+  ): {
+    setSoldier: (faction: FactionId, role: SoldierRole) => void;
+    setWalking: (walking: boolean) => void;
+    dispose: () => void;
+  } {
+    let renderer: THREE.WebGLRenderer | null = null;
+    let rafId = 0;
+    let disposed = false;
+
+    let yaw = 0.42;
+    let pitch = 0.06;
+    let zoomFactor = 1.0;
+    let dragging = false;
+    let lastX = 0;
+    let lastY = 0;
+    let walking = false;
+    let simDist = 0;
+
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(34, 4 / 5, 0.1, 25);
+    const stageGroup = new THREE.Group();
+    scene.add(stageGroup);
+
+    // Subtle circular tactical turntable pedestal beneath soldier's boots
+    const pedGeo = new THREE.CylinderGeometry(0.68, 0.74, 0.05, 32);
+    const pedMat = new THREE.MeshStandardMaterial({
+      color: 0x1e2630,
+      metalness: 0.45,
+      roughness: 0.62,
+    });
+    const pedestal = new THREE.Mesh(pedGeo, pedMat);
+    pedestal.position.y = -0.945;
+    pedestal.receiveShadow = true;
+    stageGroup.add(pedestal);
+
+    let activeRig: OperatorRigVisual | null = null;
+    let currentKey = '';
+
+    const rebuildSoldier = (faction: FactionId, role: SoldierRole): void => {
+      if (!assets.isLoaded) return;
+      const nextKey = `${faction}_${role}`;
+      if (activeRig && currentKey === nextKey) return;
+      if (activeRig) {
+        stageGroup.remove(activeRig.root);
+      }
+      activeRig = new OperatorRigVisual(assets, faction, false, role);
+      stageGroup.add(activeRig.root);
+      currentKey = nextKey;
+    };
+
+    try {
+      renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.22;
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+      if (assets.isLoaded) {
+        scene.environment = assets.buildEnvironmentMap(renderer);
+      }
+
+      const hemi = new THREE.HemisphereLight(0xdbeafe, 0x2d3f24, 1.15);
+      const key = new THREE.DirectionalLight(0xfff4e0, 3.2);
+      key.position.set(2.4, 3.8, 2.8);
+      key.castShadow = true;
+      const rim = new THREE.DirectionalLight(0x8ec5ff, 2.1);
+      rim.position.set(-2.6, 2.4, -2.4);
+      const fill = new THREE.DirectionalLight(0xcfe8b4, 1.0);
+      fill.position.set(-1.8, 0.8, 2.2);
+      scene.add(hemi, key, rim, fill);
+
+      rebuildSoldier(initialFaction, initialRole);
+
+      const onDown = (e: PointerEvent): void => {
+        dragging = true;
+        lastX = e.clientX;
+        lastY = e.clientY;
+        canvas.setPointerCapture(e.pointerId);
+      };
+      const onMove = (e: PointerEvent): void => {
+        if (!dragging) return;
+        const dx = e.clientX - lastX;
+        const dy = e.clientY - lastY;
+        lastX = e.clientX;
+        lastY = e.clientY;
+        yaw += dx * 0.012;
+        pitch = THREE.MathUtils.clamp(pitch + dy * 0.007, -0.35, 0.45);
+      };
+      const onUp = (e: PointerEvent): void => {
+        dragging = false;
+        if (canvas.hasPointerCapture(e.pointerId)) {
+          canvas.releasePointerCapture(e.pointerId);
+        }
+      };
+      const onWheel = (e: WheelEvent): void => {
+        e.preventDefault();
+        zoomFactor = THREE.MathUtils.clamp(zoomFactor + (e.deltaY > 0 ? 0.08 : -0.08), 0.65, 1.45);
+      };
+
+      canvas.addEventListener('pointerdown', onDown);
+      canvas.addEventListener('pointermove', onMove);
+      canvas.addEventListener('pointerup', onUp);
+      canvas.addEventListener('wheel', onWheel, { passive: false });
+
+      let prevTs = performance.now();
+      let desiredFaction = initialFaction;
+      let desiredRole = initialRole;
+
+      const loop = (now: number): void => {
+        if (disposed || !renderer) return;
+        const dt = Math.min(0.05, Math.max(0.001, (now - prevTs) / 1000));
+        prevTs = now;
+
+        if (!activeRig && assets.isLoaded) {
+          scene.environment = assets.buildEnvironmentMap(renderer);
+          rebuildSoldier(desiredFaction, desiredRole);
+        }
+
+        const w = Math.max(1, canvas.clientWidth);
+        const h = Math.max(1, canvas.clientHeight);
+        if (
+          canvas.width !== Math.floor(w * renderer.getPixelRatio()) ||
+          canvas.height !== Math.floor(h * renderer.getPixelRatio())
+        ) {
+          renderer.setSize(w, h, false);
+          camera.aspect = w / h;
+          camera.updateProjectionMatrix();
+        }
+
+        if (!dragging) {
+          yaw += dt * 0.35;
+        }
+
+        if (activeRig) {
+          const speed = walking ? 3.2 : 0;
+          simDist += speed * dt;
+          // Feed synthetic ground-displacement along Z for stride-locked gait, then reset root Pos to pedestal!
+          activeRig.updateAnimation(
+            dt,
+            new THREE.Vector3(0, -0.92, -simDist),
+            0,
+            speed,
+            false,
+            false,
+            true,
+            false
+          );
+          activeRig.root.position.set(0, -0.92, 0);
+        }
+
+        stageGroup.rotation.set(pitch, yaw, 0);
+        camera.position.set(0, 0.06, 3.15 * zoomFactor);
+        camera.lookAt(0, 0.02, 0);
+        renderer.render(scene, camera);
+        rafId = requestAnimationFrame(loop);
+      };
+      rafId = requestAnimationFrame(loop);
+
+      return {
+        setSoldier: (faction: FactionId, role: SoldierRole) => {
+          desiredFaction = faction;
+          desiredRole = role;
+          rebuildSoldier(faction, role);
+        },
+        setWalking: (w: boolean) => {
+          walking = w;
+        },
+        dispose: () => {
+          disposed = true;
+          cancelAnimationFrame(rafId);
+          canvas.removeEventListener('pointerdown', onDown);
+          canvas.removeEventListener('pointermove', onMove);
+          canvas.removeEventListener('pointerup', onUp);
+          canvas.removeEventListener('wheel', onWheel);
+          pedGeo.dispose();
+          pedMat.dispose();
+          renderer?.dispose();
+        },
+      };
+    } catch {
+      return {
+        setSoldier: () => {},
+        setWalking: () => {},
         dispose: () => {},
       };
     }

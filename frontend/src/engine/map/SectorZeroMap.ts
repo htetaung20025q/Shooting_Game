@@ -128,11 +128,12 @@ export function buildSectorZeroMapDefinition(): TacticalMapDefinition {
   const [cx, cz] = LANDMARKS.MILITARY_CAMP_CENTER;
   const cFloor = sampleTerrainHeight(cx, cz);
 
-  // 4 Olive Military Canvas Tents
-  addPropOnGround('/assets/models/military_tent.glb', cx - 10, cz - 11, 0.05, [2.6, 1.5, 3.6], [0, 1.5, 0]);
-  addPropOnGround('/assets/models/military_tent.glb', cx + 8, cz - 11, -0.04, [2.6, 1.5, 3.6], [0, 1.5, 0]);
-  addPropOnGround('/assets/models/military_tent.glb', cx + 14, cz + 4, 1.57, [2.6, 1.5, 3.6], [0, 1.5, 0]);
-  addPropOnGround('/assets/models/military_tent.glb', cx + 14, cz + 14, 1.57, [2.6, 1.5, 3.6], [0, 1.5, 0]);
+  // 4 Olive Military Canvas Tents (destructible by Heavy Launchers & Drone Bombs)
+  const tentDestructible = { hp: 95, explosive: false } as const;
+  addPropOnGround('/assets/models/military_tent.glb', cx - 10, cz - 11, 0.05, [2.6, 1.5, 3.6], [0, 1.5, 0], 0, tentDestructible);
+  addPropOnGround('/assets/models/military_tent.glb', cx + 8, cz - 11, -0.04, [2.6, 1.5, 3.6], [0, 1.5, 0], 0, tentDestructible);
+  addPropOnGround('/assets/models/military_tent.glb', cx + 14, cz + 4, 1.57, [2.6, 1.5, 3.6], [0, 1.5, 0], 0, tentDestructible);
+  addPropOnGround('/assets/models/military_tent.glb', cx + 14, cz + 14, 1.57, [2.6, 1.5, 3.6], [0, 1.5, 0], 0, tentDestructible);
 
   // Walkable Timber Sniper Watchtower + Stepped Ramp up to +4.2m Overwatch Platform!
   const twX = cx - 14;
@@ -169,12 +170,15 @@ export function buildSectorZeroMapDefinition(): TacticalMapDefinition {
   addBlock([cx + 5.0, cFloor + 1.85, cz + 10.7], [6.0, 3.5, 0.4], 'timber');
   addBlock([cx, cFloor + 3.7, cz + 15], [16.8, 0.3, 9.8], 'corrugated');
 
-  // Camp Motor Pool & Defensive Perimeter
-  addPropOnGround('/assets/models/apc_vehicle.glb', cx - 2, cz + 1, -0.45, [1.35, 1.18, 3.25], [0, 1.18, 0]);
-  addPropOnGround('/assets/models/military_truck.glb', cx - 18, cz - 2, 0.32, [1.28, 1.45, 3.15], [0, 1.45, 0]);
-  addPropOnGround('/assets/models/military_truck.glb', cx + 3, cz - 22, -1.25, [1.28, 1.45, 3.15], [0, 1.45, 0]);
-  addPropOnGround('/assets/models/shipping_container.glb', cx + 19, cz - 7, 0.15, [1.22, 1.3, 3.02], [0, 1.3, 0]);
-  addPropOnGround('/assets/models/shipping_container.glb', cx - 21, cz - 14, -0.2, [1.22, 1.3, 3.02], [0, 1.3, 0]);
+  // Camp Motor Pool & Defensive Perimeter (Heavy Launchers & Drone Bombs blow up APCs, Trucks & Containers!)
+  const apcDestructible = { hp: 155, explosive: true, explosionRadius: 11.5, explosionDamage: 165 } as const;
+  const truckDestructible = { hp: 130, explosive: true, explosionRadius: 10.5, explosionDamage: 155 } as const;
+  const containerDestructible = { hp: 200, explosive: true, explosionRadius: 9.0, explosionDamage: 135 } as const;
+  addPropOnGround('/assets/models/apc_vehicle.glb', cx - 2, cz + 1, -0.45, [1.35, 1.18, 3.25], [0, 1.18, 0], 0, apcDestructible);
+  addPropOnGround('/assets/models/military_truck.glb', cx - 18, cz - 2, 0.32, [1.28, 1.45, 3.15], [0, 1.45, 0], 0, truckDestructible);
+  addPropOnGround('/assets/models/military_truck.glb', cx + 3, cz - 22, -1.25, [1.28, 1.45, 3.15], [0, 1.45, 0], 0, truckDestructible);
+  addPropOnGround('/assets/models/shipping_container.glb', cx + 19, cz - 7, 0.15, [1.22, 1.3, 3.02], [0, 1.3, 0], 0, containerDestructible);
+  addPropOnGround('/assets/models/shipping_container.glb', cx - 21, cz - 14, -0.2, [1.22, 1.3, 3.02], [0, 1.3, 0], 0, containerDestructible);
 
   // ==========================================================================
   // 4. Ancient Mossy Brick Jungle Ruins (Central-South Clearing X: +24, Z: +46)
@@ -210,12 +214,14 @@ export function buildSectorZeroMapDefinition(): TacticalMapDefinition {
       bz,
       brot,
       swapAxes ? [0.48, 0.56, 1.45] : [1.45, 0.56, 0.48],
-      [0, 0.56, 0]
+      [0, 0.56, 0],
+      0,
+      { hp: 135, explosive: false }
     );
   }
 
-  // Ambush APC on main jungle road
-  addPropOnGround('/assets/models/apc_vehicle.glb', -18, 25, 1.32, [1.35, 1.18, 3.25], [0, 1.18, 0]);
+  // Ambush APC on main jungle road (explodes violently when hit by Heavy Launchers / Drone Bombs!)
+  addPropOnGround('/assets/models/apc_vehicle.glb', -18, 25, 1.32, [1.35, 1.18, 3.25], [0, 1.18, 0], 0, apcDestructible);
 
   // Hero Collider Trees near key tactical firefights (thousands more rendered via GPU InstancedMesh!)
   const heroTrees: ReadonlyArray<readonly [number, number, number]> = [
@@ -316,14 +322,38 @@ export function buildSectorZeroMapDefinition(): TacticalMapDefinition {
     blocks,
     props,
     spawns: [
-      // Myanmar Army (TATMADAW) deploys from Forward Military Camp (East Clearing)
-      { team: 'TATMADAW', pos: [cx + 4, sampleTerrainHeight(cx + 4, cz + 6) + 0.2, cz + 6], yaw: Math.PI * 0.5 },
-      { team: 'TATMADAW', pos: [cx - 6, sampleTerrainHeight(cx - 6, cz - 4) + 0.2, cz - 4], yaw: Math.PI * 0.5 },
-      { team: 'TATMADAW', pos: [cx + 8, sampleTerrainHeight(cx + 8, cz - 16) + 0.2, cz - 16], yaw: Math.PI * 0.6 },
-      // EAO Forces deploy from Rural Teak Village & Forest Ridge (West Valley)
-      { team: 'EAO', pos: [vx - 6, sampleTerrainHeight(vx - 6, vz + 2) + 0.2, vz + 2], yaw: -Math.PI * 0.5 },
-      { team: 'EAO', pos: [vx + 4, sampleTerrainHeight(vx + 4, vz - 6) + 0.2, vz - 6], yaw: -Math.PI * 0.5 },
-      { team: 'EAO', pos: [vx - 8, sampleTerrainHeight(vx - 8, vz + 14) + 0.2, vz + 14], yaw: -Math.PI * 0.55 },
+      // Myanmar Army (TATMADAW) forward staging east of River Bridge & Military Camp
+      {
+        team: 'TATMADAW',
+        pos: [southBridgeX + 24, sampleTerrainHeight(southBridgeX + 24, 24) + 0.2, 24],
+        yaw: Math.PI * 0.5,
+      },
+      {
+        team: 'TATMADAW',
+        pos: [cx - 12, sampleTerrainHeight(cx - 12, cz + 6) + 0.2, cz + 6],
+        yaw: Math.PI * 0.55,
+      },
+      {
+        team: 'TATMADAW',
+        pos: [cx + 4, sampleTerrainHeight(cx + 4, cz - 6) + 0.2, cz - 6],
+        yaw: Math.PI * 0.5,
+      },
+      // EAO Forces forward staging at Teak Village East Edge overlooking River Bridge
+      {
+        team: 'EAO',
+        pos: [vx + 18, sampleTerrainHeight(vx + 18, vz + 6) + 0.2, vz + 6],
+        yaw: -Math.PI * 0.5,
+      },
+      {
+        team: 'EAO',
+        pos: [vx + 4, sampleTerrainHeight(vx + 4, vz - 4) + 0.2, vz - 4],
+        yaw: -Math.PI * 0.5,
+      },
+      {
+        team: 'EAO',
+        pos: [vx - 6, sampleTerrainHeight(vx - 6, vz + 10) + 0.2, vz + 10],
+        yaw: -Math.PI * 0.52,
+      },
       // Free-For-All Perimeter Forest Spawns
       { team: 'FFA', pos: [rx, sampleTerrainHeight(rx, rz + 10) + 0.2, rz + 10], yaw: 0 },
       { team: 'FFA', pos: [58, sampleTerrainHeight(58, -76) + 0.2, -76], yaw: 0.4 },
