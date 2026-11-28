@@ -293,7 +293,7 @@ export class NPCController {
         x: this.vip.pos.x,
         z: this.vip.pos.z,
         yaw: this.vip.yaw,
-        type: 'ALLY',
+        type: 'VIP',
         label: this.vip.spec.callsign,
       });
       out.push({
@@ -301,8 +301,8 @@ export class NPCController {
         x: this.vip.extractionPos.x,
         z: this.vip.extractionPos.z,
         yaw: 0,
-        type: 'OBJECTIVE',
-        label: 'EXTRACT',
+        type: 'EXTRACT',
+        label: 'EXTRACT LZ',
       });
     }
     if (this.defenseTarget && this.defenseTarget.hp > 0) {

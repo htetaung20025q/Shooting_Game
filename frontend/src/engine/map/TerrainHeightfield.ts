@@ -15,6 +15,22 @@ export const LANDMARKS = {
   SOUTH_BRIDGE_Z: 28,
 } as const;
 
+// War-Torn Artillery & Mortar Shell Craters [x, z, radiusMeters, depthMeters] across No-Man's-Land & Bridgeheads
+export const BATTLE_CRATERS: ReadonlyArray<readonly [number, number, number, number]> = [
+  [-24, 24, 3.8, 0.52],
+  [-14, 31, 3.2, 0.44],
+  [9, 25, 3.6, 0.48],
+  [18, 19, 3.1, 0.42],
+  [31, -8, 4.0, 0.55],
+  [26, -22, 3.4, 0.46],
+  [-19, -31, 3.5, 0.46],
+  [7, -38, 3.3, 0.44],
+  [16, 39, 3.6, 0.48],
+  [33, 49, 3.2, 0.42],
+  [-32, 12, 3.0, 0.4],
+  [41, 6, 3.5, 0.46],
+];
+
 function hash2D(ix: number, iz: number): number {
   const n = Math.sin(ix * 127.1 + iz * 311.7) * 43758.5453123;
   return n - Math.floor(n);
@@ -130,6 +146,16 @@ export function sampleTerrainHeight(x: number, z: number): number {
     const bankRipple = (fbm2D(x * 0.12, z * 0.12, 2) - 0.5) * 0.18;
     const bedDepth = -1.42 + bankRipple;
     h = THREE.MathUtils.lerp(h, bedDepth, channelProfile);
+  }
+
+  // 7. War-Torn Artillery Shell Craters (raised earthen blast lip + concave impact bowl)
+  for (const [cx, cz, rad, depth] of BATTLE_CRATERS) {
+    const d = Math.hypot(x - cx, z - cz);
+    if (d < rad * 1.45) {
+      const bowl = 1 - smoothstep(0, rad * 0.88, d);
+      const rim = Math.exp(-Math.pow((d - rad * 0.96) / (rad * 0.28), 2)) * (depth * 0.34);
+      h += rim - bowl * depth;
+    }
   }
 
   return h;
@@ -253,6 +279,37 @@ export function buildCompiledTerrain(): CompiledTerrainData {
       r = THREE.MathUtils.lerp(r, 0.62, dirtWeight);
       g = THREE.MathUtils.lerp(g, 0.43, dirtWeight);
       b = THREE.MathUtils.lerp(b, 0.29, dirtWeight);
+
+      // Muddy heavy-vehicle convoy tire ruts along the main road
+      const rutDualTrack = Math.exp(-Math.pow((roadDist - 1.25) / 0.52, 2)) * (1 - smoothstep(3.2, 4.5, roadDist));
+      r = THREE.MathUtils.lerp(r, 0.29, rutDualTrack * 0.75);
+      g = THREE.MathUtils.lerp(g, 0.21, rutDualTrack * 0.75);
+      b = THREE.MathUtils.lerp(b, 0.14, rutDualTrack * 0.75);
+
+      // War-Ground Churned Combat Mud & Scorched Artillery Ash/Charcoal Splatting
+      const southBrgDist = Math.hypot(wx - sampleRiverCenterX(LANDMARKS.SOUTH_BRIDGE_Z), wz - LANDMARKS.SOUTH_BRIDGE_Z);
+      const northBrgDist = Math.hypot(wx - sampleRiverCenterX(LANDMARKS.NORTH_BRIDGE_Z), wz - LANDMARKS.NORTH_BRIDGE_Z);
+      const warCorridorMud = Math.max(
+        (1 - smoothstep(9, 26, southBrgDist)) * 0.68,
+        (1 - smoothstep(9, 24, northBrgDist)) * 0.62
+      ) * fbm2D(wx * 0.16 + 7.2, wz * 0.16 - 3.9, 3);
+      r = THREE.MathUtils.lerp(r, 0.31, warCorridorMud);
+      g = THREE.MathUtils.lerp(g, 0.24, warCorridorMud);
+      b = THREE.MathUtils.lerp(b, 0.17, warCorridorMud);
+
+      for (const [cx, cz, rad] of BATTLE_CRATERS) {
+        const cd = Math.hypot(wx - cx, wz - cz);
+        if (cd < rad * 1.55) {
+          const scorch = 1 - smoothstep(rad * 0.2, rad * 1.5, cd);
+          const ashCore = 1 - smoothstep(0, rad * 0.7, cd);
+          r = THREE.MathUtils.lerp(r, 0.18, scorch * 0.85);
+          g = THREE.MathUtils.lerp(g, 0.15, scorch * 0.85);
+          b = THREE.MathUtils.lerp(b, 0.13, scorch * 0.85);
+          r = THREE.MathUtils.lerp(r, 0.09, ashCore * 0.7);
+          g = THREE.MathUtils.lerp(g, 0.08, ashCore * 0.7);
+          b = THREE.MathUtils.lerp(b, 0.07, ashCore * 0.7);
+        }
+      }
 
       // Wet muddy riverbank & silt bed
       const riverWeight = 1 - smoothstep(5.5, 13.5, Math.abs(wx - sampleRiverCenterX(wz)));

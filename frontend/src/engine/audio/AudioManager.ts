@@ -1,0 +1,382 @@
+import * as THREE from 'three';
+import type { FactionId, GameSettings } from '../../contracts/game.contracts';
+import { AudioAssetRegistry } from './AudioAssetRegistry';
+import { MissionAudioController } from './MissionAudioController';
+import { MusicManager } from './MusicManager';
+import { RadioCommunicationManager } from './RadioCommunicationManager';
+import { subtitleManagerSingleton, type SubtitleManager } from './SubtitleManager';
+import { VoiceEventController } from './VoiceEventController';
+import { VoiceManager } from './VoiceManager';
+
+export const CORE_SOUND_IDS = [
+  'ar_fire',
+  'ma1_fire',
+  'ak_fire',
+  'lmg_fire',
+  'pkm_fire',
+  'rpg_launch',
+  'm79_thump',
+  'smg_fire',
+  'sniper_fire',
+  'svd_fire',
+  'shotgun_fire',
+  'pistol_fire',
+  'glock_fire',
+  'reload_mag_out',
+  'reload_mag_in',
+  'reload_bolt',
+  'dry_fire',
+  'shell_casing',
+  'step_concrete_1',
+  'step_concrete_2',
+  'step_metal_1',
+  'step_dirt_1',
+  'impact_concrete',
+  'impact_metal',
+  'impact_flesh',
+  'hitmarker',
+  'headshot',
+  'explosion',
+  'drone_buzz',
+  'bomb_whistle',
+  'ambience_urban',
+  'weapon_switch',
+] as const;
+
+export type SoundId = (typeof CORE_SOUND_IDS)[number];
+
+const MAX_SIMULTANEOUS_SOURCES = 24;
+
+function soundUrlFor(id: SoundId): string {
+  if (id === 'weapon_switch') return '/assets/audio/weapon_switch.mp3';
+  return `/assets/audio/${id}.wav`;
+}
+
+/**
+ * Unified 6-Bus WebAudio Architecture (AudioManager):
+ * - Separates Master, Music, Voice, Radio, Weapon SFX, and Environment buses.
+ * - Enforces MAX_SIMULTANEOUS_SOURCES voice-stealing limiter for stable 60 FPS performance.
+ * - Coordinates AudioAssetRegistry, MusicManager, VoiceManager, RadioCommunicationManager,
+ *   VoiceEventController, MissionAudioController, and SubtitleManager cleanly.
+ */
+export class AudioManager {
+  public readonly assetRegistry = new AudioAssetRegistry(64);
+  public readonly subtitles: SubtitleManager = subtitleManagerSingleton;
+  public readonly radioManager: RadioCommunicationManager;
+  public readonly voiceManager: VoiceManager;
+  public readonly musicManager: MusicManager;
+  public readonly voiceEvents: VoiceEventController;
+  public readonly missionAudio: MissionAudioController;
+
+  private ctx: AudioContext | null = null;
+  private masterGain: GainNode | null = null;
+  private musicGain: GainNode | null = null;
+  private voiceGain: GainNode | null = null;
+  private radioGain: GainNode | null = null;
+  private weaponGain: GainNode | null = null;
+  private environmentGain: GainNode | null = null;
+
+  private reverbConvolverIndoor: ConvolverNode | null = null;
+  private reverbConvolverOutdoor: ConvolverNode | null = null;
+  private indoorWetGain: GainNode | null = null;
+  private outdoorWetGain: GainNode | null = null;
+  private ambienceSource: AudioBufferSourceNode | null = null;
+
+  private readonly activeOneShots = new Set<AudioBufferSourceNode>();
+  private stepToggle = false;
+  private combatDucked = false;
+  private settings: GameSettings;
+  private activeFactionProvider: () => FactionId = () => 'TATMADAW';
+  private combatContextProvider: () => boolean = () => false;
+
+  public constructor(initialSettings: GameSettings) {
+    this.settings = initialSettings;
+    this.subtitles.setEnabled(initialSettings.subtitlesEnabled ?? true);
+
+    this.radioManager = new RadioCommunicationManager(this.assetRegistry, this.subtitles);
+    this.voiceManager = new VoiceManager(this.assetRegistry, this.radioManager, this.subtitles);
+    this.musicManager = new MusicManager(this.assetRegistry);
+
+    this.voiceEvents = new VoiceEventController(this.voiceManager, {
+      getAudioContext: () => this.ctx,
+      getVoiceBus: () => this.voiceGain,
+      getRadioBus: () => this.radioGain,
+      getPlayerFaction: () => this.activeFactionProvider(),
+      isInCombatContext: () => this.combatContextProvider(),
+    });
+
+    this.missionAudio = new MissionAudioController(this.musicManager, this.voiceManager, {
+      getAudioContext: () => this.ctx,
+      getMusicBus: () => this.musicGain,
+      getVoiceBus: () => this.voiceGain,
+      getRadioBus: () => this.radioGain,
+      setCombatAudioDucked: (ducked) => {
+        this.combatDucked = ducked;
+        this.applySettings(this.settings);
+      },
+    });
+  }
+
+  public bindContextProviders(
+    getFaction: () => FactionId,
+    isInCombat: () => boolean
+  ): void {
+    this.activeFactionProvider = getFaction;
+    this.combatContextProvider = isInCombat;
+  }
+
+  public async prefetchRawAudio(): Promise<void> {
+    const essentialUrls: string[] = [
+      ...CORE_SOUND_IDS.map((id) => soundUrlFor(id)),
+      '/assets/audio/radio_ptt_start.mp3',
+      '/assets/audio/radio_ptt_end.mp3',
+      '/assets/audio/radio_static_loop.mp3',
+      '/assets/audio/music/main_menu.mp3',
+      '/assets/audio/music/victory_stinger.mp3',
+    ];
+    await this.assetRegistry.prefetchEssentialUrls(essentialUrls);
+  }
+
+  public async unlockAndInit(): Promise<void> {
+    if (!this.ctx) {
+      if (typeof window === 'undefined' || !window.AudioContext) return;
+      this.ctx = new window.AudioContext();
+
+      this.masterGain = this.ctx.createGain();
+      this.musicGain = this.ctx.createGain();
+      this.voiceGain = this.ctx.createGain();
+      this.radioGain = this.ctx.createGain();
+      this.weaponGain = this.ctx.createGain();
+      this.environmentGain = this.ctx.createGain();
+      this.indoorWetGain = this.ctx.createGain();
+      this.outdoorWetGain = this.ctx.createGain();
+
+      this.reverbConvolverIndoor = this.ctx.createConvolver();
+      this.reverbConvolverIndoor.buffer = this.createImpulseResponse(0.55, 4.8);
+      this.reverbConvolverOutdoor = this.ctx.createConvolver();
+      this.reverbConvolverOutdoor.buffer = this.createImpulseResponse(1.15, 2.6);
+
+      // Route Weapon SFX through dry + indoor/outdoor convolution reverb
+      this.weaponGain.connect(this.masterGain);
+      this.weaponGain.connect(this.reverbConvolverIndoor);
+      this.weaponGain.connect(this.reverbConvolverOutdoor);
+      this.reverbConvolverIndoor.connect(this.indoorWetGain);
+      this.reverbConvolverOutdoor.connect(this.outdoorWetGain);
+      this.indoorWetGain.connect(this.masterGain);
+      this.outdoorWetGain.connect(this.masterGain);
+
+      // Route dedicated Music, 3D Voice, VHF Radio, and Environment buses to Master
+      this.musicGain.connect(this.masterGain);
+      this.voiceGain.connect(this.masterGain);
+      this.radioGain.connect(this.masterGain);
+      this.environmentGain.connect(this.masterGain);
+      this.masterGain.connect(this.ctx.destination);
+
+      this.indoorWetGain.gain.value = 0.05;
+      this.outdoorWetGain.gain.value = 0.16;
+
+      this.applySettings(this.settings);
+      await this.assetRegistry.decodePrefetchedEssentials(this.ctx);
+      this.startAmbienceLoop();
+    }
+
+    if (this.ctx.state === 'suspended') {
+      await this.ctx.resume();
+    }
+
+    if (this.ctx && this.musicGain && this.ctx.state === 'running') {
+      this.musicManager.syncAfterContextUnlock(this.ctx, this.musicGain);
+    }
+  }
+
+  public applySettings(settings: GameSettings): void {
+    this.settings = settings;
+    this.subtitles.setEnabled(settings.subtitlesEnabled ?? true);
+
+    if (!this.ctx || !this.masterGain) return;
+    const now = this.ctx.currentTime;
+    const duckMult = this.combatDucked ? 0.28 : 1.0;
+
+    const weaponVol = (settings.weaponVolume ?? settings.sfxVolume ?? 0.88) * duckMult;
+    const envVol = (settings.environmentVolume ?? settings.ambienceVolume ?? 0.6) * 0.45 * duckMult;
+    const musicVol = settings.musicVolume ?? 0.65;
+    const voiceVol = 0; // Spoken soldier voice audio disabled — text captions only
+    const radioVol = settings.radioVolume ?? 0.88;
+
+    this.masterGain.gain.setTargetAtTime(settings.masterVolume, now, 0.02);
+    this.musicGain?.gain.setTargetAtTime(musicVol, now, 0.04);
+    this.voiceGain?.gain.setTargetAtTime(voiceVol, now, 0.03);
+    this.radioGain?.gain.setTargetAtTime(radioVol, now, 0.03);
+    this.weaponGain?.gain.setTargetAtTime(weaponVol, now, 0.03);
+    this.environmentGain?.gain.setTargetAtTime(envVol, now, 0.05);
+  }
+
+  public step(dt: number): void {
+    this.voiceManager.advanceClock(dt);
+  }
+
+  public updateListener(camera: THREE.Camera, isIndoors: boolean): void {
+    if (!this.ctx) return;
+    const l = this.ctx.listener;
+    const pos = camera.position;
+    const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
+    const up = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion);
+
+    if ('positionX' in l) {
+      l.positionX.value = pos.x;
+      l.positionY.value = pos.y;
+      l.positionZ.value = pos.z;
+      l.forwardX.value = fwd.x;
+      l.forwardY.value = fwd.y;
+      l.forwardZ.value = fwd.z;
+      l.upX.value = up.x;
+      l.upY.value = up.y;
+      l.upZ.value = up.z;
+    } else {
+      (l as AudioListener).setPosition(pos.x, pos.y, pos.z);
+      (l as AudioListener).setOrientation(fwd.x, fwd.y, fwd.z, up.x, up.y, up.z);
+    }
+
+    if (this.indoorWetGain && this.outdoorWetGain) {
+      const now = this.ctx.currentTime;
+      this.indoorWetGain.gain.setTargetAtTime(isIndoors ? 0.28 : 0.03, now, 0.12);
+      this.outdoorWetGain.gain.setTargetAtTime(isIndoors ? 0.04 : 0.16, now, 0.12);
+    }
+  }
+
+  public play2D(soundId: SoundId, volume = 1.0, pitchJitter = 0.03): void {
+    const bus = this.isEnvironmentSound(soundId) ? this.environmentGain : this.weaponGain;
+    if (!this.ctx || !bus || this.ctx.state !== 'running') return;
+    const buf = this.assetRegistry.getCachedBuffer(soundUrlFor(soundId));
+    if (!buf) return;
+
+    this.enforceSimultaneousSourceCap();
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+    src.playbackRate.value = 1.0 + (Math.random() * 2 - 1) * pitchJitter;
+
+    const gain = this.ctx.createGain();
+    gain.gain.value = volume;
+    src.connect(gain);
+    gain.connect(bus);
+    this.trackOneShot(src);
+    src.start(0);
+  }
+
+  public play3D(
+    soundId: SoundId,
+    worldPos: THREE.Vector3,
+    volume = 1.0,
+    refDist = 4.5,
+    maxDist = 85.0,
+    pitchJitter = 0.05
+  ): void {
+    const bus = this.isEnvironmentSound(soundId) ? this.environmentGain : this.weaponGain;
+    if (!this.ctx || !bus || this.ctx.state !== 'running') return;
+    const buf = this.assetRegistry.getCachedBuffer(soundUrlFor(soundId));
+    if (!buf) return;
+
+    this.enforceSimultaneousSourceCap();
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+    src.playbackRate.value = 1.0 + (Math.random() * 2 - 1) * pitchJitter;
+
+    const panner = this.ctx.createPanner();
+    panner.panningModel = 'HRTF';
+    panner.distanceModel = 'inverse';
+    panner.refDistance = refDist;
+    panner.maxDistance = maxDist;
+    panner.rolloffFactor = 1.25;
+    panner.positionX.value = worldPos.x;
+    panner.positionY.value = worldPos.y;
+    panner.positionZ.value = worldPos.z;
+
+    const gain = this.ctx.createGain();
+    gain.gain.value = volume;
+
+    src.connect(gain);
+    gain.connect(panner);
+    panner.connect(bus);
+    this.trackOneShot(src);
+    src.start(0);
+  }
+
+  public playPlayerFootstep(surface: 'concrete' | 'metal' | 'dirt', sprinting: boolean): void {
+    this.stepToggle = !this.stepToggle;
+    let id: SoundId = this.stepToggle ? 'step_concrete_1' : 'step_concrete_2';
+    if (surface === 'metal') id = 'step_metal_1';
+    else if (surface === 'dirt') id = 'step_dirt_1';
+    this.play2D(id, sprinting ? 0.52 : 0.34, 0.07);
+  }
+
+  public dispose(): void {
+    this.voiceEvents.dispose();
+    this.missionAudio.clearPendingTimers();
+    this.voiceManager.stopAll();
+    this.musicManager.stopImmediately();
+    try {
+      this.ambienceSource?.stop();
+    } catch {
+      // Ignore stopped source
+    }
+    void this.ctx?.close();
+    this.ctx = null;
+  }
+
+  private isEnvironmentSound(id: SoundId): boolean {
+    return (
+      id === 'ambience_urban' ||
+      id === 'drone_buzz' ||
+      id === 'step_concrete_1' ||
+      id === 'step_concrete_2' ||
+      id === 'step_metal_1' ||
+      id === 'step_dirt_1'
+    );
+  }
+
+  private enforceSimultaneousSourceCap(): void {
+    while (this.activeOneShots.size >= MAX_SIMULTANEOUS_SOURCES) {
+      const oldest = this.activeOneShots.values().next().value;
+      if (!oldest) break;
+      this.activeOneShots.delete(oldest);
+      try {
+        oldest.stop();
+      } catch {
+        // Ignore stopped node
+      }
+    }
+  }
+
+  private trackOneShot(src: AudioBufferSourceNode): void {
+    this.activeOneShots.add(src);
+    src.onended = () => {
+      this.activeOneShots.delete(src);
+    };
+  }
+
+  private createImpulseResponse(durationSec: number, decayRate: number): AudioBuffer {
+    if (!this.ctx) throw new Error('AudioContext missing');
+    const len = Math.floor(this.ctx.sampleRate * durationSec);
+    const buf = this.ctx.createBuffer(2, len, this.ctx.sampleRate);
+    for (let ch = 0; ch < 2; ch++) {
+      const data = buf.getChannelData(ch);
+      for (let i = 0; i < len; i++) {
+        const t = i / this.ctx.sampleRate;
+        data[i] = (Math.random() * 2 - 1) * Math.exp(-t * decayRate);
+      }
+    }
+    return buf;
+  }
+
+  private startAmbienceLoop(): void {
+    if (!this.ctx || !this.environmentGain || this.ambienceSource) return;
+    const buf = this.assetRegistry.getCachedBuffer(soundUrlFor('ambience_urban'));
+    if (!buf) return;
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+    src.loop = true;
+    src.connect(this.environmentGain);
+    src.start(0);
+    this.ambienceSource = src;
+  }
+}

@@ -44,6 +44,9 @@ export type FireMode = z.infer<typeof FireModeSchema>;
 export const GraphicsPresetSchema = z.enum(['LOW', 'MEDIUM', 'HIGH', 'ULTRA']);
 export type GraphicsPreset = z.infer<typeof GraphicsPresetSchema>;
 
+export const LanguageModeSchema = z.enum(['EN_MM', 'MM', 'EN']);
+export type LanguageMode = z.infer<typeof LanguageModeSchema>;
+
 export const GameModeIdSchema = z.enum([
   'CAMPAIGN_MISSION',
   'PRACTICE_RANGE',
@@ -142,13 +145,20 @@ export interface WeaponConfig {
 }
 
 export const SettingsSchema = z.object({
+  language: LanguageModeSchema.default('EN_MM'),
   graphicsPreset: GraphicsPresetSchema,
   fov: z.number().min(65).max(110),
   mouseSensitivity: z.number().min(0.1).max(4.0),
   adsSensitivityMultiplier: z.number().min(0.2).max(1.2),
   masterVolume: z.number().min(0).max(1),
-  sfxVolume: z.number().min(0).max(1),
-  ambienceVolume: z.number().min(0).max(1),
+  musicVolume: z.number().min(0).max(1).default(0.65),
+  voiceVolume: z.number().min(0).max(1).default(0),
+  radioVolume: z.number().min(0).max(1).default(0.88),
+  weaponVolume: z.number().min(0).max(1).default(0.88),
+  environmentVolume: z.number().min(0).max(1).default(0.6),
+  subtitlesEnabled: z.boolean().default(true),
+  sfxVolume: z.number().min(0).max(1).default(0.88),
+  ambienceVolume: z.number().min(0).max(1).default(0.6),
   invertY: z.boolean(),
   showFps: z.boolean(),
 });
@@ -181,8 +191,35 @@ export interface MinimapEntity {
   readonly x: number;
   readonly z: number;
   readonly yaw: number;
-  readonly type: 'PLAYER' | 'ALLY' | 'HOSTILE' | 'OBJECTIVE';
+  readonly type: 'PLAYER' | 'ALLY' | 'HOSTILE' | 'OBJECTIVE' | 'VIP' | 'EXTRACT';
   readonly label?: string;
+}
+
+export interface TacticalMapWaypoint {
+  readonly id: string;
+  readonly stepNumber: number;
+  readonly x: number;
+  readonly z: number;
+  readonly radiusMeters: number;
+  readonly labelEn: string;
+  readonly labelMm: string;
+  readonly status: 'COMPLETED' | 'ACTIVE' | 'UPCOMING';
+  readonly kind: 'OBJECTIVE' | 'BRIDGE' | 'VIP' | 'EXTRACTION' | 'DEFENSE' | 'COMBAT';
+}
+
+export interface TacticalNavigationState {
+  readonly activeStepNumber: number;
+  readonly totalSteps: number;
+  readonly headlineEn: string;
+  readonly headlineMm: string;
+  readonly subtextEn: string;
+  readonly subtextMm: string;
+  readonly targetX: number;
+  readonly targetZ: number;
+  readonly distanceMeters: number;
+  readonly bearingDeg: number;
+  readonly activePathPoints: ReadonlyArray<readonly [number, number]>;
+  readonly stepWaypoints: readonly TacticalMapWaypoint[];
 }
 
 export interface ScoreboardRow {
@@ -208,6 +245,7 @@ export interface DamageIndicator {
 
 export interface HudTelemetrySnapshot {
   readonly isEngineReady: boolean;
+  readonly language: LanguageMode;
   readonly screen:
     | 'MAIN_MENU'
     | 'IN_GAME'
@@ -216,6 +254,8 @@ export interface HudTelemetrySnapshot {
     | 'MISSION_COMPLETE'
     | 'MISSION_FAILED';
   readonly pointerLocked: boolean;
+  readonly isMapOpen: boolean;
+  readonly navigation: TacticalNavigationState | null;
   readonly mode: GameModeId;
   readonly mapName: string;
   readonly playerFaction: FactionId;

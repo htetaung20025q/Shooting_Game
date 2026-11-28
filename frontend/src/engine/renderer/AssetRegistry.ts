@@ -21,6 +21,7 @@ export class AssetRegistry {
   private readonly models = new Map<string, THREE.Group>();
   private readonly materials = new Map<string, THREE.MeshStandardMaterial>();
   private readonly decalTextures = new Map<'concrete' | 'metal' | 'crater', THREE.Texture>();
+  private readonly flagTextures = new Map<FactionId, THREE.Texture>();
   private loaded = false;
 
   public get isLoaded(): boolean {
@@ -66,6 +67,9 @@ export class AssetRegistry {
       '/assets/models/sandbag_bunker.glb',
       '/assets/models/jungle_tree.glb',
       '/assets/models/tropical_palm.glb',
+      '/assets/models/barbed_wire.glb',
+      '/assets/models/flagpole_myanmar.glb',
+      '/assets/models/flagpole_eao.glb',
       '/assets/models/shipping_container.glb',
       '/assets/models/jersey_barrier.glb',
       '/assets/models/destructible_crate.glb',
@@ -95,6 +99,11 @@ export class AssetRegistry {
       ['concrete', '/assets/textures/bullet_hole_concrete.png'],
       ['metal', '/assets/textures/bullet_hole_metal.png'],
       ['crater', '/assets/textures/blast_crater.png'],
+    ];
+
+    const flagFiles: ReadonlyArray<[FactionId, string]> = [
+      ['TATMADAW', '/assets/textures/myanmar_flag.png'],
+      ['EAO', '/assets/textures/eao_flag.png'],
     ];
 
     await Promise.all([
@@ -138,6 +147,14 @@ export class AssetRegistry {
         tex.anisotropy = anisotropy;
         this.decalTextures.set(key, tex);
       }),
+      ...flagFiles.map(async ([factionKey, url]) => {
+        const tex = await this.texLoader.loadAsync(url);
+        tex.colorSpace = THREE.SRGBColorSpace;
+        tex.wrapS = THREE.ClampToEdgeWrapping;
+        tex.wrapT = THREE.ClampToEdgeWrapping;
+        tex.anisotropy = anisotropy;
+        this.flagTextures.set(factionKey, tex);
+      }),
     ]);
 
     this.loaded = true;
@@ -145,6 +162,10 @@ export class AssetRegistry {
 
   public getDecalTexture(kind: 'concrete' | 'metal' | 'crater'): THREE.Texture | null {
     return this.decalTextures.get(kind) ?? null;
+  }
+
+  public getFlagTexture(faction: FactionId): THREE.Texture | null {
+    return this.flagTextures.get(faction) ?? null;
   }
 
   public getFactionCamoTextures(faction: FactionId): {
@@ -167,10 +188,40 @@ export class AssetRegistry {
     }
     const cloned = src.clone(true);
 
-    // Enhance concrete, burlap, stone & teak timber props with real PBR normal/roughness maps
+    // Enhance concrete, burlap, stone, teak timber & waving faction flagpole props with real PBR/flag maps
     const conc = this.materials.get('concrete');
     const timb = this.materials.get('timber');
-    if (
+    if (path.includes('flagpole_myanmar') || path.includes('flagpole_eao')) {
+      const fTex = this.flagTextures.get(path.includes('flagpole_myanmar') ? 'TATMADAW' : 'EAO');
+      if (fTex) {
+        cloned.traverse((obj) => {
+          if (obj instanceof THREE.Mesh && obj.material instanceof THREE.MeshStandardMaterial) {
+            if (obj.material.name.includes('FlagBanner')) {
+              const m = obj.material.clone();
+              m.map = fTex;
+              m.color.setHex(0xffffff);
+              m.roughness = 0.65;
+              m.metalness = 0.02;
+              m.side = THREE.DoubleSide;
+              m.needsUpdate = true;
+              obj.material = m;
+            }
+          }
+        });
+      }
+    } else if (path.includes('jungle_tree') && timb) {
+      cloned.traverse((obj) => {
+        if (obj instanceof THREE.Mesh && obj.material instanceof THREE.MeshStandardMaterial) {
+          if (obj.material.name === 'TropicalBark') {
+            const m = obj.material.clone();
+            m.normalMap = timb.normalMap;
+            m.roughnessMap = timb.roughnessMap;
+            m.normalScale = new THREE.Vector2(1.15, 1.15);
+            obj.material = m;
+          }
+        }
+      });
+    } else if (
       conc &&
       (path.includes('jersey_barrier') ||
         path.includes('sandbag_bunker') ||
@@ -225,6 +276,7 @@ export class AssetRegistry {
               : 'rifleman';
     const cloned = this.cloneModel(`/assets/models/${prefix}_${roleSuffix}.glb`);
     const camo = this.getFactionCamoTextures(faction);
+    const flagTex = this.getFlagTexture(faction);
     const warface = this.materials.get('human_warface');
     const cordura = this.materials.get('concrete');
     const gunmetal = this.materials.get('gunmetal');
@@ -236,7 +288,12 @@ export class AssetRegistry {
           m.name === 'JungleBoonieHat' &&
           effectiveRole !== 'SUPPORT' &&
           effectiveRole !== 'AIR_FORCE';
-        if (camo.map && (m.name.includes('CamoUniform') || applyToBoonie)) {
+        if (flagTex && (m.name === 'MyanmarFlagPatch' || m.name === 'EaoFlagPatch')) {
+          m.color.setHex(0xffffff);
+          m.map = flagTex;
+          m.roughness = 0.58;
+          m.metalness = 0.04;
+        } else if (camo.map && (m.name.includes('CamoUniform') || applyToBoonie)) {
           m.map = camo.map;
           m.normalMap = camo.normalMap;
           m.roughnessMap = camo.roughnessMap;

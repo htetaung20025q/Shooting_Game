@@ -1,0 +1,759 @@
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  CheckCircle2,
+  Circle,
+  Compass,
+  Crosshair,
+  Map as MapIcon,
+  Navigation,
+  X,
+  ZoomIn,
+  ZoomOut,
+} from 'lucide-react';
+import { gameEngineSingleton } from '../../engine/GameEngine';
+import {
+  LANDMARKS,
+  TERRAIN_HALF,
+  sampleMainRoadZ,
+  sampleRiverCenterX,
+} from '../../engine/map/TerrainHeightfield';
+import { useMissionUi } from '../../engine/mission/MissionUIController';
+import { tCompact, tText } from '../../i18n/localization';
+import { useHudTelemetry } from '../../store/useGameStore';
+import { Badge, Button, Card } from '../primitives/Atoms';
+
+function cardinalFromDeg(deg: number): string {
+  const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'] as const;
+  return dirs[Math.round(deg / 45) % 8];
+}
+
+function drawMapArrowHead(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  angleRad: number,
+  size: number,
+  color: string
+): void {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(angleRad);
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.moveTo(size, 0);
+  ctx.lineTo(-size * 0.78, -size * 0.7);
+  ctx.lineTo(-size * 0.32, 0);
+  ctx.lineTo(-size * 0.78, size * 0.7);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
+export const FullScreenTacticalMap: React.FC = () => {
+  const hud = useHudTelemetry();
+  const missionUi = useMissionUi();
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  const [zoom, setZoom] = useState<number>(1.25);
+  const [panWorld, setPanWorld] = useState<{ readonly x: number; readonly z: number }>({
+    x: 0,
+    z: 0,
+  });
+  const dragStateRef = useRef<{
+    dragging: boolean;
+    startClientX: number;
+    startClientY: number;
+    origPanX: number;
+    origPanZ: number;
+  }>({
+    dragging: false,
+    startClientX: 0,
+    startClientY: 0,
+    origPanX: 0,
+    origPanZ: 0,
+  });
+
+  const liveRef = useRef({ hud, zoom, panWorld });
+  liveRef.current = { hud, zoom, panWorld };
+
+  useEffect(() => {
+    if (!hud.isMapOpen) return;
+    let rafId = 0;
+
+    const renderFullMap = (timeMs: number): void => {
+      const canvas = canvasRef.current;
+      if (!canvas) return;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+
+      const { hud: h, zoom: zm, panWorld: pan } = liveRef.current;
+      const lang = h.language;
+      const nav = h.navigation;
+
+      const styles = getComputedStyle(document.documentElement);
+      const colBg = styles.getPropertyValue('--bg-elevated').trim();
+      const colSurface = styles.getPropertyValue('--surface-strong').trim();
+      const colBorder = styles.getPropertyValue('--surface-border').trim();
+      const colGrid = styles.getPropertyValue('--map-grid').trim();
+      const colForest = styles.getPropertyValue('--radar-forest').trim();
+      const colWater = styles.getPropertyValue('--radar-water').trim();
+      const colBridge = styles.getPropertyValue('--radar-bridge').trim();
+      const colRoute = styles.getPropertyValue('--map-route').trim();
+      const colRouteGlow = styles.getPropertyValue('--map-route-glow').trim();
+      const colRouteNext = styles.getPropertyValue('--map-route-next').trim();
+      const colExtract = styles.getPropertyValue('--map-extract').trim();
+      const colExtractMuted = styles.getPropertyValue('--map-extract-muted').trim();
+      const colAccent = styles.getPropertyValue('--accent').trim();
+      const colAlly = styles.getPropertyValue('--ally').trim();
+      const colAllyMuted = styles.getPropertyValue('--ally-muted').trim();
+      const colHostile = styles.getPropertyValue('--hostile').trim();
+      const colSuccess = styles.getPropertyValue('--success').trim();
+      const colText = styles.getPropertyValue('--text-primary').trim();
+      const colMuted = styles.getPropertyValue('--text-muted').trim();
+
+      const w = canvas.width;
+      const ht = canvas.height;
+      const scale = (Math.min(w, ht) / (TERRAIN_HALF * 2)) * zm;
+
+      const worldToPx = (wx: number, wz: number): [number, number] => [
+        w * 0.5 + (wx - pan.x) * scale,
+        ht * 0.5 + (wz - pan.z) * scale,
+      ];
+
+      ctx.clearRect(0, 0, w, ht);
+      ctx.fillStyle = colBg;
+      ctx.fillRect(0, 0, w, ht);
+
+      // 1. Tactical Coordinate Grid (6x6 Sectors A-F / 1-6)
+      ctx.strokeStyle = colGrid;
+      ctx.lineWidth = 1;
+      const sectorCols = ['A', 'B', 'C', 'D', 'E', 'F'];
+      for (let i = 0; i <= 6; i++) {
+        const worldCoord = -TERRAIN_HALF + i * 60;
+        const [gx] = worldToPx(worldCoord, 0);
+        const [, gz] = worldToPx(0, worldCoord);
+
+        ctx.beginPath();
+        ctx.moveTo(gx, 0);
+        ctx.lineTo(gx, ht);
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.moveTo(0, gz);
+        ctx.lineTo(w, gz);
+        ctx.stroke();
+
+        if (i < 6) {
+          ctx.fillStyle = colMuted;
+          ctx.font = '11px monospace';
+          ctx.fillText(sectorCols[i], gx + 6, 16);
+          ctx.fillText(String(i + 1), 8, gz + 16);
+        }
+      }
+
+      // 2. Rainforest Elevation Contours & Settlement Zones
+      ctx.fillStyle = colForest;
+      for (const [cx, cz, rMeters] of [
+        [-74, -94, 48],
+        [68, -92, 50],
+        [82, 82, 46],
+        [LANDMARKS.VILLAGE_CENTER[0], LANDMARKS.VILLAGE_CENTER[1], 32],
+        [LANDMARKS.MILITARY_CAMP_CENTER[0], LANDMARKS.MILITARY_CAMP_CENTER[1], 34],
+        [LANDMARKS.RUINS_CENTER[0], LANDMARKS.RUINS_CENTER[1], 24],
+        [LANDMARKS.RANGE_CENTER[0], LANDMARKS.RANGE_CENTER[1], 24],
+      ] as const) {
+        const [px, pz] = worldToPx(cx, cz);
+        ctx.beginPath();
+        ctx.arc(px, pz, rMeters * scale, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // 3. Laterite Dirt Road Linking West Village -> South Bridge -> East Camp
+      ctx.strokeStyle = colBorder;
+      ctx.lineWidth = Math.max(3, 6.5 * scale);
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      for (let x = -90; x <= 90; x += 6) {
+        const [rx, rz] = worldToPx(x, sampleMainRoadZ(x));
+        if (x === -90) ctx.moveTo(rx, rz);
+        else ctx.lineTo(rx, rz);
+      }
+      ctx.stroke();
+
+      // 4. Winding Bago Yoma Jungle River
+      ctx.strokeStyle = colWater;
+      ctx.lineWidth = Math.max(8, 16 * scale);
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      for (let z = -TERRAIN_HALF; z <= TERRAIN_HALF; z += 6) {
+        const [rx, rz] = worldToPx(sampleRiverCenterX(z), z);
+        if (z === -TERRAIN_HALF) ctx.moveTo(rx, rz);
+        else ctx.lineTo(rx, rz);
+      }
+      ctx.stroke();
+
+      // 5. Walkable Wooden Bridges (North Bridge & South Bridge)
+      for (const [bz, enName, mmName] of [
+        [LANDMARKS.NORTH_BRIDGE_Z, 'NORTH BRIDGE', 'မြောက်တံတား'],
+        [LANDMARKS.SOUTH_BRIDGE_Z, 'SOUTH BRIDGE', 'တောင်တံတား'],
+      ] as const) {
+        const bx = sampleRiverCenterX(bz);
+        const [px, pz] = worldToPx(bx, bz);
+        const bw = Math.max(18, 18 * scale);
+        const bh = Math.max(7, 5.5 * scale);
+        ctx.fillStyle = colBridge;
+        ctx.fillRect(px - bw * 0.5, pz - bh * 0.5, bw, bh);
+        ctx.strokeStyle = colSurface;
+        ctx.lineWidth = 1.2;
+        ctx.strokeRect(px - bw * 0.5, pz - bh * 0.5, bw, bh);
+
+        ctx.fillStyle = colBridge;
+        ctx.font = 'bold 11px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(tCompact(enName, mmName, lang), px, pz - bh * 0.5 - 5);
+      }
+
+      // 6. Named Valley Landmarks
+      const landmarks: ReadonlyArray<{
+        readonly x: number;
+        readonly z: number;
+        readonly en: string;
+        readonly mm: string;
+      }> = [
+        {
+          x: LANDMARKS.VILLAGE_CENTER[0],
+          z: LANDMARKS.VILLAGE_CENTER[1] - 24,
+          en: 'TEAK VILLAGE',
+          mm: 'ကျွန်းသစ်ရွာ',
+        },
+        {
+          x: LANDMARKS.MILITARY_CAMP_CENTER[0],
+          z: LANDMARKS.MILITARY_CAMP_CENTER[1] - 26,
+          en: 'FORWARD CAMP',
+          mm: 'ရှေ့တန်းစစ်စခန်း',
+        },
+        {
+          x: LANDMARKS.RUINS_CENTER[0],
+          z: LANDMARKS.RUINS_CENTER[1] + 24,
+          en: 'ANCIENT RUINS',
+          mm: 'ရှေးဟောင်းဘုရားပျက်',
+        },
+        {
+          x: LANDMARKS.RANGE_CENTER[0],
+          z: LANDMARKS.RANGE_CENTER[1] - 20,
+          en: 'FIRING RANGE',
+          mm: 'ပစ်ခတ်ကွင်း',
+        },
+      ];
+      ctx.font = '600 11px sans-serif';
+      ctx.textAlign = 'center';
+      for (const lm of landmarks) {
+        const [lx, lz] = worldToPx(lm.x, lm.z);
+        ctx.fillStyle = colMuted;
+        ctx.fillText(tCompact(lm.en, lm.mm, lang), lx, lz);
+      }
+
+      // 7. Chained Upcoming Step-to-Step Preview Line (STEP 1 -> STEP 2 -> STEP 3)
+      if (nav && nav.stepWaypoints.length >= 2) {
+        ctx.strokeStyle = colRouteNext;
+        ctx.lineWidth = 2;
+        ctx.setLineDash([6, 6]);
+        ctx.beginPath();
+        nav.stepWaypoints.forEach((wp, idx) => {
+          const [wx, wz] = worldToPx(wp.x, wp.z);
+          if (idx === 0) ctx.moveTo(wx, wz);
+          else ctx.lineTo(wx, wz);
+        });
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+
+      // 8. Active Step-by-Step Animated Golden Arrow Route (Player -> Bridge/VIP -> Active Step)
+      if (nav && nav.activePathPoints.length >= 2) {
+        const pts = nav.activePathPoints.map(([wx, wz]) => worldToPx(wx, wz));
+
+        ctx.strokeStyle = colRouteGlow;
+        ctx.lineWidth = 10;
+        ctx.lineJoin = 'round';
+        ctx.beginPath();
+        pts.forEach(([px, pz], idx) => {
+          if (idx === 0) ctx.moveTo(px, pz);
+          else ctx.lineTo(px, pz);
+        });
+        ctx.stroke();
+
+        ctx.strokeStyle = colRoute;
+        ctx.lineWidth = 3.2;
+        ctx.setLineDash([9, 6]);
+        ctx.lineDashOffset = -(timeMs * 0.038) % 15;
+        ctx.beginPath();
+        pts.forEach(([px, pz], idx) => {
+          if (idx === 0) ctx.moveTo(px, pz);
+          else ctx.lineTo(px, pz);
+        });
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Marching directional arrowheads along every leg of the route
+        const spacing = 34;
+        const phase = (timeMs * 0.048) % spacing;
+        for (let i = 0; i < pts.length - 1; i++) {
+          const [x0, y0] = pts[i];
+          const [x1, y1] = pts[i + 1];
+          const dx = x1 - x0;
+          const dy = y1 - y0;
+          const len = Math.hypot(dx, dy);
+          if (len < 10) continue;
+          const ang = Math.atan2(dy, dx);
+
+          for (let d = phase; d < len - 6; d += spacing) {
+            drawMapArrowHead(
+              ctx,
+              x0 + (dx / len) * d,
+              y0 + (dy / len) * d,
+              ang,
+              7.2,
+              colRoute
+            );
+          }
+          // Terminal arrowhead right at leg target
+          drawMapArrowHead(
+            ctx,
+            x1 - (dx / len) * 12,
+            y1 - (dy / len) * 12,
+            ang,
+            8.5,
+            colRoute
+          );
+        }
+      }
+
+      // 9. Capture Zones & Step Waypoint Rings + Numbered Badges
+      if (nav) {
+        const pulse = 1 + 0.14 * Math.sin(timeMs * 0.005);
+        for (const wp of nav.stepWaypoints) {
+          const [wx, wz] = worldToPx(wp.x, wp.z);
+          const radPx = Math.max(12, wp.radiusMeters * scale);
+          const col =
+            wp.status === 'COMPLETED'
+              ? colSuccess
+              : wp.kind === 'EXTRACTION'
+                ? colExtract
+                : wp.status === 'ACTIVE'
+                  ? colRoute
+                  : colRouteNext;
+
+          if (wp.status === 'ACTIVE' || wp.kind === 'EXTRACTION') {
+            ctx.fillStyle = wp.kind === 'EXTRACTION' ? colExtractMuted : colRouteGlow;
+            ctx.beginPath();
+            ctx.arc(wx, wz, radPx * pulse, 0, Math.PI * 2);
+            ctx.fill();
+          }
+
+          ctx.strokeStyle = col;
+          ctx.lineWidth = wp.status === 'ACTIVE' ? 2.6 : 1.6;
+          ctx.beginPath();
+          ctx.arc(wx, wz, radPx, 0, Math.PI * 2);
+          ctx.stroke();
+
+          // Numbered Step Pill [1], [2], [3]
+          ctx.fillStyle = colSurface;
+          ctx.beginPath();
+          ctx.arc(wx, wz, 10, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = col;
+          ctx.lineWidth = 2;
+          ctx.stroke();
+
+          ctx.fillStyle = col;
+          ctx.font = 'bold 11px monospace';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(
+            wp.status === 'COMPLETED' ? '✓' : String(wp.stepNumber),
+            wx,
+            wz + 0.5
+          );
+          ctx.textBaseline = 'alphabetic';
+        }
+      }
+
+      // 10. Allied Squad, Hostiles, VIP & Extraction Entities
+      for (const ent of h.minimapEntities) {
+        const [ex, ez] = worldToPx(ent.x, ent.z);
+        if (ent.type === 'EXTRACT') {
+          ctx.strokeStyle = colExtract;
+          ctx.lineWidth = 2.4;
+          ctx.beginPath();
+          ctx.arc(ex, ez, 13, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.fillStyle = colExtract;
+          ctx.font = 'bold 11px monospace';
+          ctx.textAlign = 'center';
+          ctx.fillText(tCompact('EXTRACT LZ', 'ကယ်ဆယ်ရေးဇုန်', lang), ex, ez + 24);
+        } else if (ent.type === 'VIP') {
+          ctx.fillStyle = colRoute;
+          ctx.beginPath();
+          ctx.arc(ex, ez, 7, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = colSurface;
+          ctx.lineWidth = 2;
+          ctx.stroke();
+          ctx.fillStyle = colRoute;
+          ctx.font = 'bold 11px monospace';
+          ctx.textAlign = 'center';
+          ctx.fillText(`★ ${ent.label ?? 'VIP'}`, ex, ez - 11);
+        } else if (ent.type === 'OBJECTIVE') {
+          ctx.fillStyle = colAccent;
+          ctx.fillRect(ex - 6, ez - 6, 12, 12);
+        } else {
+          ctx.fillStyle = ent.type === 'ALLY' ? colAlly : colHostile;
+          ctx.beginPath();
+          ctx.arc(ex, ez, ent.type === 'ALLY' ? 4.5 : 4.8, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      // 11. Local Player Position + Field-of-View Cone
+      const [youX, youZ] = worldToPx(h.playerX, h.playerZ);
+      const lookAngle = -h.playerYaw - Math.PI * 0.5;
+      ctx.save();
+      ctx.translate(youX, youZ);
+      ctx.rotate(lookAngle);
+
+      // View cone
+      ctx.fillStyle = colAllyMuted;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.arc(0, 0, 38, -0.45, 0.45);
+      ctx.closePath();
+      ctx.fill();
+
+      // Player chevron
+      ctx.fillStyle = colText;
+      ctx.beginPath();
+      ctx.moveTo(9, 0);
+      ctx.lineTo(-6.5, -6);
+      ctx.lineTo(-3, 0);
+      ctx.lineTo(-6.5, 6);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+
+      ctx.fillStyle = colText;
+      ctx.font = 'bold 11px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('YOU', youX, youZ + 18);
+
+      rafId = requestAnimationFrame(renderFullMap);
+    };
+
+    rafId = requestAnimationFrame(renderFullMap);
+    return () => cancelAnimationFrame(rafId);
+  }, [hud.isMapOpen]);
+
+  if (!hud.isMapOpen || hud.screen !== 'IN_GAME') return null;
+
+  const lang = hud.language;
+  const nav = hud.navigation;
+  const mHud = hud.mode === 'CAMPAIGN_MISSION' ? missionUi.activeHud : null;
+
+  const handleMouseDown = (e: React.MouseEvent<HTMLCanvasElement>): void => {
+    dragStateRef.current = {
+      dragging: true,
+      startClientX: e.clientX,
+      startClientY: e.clientY,
+      origPanX: panWorld.x,
+      origPanZ: panWorld.z,
+    };
+  };
+
+  const handleMouseMove = (e: React.MouseEvent<HTMLCanvasElement>): void => {
+    if (!dragStateRef.current.dragging || !canvasRef.current) return;
+    const canvas = canvasRef.current;
+    const scale = (Math.min(canvas.width, canvas.height) / (TERRAIN_HALF * 2)) * zoom;
+    const dxWorld = (e.clientX - dragStateRef.current.startClientX) / scale;
+    const dzWorld = (e.clientY - dragStateRef.current.startClientY) / scale;
+    setPanWorld({
+      x: Math.max(-140, Math.min(140, dragStateRef.current.origPanX - dxWorld)),
+      z: Math.max(-140, Math.min(140, dragStateRef.current.origPanZ - dzWorld)),
+    });
+  };
+
+  const stopDrag = (): void => {
+    dragStateRef.current.dragging = false;
+  };
+
+  const handleWheel = (e: React.WheelEvent<HTMLCanvasElement>): void => {
+    e.stopPropagation();
+    const delta = e.deltaY < 0 ? 0.2 : -0.2;
+    setZoom((z) => Math.max(1.0, Math.min(2.6, Number((z + delta).toFixed(2)))));
+  };
+
+  return (
+    <div className="fixed inset-0 z-30 pointer-events-auto bg-bg-primary/85 backdrop-blur-md p-4 sm:p-6 flex flex-col gap-3">
+      {/* Top Tactical Map Command Bar */}
+      <div className="tactical-glass-strong rounded-sm px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 border border-surface-border">
+        <div className="flex items-center gap-2.5">
+          <MapIcon className="w-5 h-5 text-accent" />
+          <div>
+            <h2 className="font-display text-lg sm:text-xl uppercase tracking-wider text-text-primary font-myanmar">
+              {tText(
+                'BAGO YOMA TACTICAL COMMAND MAP',
+                'စစ်မြေပြင် လမ်းညွှန်မြေပုံအပြည့်',
+                lang
+              )}
+            </h2>
+            <div className="font-mono text-2xs text-text-muted font-myanmar">
+              {tText(
+                'DRAG TO PAN • SCROLL TO ZOOM • CLICK ANY STEP ON RIGHT TO FOCUS',
+                'မြေပုံကို ဆွဲရွှေ့ကြည့်နိုင်သည် • ညာဘက်ရှိ အဆင့်များကို နှိပ်၍ နေရာကြည့်ပါ',
+                lang
+              )}
+            </div>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => setZoom((z) => Math.max(1.0, Number((z - 0.25).toFixed(2))))}
+          >
+            <ZoomOut className="w-3.5 h-3.5" />
+          </Button>
+          <span className="font-mono text-xs text-accent px-1.5">{zoom.toFixed(2)}x</span>
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => setZoom((z) => Math.min(2.6, Number((z + 0.25).toFixed(2))))}
+          >
+            <ZoomIn className="w-3.5 h-3.5" />
+          </Button>
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => {
+              setPanWorld({ x: hud.playerX, z: hud.playerZ });
+              setZoom(1.65);
+            }}
+          >
+            <Crosshair className="w-3.5 h-3.5" />{' '}
+            <span className="font-myanmar">{tCompact('CENTER YOU', 'မိမိနေရာ', lang)}</span>
+          </Button>
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => {
+              setPanWorld({ x: 0, z: 0 });
+              setZoom(1.1);
+            }}
+          >
+            <Compass className="w-3.5 h-3.5" />{' '}
+            <span className="font-myanmar">{tCompact('FULL VALLEY', 'တောင်ကြားအပြည့်', lang)}</span>
+          </Button>
+          <Button
+            variant="primary"
+            size="sm"
+            onClick={() => gameEngineSingleton.setTacticalMapOpen(false)}
+          >
+            <X className="w-4 h-4" />{' '}
+            <span className="font-myanmar">
+              {tCompact('CLOSE [M / ESC]', 'ပိတ်မည် [M]', lang)}
+            </span>
+          </Button>
+        </div>
+      </div>
+
+      {/* Center Map Canvas + Right Step-by-Step Mission Walkthrough Sidebar */}
+      <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-4">
+        <div className="lg:col-span-8 relative rounded-sm overflow-hidden border border-surface-border bg-bg-elevated flex items-center justify-center">
+          <canvas
+            ref={canvasRef}
+            width={820}
+            height={680}
+            onMouseDown={handleMouseDown}
+            onMouseMove={handleMouseMove}
+            onMouseUp={stopDrag}
+            onMouseLeave={stopDrag}
+            onWheel={handleWheel}
+            className="w-full h-full object-contain cursor-grab active:cursor-grabbing"
+          />
+
+          {/* Bottom Map Legend Bar */}
+          <div className="absolute bottom-2.5 inset-x-3 px-3 py-1.5 rounded-xs bg-bg-primary/85 border border-surface-border flex flex-wrap items-center justify-between gap-2 font-mono text-2xs font-myanmar pointer-events-none">
+            <span className="text-text-primary">▲ {tCompact('YOU', 'သင်', lang)}</span>
+            <span className="text-ally">● {tCompact('ALLY SQUAD', 'မဟာမိတ်', lang)}</span>
+            <span className="text-hostile">● {tCompact('HOSTILE', 'ရန်သူ', lang)}</span>
+            <span className="text-accent">
+              ──➤ {tCompact('STEP ROUTE ARROW', 'အဆင့်လိုက် မြားလမ်းညွှန်', lang)}
+            </span>
+            <span className="text-success">
+              ◎ {tCompact('EXTRACTION LZ', 'ကယ်ဆယ်ရေးဇုန်', lang)}
+            </span>
+          </div>
+        </div>
+
+        {/* Right 4 Columns: Step-by-Step Mission Guide */}
+        <Card
+          variant="strong"
+          size="md"
+          className="lg:col-span-4 flex flex-col justify-between overflow-y-auto space-y-3"
+        >
+          <div className="space-y-3">
+            {nav && (
+              <div className="p-3 rounded-sm bg-accent-muted border border-accent space-y-1.5">
+                <div className="flex items-center justify-between font-mono text-2xs text-accent font-bold">
+                  <span className="inline-flex items-center gap-1">
+                    <Navigation className="w-3.5 h-3.5" />
+                    STEP {nav.activeStepNumber} / {nav.totalSteps}
+                  </span>
+                  <span>
+                    {nav.distanceMeters}m • {nav.bearingDeg}°{' '}
+                    {cardinalFromDeg(nav.bearingDeg)}
+                  </span>
+                </div>
+                <div className="font-myanmar text-sm font-semibold text-text-primary leading-snug">
+                  {tText(nav.headlineEn, nav.headlineMm, lang)}
+                </div>
+                <div className="font-mono text-2xs text-text-secondary font-myanmar leading-relaxed">
+                  {tText(nav.subtextEn, nav.subtextMm, lang)}
+                </div>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  className="w-full mt-1"
+                  onClick={() => {
+                    setPanWorld({ x: nav.targetX, z: nav.targetZ });
+                    setZoom(1.75);
+                  }}
+                >
+                  <Crosshair className="w-3.5 h-3.5" />{' '}
+                  <span className="font-myanmar">
+                    {tText('FOCUS ACTIVE TARGET ON MAP', 'လက်ရှိသွားရမည့်နေရာကို ပြပါ', lang)}
+                  </span>
+                </Button>
+              </div>
+            )}
+
+            {/* Clickable Step-by-Step Progression List */}
+            <div className="space-y-1.5">
+              <div className="font-mono text-xs text-accent font-semibold font-myanmar">
+                {tText(
+                  'STEP-BY-STEP MISSION GUIDE',
+                  'စစ်ဆင်ရေး အဆင့်လိုက် လုပ်ဆောင်ရန် လမ်းညွှန်',
+                  lang
+                )}
+              </div>
+
+              {nav?.stepWaypoints.map((wp) => (
+                <button
+                  key={wp.id}
+                  type="button"
+                  onClick={() => {
+                    setPanWorld({ x: wp.x, z: wp.z });
+                    setZoom(1.7);
+                  }}
+                  className={`w-full text-left p-2.5 rounded-xs border transition-all flex items-start justify-between gap-2 cursor-pointer ${
+                    wp.status === 'ACTIVE'
+                      ? 'bg-accent-muted border-accent'
+                      : wp.status === 'COMPLETED'
+                        ? 'bg-surface-muted border-success/50'
+                        : 'bg-surface-muted border-surface-border hover:border-text-muted'
+                  }`}
+                >
+                  <div className="inline-flex items-start gap-2 font-myanmar text-xs">
+                    {wp.status === 'COMPLETED' ? (
+                      <CheckCircle2 className="w-4 h-4 text-success shrink-0 mt-0.5" />
+                    ) : (
+                      <Circle
+                        className={`w-4 h-4 shrink-0 mt-0.5 ${
+                          wp.status === 'ACTIVE' ? 'text-accent' : 'text-text-muted'
+                        }`}
+                      />
+                    )}
+                    <div>
+                      <div className="font-mono text-2xs text-text-muted">
+                        STEP 0{wp.stepNumber}
+                      </div>
+                      <div className="text-text-primary font-medium">
+                        {tText(wp.labelEn, wp.labelMm, lang)}
+                      </div>
+                    </div>
+                  </div>
+                  <Badge
+                    variant={
+                      wp.status === 'COMPLETED'
+                        ? 'success'
+                        : wp.status === 'ACTIVE'
+                          ? 'accent'
+                          : 'neutral'
+                    }
+                  >
+                    {wp.status === 'COMPLETED'
+                      ? lang === 'MM'
+                        ? 'ပြီးပြီ'
+                        : 'DONE'
+                      : wp.status === 'ACTIVE'
+                        ? lang === 'MM'
+                          ? 'လက်ရှိ'
+                          : 'NOW'
+                        : lang === 'MM'
+                          ? 'နောက်အဆင့်'
+                          : 'NEXT'}
+                  </Badge>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {mHud && (
+            <div className="pt-2.5 border-t border-surface-border space-y-1.5">
+              <div className="font-mono text-2xs text-text-muted font-myanmar">
+                {tText('ISSUE SQUAD COMMAND', 'မဟာမိတ်တပ်စိတ် အမိန့်ပေးရန်', lang)}
+              </div>
+              <div className="grid grid-cols-3 gap-1.5">
+                <Button
+                  variant={mHud.squadCommand === 'FOLLOW' ? 'primary' : 'secondary'}
+                  size="sm"
+                  onClick={() =>
+                    gameEngineSingleton.missionManager?.issueSquadCommand(
+                      'FOLLOW',
+                      gameEngineSingleton.player.feetPos
+                    )
+                  }
+                >
+                  [G] {lang === 'MM' ? 'လိုက်ပါ' : 'FOLLOW'}
+                </Button>
+                <Button
+                  variant={mHud.squadCommand === 'HOLD' ? 'primary' : 'secondary'}
+                  size="sm"
+                  onClick={() =>
+                    gameEngineSingleton.missionManager?.issueSquadCommand(
+                      'HOLD',
+                      gameEngineSingleton.player.feetPos
+                    )
+                  }
+                >
+                  [H] {lang === 'MM' ? 'နေရာယူ' : 'HOLD'}
+                </Button>
+                <Button
+                  variant={mHud.squadCommand === 'REGROUP' ? 'primary' : 'secondary'}
+                  size="sm"
+                  onClick={() =>
+                    gameEngineSingleton.missionManager?.issueSquadCommand(
+                      'REGROUP',
+                      gameEngineSingleton.player.feetPos
+                    )
+                  }
+                >
+                  [J] {lang === 'MM' ? 'ပြန်စုဖွဲ့' : 'REGROUP'}
+                </Button>
+              </div>
+            </div>
+          )}
+        </Card>
+      </div>
+    </div>
+  );
+};

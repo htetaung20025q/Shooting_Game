@@ -19,6 +19,7 @@ export interface MissionUiSnapshot {
     readonly isActive: boolean;
     readonly codeName: string;
     readonly title: string;
+    readonly titleMm: string;
     readonly type: MissionDefinition['type'];
     readonly difficulty: MissionDifficulty;
     readonly alertState: AIAlertState;
@@ -27,6 +28,7 @@ export interface MissionUiSnapshot {
     readonly objectives: ReadonlyArray<{
       readonly id: string;
       readonly title: string;
+      readonly titleMm: string;
       readonly optional: boolean;
       readonly status: 'LOCKED' | 'IN_PROGRESS' | 'COMPLETED' | 'FAILED';
       readonly progressText: string;
@@ -34,6 +36,7 @@ export interface MissionUiSnapshot {
     readonly captureZones: ReadonlyArray<{
       readonly id: string;
       readonly name: string;
+      readonly nameMm: string;
       readonly progressPct: number;
       readonly isContested: boolean;
       readonly isEligible: boolean;
@@ -50,6 +53,7 @@ export interface MissionUiSnapshot {
     } | null;
     readonly defensePrompt: {
       readonly label: string;
+      readonly labelMm: string;
       readonly hpPct: number;
     } | null;
     readonly notification: {
@@ -126,6 +130,7 @@ export class MissionUIController {
             isActive: true,
             codeName: hudRaw.codeName,
             title: hudRaw.title,
+            titleMm: hudRaw.titleMm,
             type: hudRaw.type,
             difficulty: hudRaw.difficulty,
             alertState: hudRaw.alertState,
@@ -134,6 +139,7 @@ export class MissionUIController {
             objectives: hudRaw.objectives.map((o) => ({
               id: o.spec.id,
               title: o.spec.title,
+              titleMm: o.spec.titleMm,
               optional: o.spec.optional,
               status: o.status,
               progressText: o.progressText,
@@ -141,6 +147,7 @@ export class MissionUIController {
             captureZones: hudRaw.captureZones.map((z) => ({
               id: z.id,
               name: z.name,
+              nameMm: z.nameMm,
               progressPct: Math.round(z.progress * 100),
               isContested: z.isContested,
               isEligible: z.isEligible,

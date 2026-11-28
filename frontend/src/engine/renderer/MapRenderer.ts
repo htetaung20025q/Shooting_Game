@@ -3,6 +3,7 @@ import type { AssetRegistry } from './AssetRegistry';
 import type { TacticalMapDefinition } from '../map/MapTypes';
 import type { QualityProfile } from '../core/QualityManager';
 import {
+  attachWindBannerWave,
   createAtmosphericSkyDome,
   createJungleRiverMaterial,
   createSunShaftMaterial,
@@ -11,6 +12,7 @@ import {
 } from './Shaders';
 import { ObjectPool } from '../core/ObjectPool';
 import {
+  BATTLE_CRATERS,
   buildCompiledTerrain,
   LANDMARKS,
   RIVER_WATER_Y,
@@ -399,6 +401,12 @@ export class MapRenderer {
       const origMaterials: SavedPropVisualState['origMaterials'] = [];
       lod.traverse((child) => {
         if (child instanceof THREE.Mesh) {
+          if (
+            child.material instanceof THREE.MeshStandardMaterial &&
+            child.material.name.includes('FlagBanner')
+          ) {
+            attachWindBannerWave(child.material, this.windTimeUniform);
+          }
           origMaterials.push({ mesh: child, material: child.material });
         }
       });
@@ -422,6 +430,10 @@ export class MapRenderer {
       [sampleRiverCenterX(0), 1.4, 0],
       [LANDMARKS.MILITARY_CAMP_CENTER[0] - 8, 2.8, LANDMARKS.MILITARY_CAMP_CENTER[1] + 2],
       [LANDMARKS.VILLAGE_CENTER[0] + 5, 2.6, LANDMARKS.VILLAGE_CENTER[1] - 4],
+      [-18, 2.5, 25], // Ambush road Warzone smoke haze
+      [sampleRiverCenterX(LANDMARKS.SOUTH_BRIDGE_Z) + 9, 2.1, LANDMARKS.SOUTH_BRIDGE_Z - 3],
+      [sampleRiverCenterX(LANDMARKS.NORTH_BRIDGE_Z) - 9, 2.1, LANDMARKS.NORTH_BRIDGE_Z + 3],
+      [LANDMARKS.RUINS_CENTER[0] + 4, 2.4, LANDMARKS.RUINS_CENTER[1] + 2],
     ];
     for (const [x, y, z] of smokeSpots) {
       const plane = new THREE.Mesh(smokeGeo, this.smokeMaterial);
@@ -451,19 +463,21 @@ export class MapRenderer {
       const pos = mapDef.flagBases[team];
       const fg = new THREE.Group();
       const pole = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.04, 0.04, 3.4, 10),
+        new THREE.CylinderGeometry(0.04, 0.04, 3.8, 10),
         new THREE.MeshStandardMaterial({ color: 0xb0bac4, metalness: 0.85, roughness: 0.25 })
       );
-      pole.position.y = 1.7;
-      const banner = new THREE.Mesh(
-        new THREE.PlaneGeometry(1.15, 0.68),
-        new THREE.MeshStandardMaterial({
-          color: team === 'TATMADAW' ? 0x4d7c46 : 0xc24136,
-          emissive: team === 'TATMADAW' ? 0x1e3a1a : 0x5c1812,
-          side: THREE.DoubleSide,
-        })
-      );
-      banner.position.set(0.58, 2.95, 0);
+      pole.position.y = 1.9;
+      const flagTex = this.assets.getFlagTexture(team);
+      const bannerMat = new THREE.MeshStandardMaterial({
+        ...(flagTex ? { map: flagTex } : {}),
+        color: flagTex ? 0xffffff : team === 'TATMADAW' ? 0x4d7c46 : 0xc24136,
+        roughness: 0.62,
+        side: THREE.DoubleSide,
+      });
+      attachWindBannerWave(bannerMat, this.windTimeUniform);
+      const bannerGeo = new THREE.PlaneGeometry(1.35, 0.88, 12, 6);
+      const banner = new THREE.Mesh(bannerGeo, bannerMat);
+      banner.position.set(0.7, 3.32, 0);
       fg.add(pole, banner);
       fg.position.set(pos[0], pos[1], pos[2]);
       fg.visible = false;
@@ -533,11 +547,22 @@ export class MapRenderer {
       polygonOffset: true,
       polygonOffsetFactor: -5,
     });
-    for (let i = 0; i < 18; i++) {
+    for (let i = 0; i < 24; i++) {
       const cMesh = new THREE.Mesh(craterGeo, craterMat);
       cMesh.visible = false;
       this.root.add(cMesh);
       this.craterMeshes.push(cMesh);
+    }
+    // Pre-stamp permanent war-ground artillery blast craters across No-Man's-Land!
+    for (const [cx, cz, rad] of BATTLE_CRATERS) {
+      const preCrater = new THREE.Mesh(
+        new THREE.PlaneGeometry(rad * 1.85, rad * 1.85),
+        craterMat
+      );
+      preCrater.rotation.x = -Math.PI * 0.5;
+      preCrater.rotation.z = (cx * 0.7 + cz * 0.3) % (Math.PI * 2);
+      preCrater.position.set(cx, sampleTerrainHeight(cx, cz) + 0.07, cz);
+      this.root.add(preCrater);
     }
   }
 
@@ -655,17 +680,15 @@ export class MapRenderer {
       return true;
     };
 
-    // 1 & 2. Tall Dipterocarp Rainforest Trunks + Multi-Tiered Canopy Crowns
+    // 1 & 2. Realistic Buttress-Rooted Multi-Limb Dipterocarp Trunks + Multi-Clustered Layered Canopy Crowns
     const treeCount = Math.round(420 * density);
-    const trunkGeo = new THREE.CylinderGeometry(0.18, 0.34, 9.8, 7);
-    trunkGeo.translate(0, 4.9, 0);
-    const trunkMat = this.assets.createTiledMaterial('timber', 1, 5, 0x6b6756);
-    trunkMat.roughness = 0.92;
+    const trunkGeo = buildDipterocarpTreeTrunkGeometry();
+    const trunkMat = this.assets.createTiledMaterial('timber', 1, 5, 0x625543);
+    trunkMat.roughness = 0.94;
 
-    const crownGeo = new THREE.DodecahedronGeometry(3.4, 1);
-    crownGeo.scale(1.25, 0.72, 1.25);
-    crownGeo.translate(0, 9.4, 0);
-    const crownMat = createWindVegetationMaterial(0x2f5e24, 0.76, 0.045, this.windTimeUniform);
+    const crownGeo = buildLayeredRainforestCrownGeometry();
+    const crownMat = createWindVegetationMaterial(0xffffff, 0.74, 0.042, this.windTimeUniform);
+    crownMat.vertexColors = true;
 
     const trunkInst = new THREE.InstancedMesh(trunkGeo, trunkMat, treeCount);
     const crownInst = new THREE.InstancedMesh(crownGeo, crownMat, treeCount);
@@ -682,21 +705,44 @@ export class MapRenderer {
       const z = (rand() - 0.5) * 336;
       if (!isClearForForest(x, z, 11.5)) continue;
       const y = sampleTerrainHeight(x, z);
-      const scaleH = 0.82 + rand() * 0.68;
-      const scaleW = 0.85 + rand() * 0.55;
-      dummy.position.set(x, y - 0.2, z);
-      dummy.rotation.set((rand() - 0.5) * 0.06, rand() * Math.PI * 2, (rand() - 0.5) * 0.06);
+      const scaleH = 0.85 + rand() * 0.72;
+      const scaleW = 0.88 + rand() * 0.58;
+      dummy.position.set(x, y - 0.15, z);
+      dummy.rotation.set((rand() - 0.5) * 0.07, rand() * Math.PI * 2, (rand() - 0.5) * 0.07);
       dummy.scale.set(scaleW, scaleH, scaleW);
       dummy.updateMatrix();
       trunkInst.setMatrixAt(placedTrees, dummy.matrix);
       crownInst.setMatrixAt(placedTrees, dummy.matrix);
-      color.setHSL(0.27 + (rand() - 0.5) * 0.05, 0.52 + rand() * 0.16, 0.24 + rand() * 0.12);
+      color.setHSL(0.27 + (rand() - 0.5) * 0.05, 0.56 + rand() * 0.18, 0.34 + rand() * 0.14);
       crownInst.setColorAt(placedTrees, color);
       placedTrees++;
     }
     trunkInst.count = placedTrees;
     crownInst.count = placedTrees;
     group.add(trunkInst, crownInst);
+
+    // 2B. Battle-Scarred Shattered & Charred War-Ground Tree Snags in Shell-Torn Zones
+    const snagGeo = buildShatteredWarTreeGeometry();
+    const snagMat = this.assets.createTiledMaterial('timber', 1, 3, 0x2c251f);
+    snagMat.roughness = 0.96;
+    const snagSpots: ReadonlyArray<readonly [number, number]> = [
+      [-26, 22], [-12, 33], [11, 22], [21, 15], [29, -11], [23, -24],
+      [-21, -29], [9, -41], [14, 41], [36, 47], [-34, 9], [39, 9],
+      [-16, -9], [15, -3], [-29, -42], [28, 29],
+    ];
+    const snagInst = new THREE.InstancedMesh(snagGeo, snagMat, snagSpots.length);
+    snagInst.castShadow = this.quality.shadowsEnabled;
+    snagInst.receiveShadow = true;
+    snagSpots.forEach(([sx, sz], idx) => {
+      const sy = sampleTerrainHeight(sx, sz);
+      dummy.position.set(sx, sy - 0.12, sz);
+      dummy.rotation.set((rand() - 0.5) * 0.16, rand() * Math.PI * 2, (rand() - 0.5) * 0.16);
+      const sc = 0.85 + rand() * 0.45;
+      dummy.scale.set(sc, sc * (0.8 + rand() * 0.45), sc);
+      dummy.updateMatrix();
+      snagInst.setMatrixAt(idx, dummy.matrix);
+    });
+    group.add(snagInst);
 
     // 3. Tall Tropical Bamboo Culm Clusters (Highlands & River Bends)
     const bambooCount = Math.round(360 * density);
@@ -1406,4 +1452,166 @@ function buildTaroClumpGeometry(): THREE.BufferGeometry {
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
   geo.setIndex(indices);
   return geo;
+}
+
+/**
+ * Merges an array of indexed/non-indexed BufferGeometries into a single BufferGeometry for zero-overhead GPU Instancing.
+ */
+function mergePartGeometries(
+  parts: ReadonlyArray<{ geo: THREE.BufferGeometry; color?: readonly [number, number, number] }>,
+  withColors = false
+): THREE.BufferGeometry {
+  const positions: number[] = [];
+  const normals: number[] = [];
+  const uvs: number[] = [];
+  const colors: number[] = [];
+  const indices: number[] = [];
+
+  for (const { geo, color } of parts) {
+    const posAttr = geo.getAttribute('position');
+    const normAttr = geo.getAttribute('normal');
+    const uvAttr = geo.getAttribute('uv');
+    const baseVertex = positions.length / 3;
+
+    for (let i = 0; i < posAttr.count; i++) {
+      positions.push(posAttr.getX(i), posAttr.getY(i), posAttr.getZ(i));
+      normals.push(
+        normAttr ? normAttr.getX(i) : 0,
+        normAttr ? normAttr.getY(i) : 1,
+        normAttr ? normAttr.getZ(i) : 0
+      );
+      uvs.push(uvAttr ? uvAttr.getX(i) : 0, uvAttr ? uvAttr.getY(i) : 0);
+      if (withColors) {
+        const c = color ?? [1, 1, 1];
+        colors.push(c[0], c[1], c[2]);
+      }
+    }
+
+    const idx = geo.getIndex();
+    if (idx) {
+      for (let i = 0; i < idx.count; i++) {
+        indices.push(baseVertex + idx.getX(i));
+      }
+    } else {
+      for (let i = 0; i < posAttr.count; i++) {
+        indices.push(baseVertex + i);
+      }
+    }
+    geo.dispose();
+  }
+
+  const merged = new THREE.BufferGeometry();
+  merged.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  merged.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  merged.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  if (withColors) {
+    merged.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  }
+  merged.setIndex(indices);
+  return merged;
+}
+
+/**
+ * Builds an organic Dipterocarp rainforest tree trunk with 4 flared buttress roots + 4 forked upper canopy limbs.
+ */
+function buildDipterocarpTreeTrunkGeometry(): THREE.BufferGeometry {
+  const parts: Array<{ geo: THREE.BufferGeometry }> = [];
+
+  const lowerBole = new THREE.CylinderGeometry(0.28, 0.46, 5.2, 9);
+  lowerBole.translate(0, 2.6, 0);
+  parts.push({ geo: lowerBole });
+
+  const upperBole = new THREE.CylinderGeometry(0.16, 0.28, 4.6, 8);
+  upperBole.rotateZ(0.035);
+  upperBole.translate(0.08, 7.3, 0);
+  parts.push({ geo: upperBole });
+
+  // 4 Flared Tropical Buttress Roots
+  for (let r = 0; r < 4; r++) {
+    const ang = (r / 4) * Math.PI * 2 + 0.38;
+    const fin = new THREE.BoxGeometry(0.14, 1.65, 0.92);
+    fin.rotateX(-0.36);
+    fin.rotateY(-ang + Math.PI * 0.5);
+    fin.translate(Math.cos(ang) * 0.48, 0.68, Math.sin(ang) * 0.48);
+    parts.push({ geo: fin });
+  }
+
+  // 4 Spreading Upper Canopy Limbs
+  const branches: ReadonlyArray<readonly [number, number, number, number, number]> = [
+    [-1.05, 8.25, 0.65, 0.46, -0.58],
+    [1.15, 8.45, -0.58, -0.44, 0.62],
+    [-0.58, 8.85, -1.02, -0.56, -0.34],
+    [0.64, 8.65, 1.04, 0.54, 0.38],
+  ];
+  for (const [bx, by, bz, rx, rz] of branches) {
+    const limb = new THREE.CylinderGeometry(0.075, 0.15, 2.8, 6);
+    limb.rotateX(rx);
+    limb.rotateZ(rz);
+    limb.translate(bx, by, bz);
+    parts.push({ geo: limb });
+  }
+
+  return mergePartGeometries(parts, false);
+}
+
+/**
+ * Builds a multi-clustered 7-lobe layered rainforest canopy crown with natural underside AO & sunlit top tinting.
+ */
+function buildLayeredRainforestCrownGeometry(): THREE.BufferGeometry {
+  const lobes: ReadonlyArray<{
+    pos: readonly [number, number, number];
+    scale: readonly [number, number, number];
+    shade: readonly [number, number, number];
+  }> = [
+    // Shaded lower sub-crowns resting on lateral boughs
+    { pos: [-1.95, 8.65, 1.15], scale: [2.25, 1.15, 2.15], shade: [0.62, 0.68, 0.58] },
+    { pos: [2.05, 8.85, -1.05], scale: [2.3, 1.18, 2.2], shade: [0.65, 0.7, 0.6] },
+    { pos: [-1.05, 9.15, -1.85], scale: [2.15, 1.12, 2.05], shade: [0.72, 0.76, 0.66] },
+    { pos: [1.15, 9.05, 1.85], scale: [2.1, 1.15, 2.05], shade: [0.74, 0.78, 0.68] },
+    // Mid umbrella layer
+    { pos: [0.0, 9.65, 0.0], scale: [3.35, 1.35, 3.25], shade: [0.85, 0.9, 0.8] },
+    // Sunlit emergent upper crown domes
+    { pos: [-0.85, 10.65, 0.45], scale: [2.15, 1.18, 2.05], shade: [1.04, 1.08, 0.92] },
+    { pos: [0.75, 10.95, -0.35], scale: [2.35, 1.25, 2.25], shade: [1.12, 1.16, 0.96] },
+  ];
+
+  const parts = lobes.map((lobe) => {
+    const g = new THREE.IcosahedronGeometry(1.0, 1);
+    const pos = g.getAttribute('position');
+    for (let i = 0; i < pos.count; i++) {
+      const vx = pos.getX(i);
+      const vy = pos.getY(i);
+      const vz = pos.getZ(i);
+      const ruffle = 1.0 + 0.14 * Math.sin(vx * 4.3 + vy * 3.7) * Math.cos(vz * 4.1);
+      pos.setXYZ(i, vx * lobe.scale[0] * ruffle, vy * lobe.scale[1] * ruffle, vz * lobe.scale[2] * ruffle);
+    }
+    g.computeVertexNormals();
+    g.translate(lobe.pos[0], lobe.pos[1], lobe.pos[2]);
+    return { geo: g, color: lobe.shade };
+  });
+
+  return mergePartGeometries(parts, true);
+}
+
+/**
+ * Builds a shell-shattered, splintered war-ground tree trunk snag for No-Man's-Land & artillery craters.
+ */
+function buildShatteredWarTreeGeometry(): THREE.BufferGeometry {
+  const parts: Array<{ geo: THREE.BufferGeometry }> = [];
+  const stump = new THREE.CylinderGeometry(0.2, 0.38, 3.8, 8);
+  stump.translate(0, 1.9, 0);
+  parts.push({ geo: stump });
+
+  for (let s = 0; s < 4; s++) {
+    const ang = (s / 4) * Math.PI * 2 + 0.3;
+    const shard = new THREE.ConeGeometry(0.09, 1.25 + (s % 2) * 0.45, 5);
+    shard.translate(Math.cos(ang) * 0.11, 4.15 + (s % 2) * 0.18, Math.sin(ang) * 0.11);
+    parts.push({ geo: shard });
+  }
+  const brokenLimb = new THREE.CylinderGeometry(0.05, 0.12, 1.5, 6);
+  brokenLimb.rotateZ(0.85);
+  brokenLimb.translate(-0.55, 2.95, 0.1);
+  parts.push({ geo: brokenLimb });
+
+  return mergePartGeometries(parts, false);
 }

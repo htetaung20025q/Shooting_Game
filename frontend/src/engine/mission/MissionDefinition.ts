@@ -23,6 +23,7 @@ export interface MissionEnemySpawnSpec {
 export interface MissionCaptureZoneSpec {
   readonly id: string;
   readonly name: string;
+  readonly nameMm: string;
   readonly x: number;
   readonly z: number;
   readonly radius: number;
@@ -52,6 +53,7 @@ export interface MissionNpcSpec {
 
 export interface MissionDefenseTargetSpec {
   readonly label: string;
+  readonly labelMm: string;
   readonly x: number;
   readonly z: number;
   readonly maxHp: number;
@@ -60,6 +62,7 @@ export interface MissionDefenseTargetSpec {
 export interface MissionObjectiveSpec {
   readonly id: string;
   readonly title: string;
+  readonly titleMm: string;
   readonly optional: boolean;
   readonly kind:
     | 'REACH_AREA'
@@ -85,9 +88,12 @@ export interface MissionDefinition {
   readonly orderIndex: number;
   readonly codeName: string;
   readonly title: string;
+  readonly titleMm: string;
   readonly type: MissionType;
   readonly description: string;
+  readonly descriptionMm: string;
   readonly locationLabel: string;
+  readonly locationLabelMm: string;
   readonly mapId: string;
   readonly prerequisiteMissionId: MissionId | null;
   readonly defaultPlayerFaction: FactionId;
@@ -131,11 +137,15 @@ export const CAMPAIGN_MISSIONS: readonly MissionDefinition[] = [
     id: 'op_01_river_outpost',
     orderIndex: 1,
     codeName: 'OP-01 // IRON MONSOON',
-    title: 'FORWARD CAMP OUTPOST CAPTURE',
+    title: 'OUTPOST CAPTURE & AREA CLEARANCE',
+    titleMm: 'ရှေ့တန်းစခန်း သိမ်းပိုက်ရေးနှင့် နယ်မြေရှင်းလင်းရေး',
     type: 'OUTPOST_CAPTURE',
     description:
       'Cross the jungle river from the west bank while enemy sentries remain in Neutral patrol. Break the Forward Camp garrison resistance and capture the command sector.',
+    descriptionMm:
+      'အနောက်ဘက် မြစ်ကမ်းမှ တောတွင်းမြစ်ကိုဖြတ်၍ ချဉ်းကပ်ပါ။ ရှေ့တန်းစခန်းရှိ ရန်သူ့ကင်းတပ်များကို နယ်မြေရှင်းလင်းပြီး ကွပ်ကဲရေးစခန်းကို သိမ်းပိုက်ထိန်းချုပ်ပါ။',
     locationLabel: 'EAST CLEARING // FORWARD MILITARY CAMP',
+    locationLabelMm: 'အရှေ့ဘက်လွင်ပြင် // ရှေ့တန်းစစ်စခန်း',
     mapId: 'sector_zero',
     prerequisiteMissionId: null,
     defaultPlayerFaction: 'EAO',
@@ -172,6 +182,7 @@ export const CAMPAIGN_MISSIONS: readonly MissionDefinition[] = [
       {
         id: 'zone_forward_camp',
         name: 'FORWARD CAMP COMMAND [C]',
+        nameMm: 'ရှေ့တန်းစခန်း ကွပ်ကဲရေး [C]',
         x: campX,
         z: campZ,
         radius: 14.5,
@@ -184,6 +195,7 @@ export const CAMPAIGN_MISSIONS: readonly MissionDefinition[] = [
       {
         id: 'm1_recon_perimeter',
         title: 'Advance to Forward Camp Outer Perimeter',
+        titleMm: 'ရှေ့တန်းစခန်း အပြင်ဘက်စည်းသို့ ချီတက်ပါ',
         optional: false,
         kind: 'REACH_AREA',
         areaPos: [campX, campZ],
@@ -193,6 +205,7 @@ export const CAMPAIGN_MISSIONS: readonly MissionDefinition[] = [
       {
         id: 'm1_break_resistance',
         title: 'Neutralize Outpost Garrison Defenders (8 Required)',
+        titleMm: 'စခန်းစောင့် ရန်သူများအား နယ်မြေရှင်းလင်းပါ (၈ ဦး)',
         optional: false,
         kind: 'DEFEAT_ENEMIES',
         targetCount: 8,
@@ -201,6 +214,7 @@ export const CAMPAIGN_MISSIONS: readonly MissionDefinition[] = [
       {
         id: 'm1_capture_outpost',
         title: 'Capture & Hold Forward Camp Command Zone',
+        titleMm: 'ရှေ့တန်းစခန်း ကွပ်ကဲရေးနယ်မြေကို သိမ်းပိုက်ထိန်းချုပ်ပါ',
         optional: false,
         kind: 'CAPTURE_ZONE',
         zoneId: 'zone_forward_camp',
@@ -209,6 +223,7 @@ export const CAMPAIGN_MISSIONS: readonly MissionDefinition[] = [
       {
         id: 'm1_opt_destroy_apc',
         title: 'Destroy Enemy Armored APC or Supply Truck with Heavy Launcher',
+        titleMm: 'ရန်သူ့သံချပ်ကာယာဉ် သို့မဟုတ် ထောက်ပံ့ရေးကားကို ဖျက်ဆီးပါ',
         optional: true,
         kind: 'DESTROY_VEHICLE',
         targetCount: 1,
@@ -224,10 +239,14 @@ export const CAMPAIGN_MISSIONS: readonly MissionDefinition[] = [
     orderIndex: 2,
     codeName: 'OP-02 // JADE BULWARK',
     title: 'SOUTH RIVER BRIDGE BASE DEFENSE',
+    titleMm: 'မြစ်ကူးတံတား အခြေစိုက်စခန်း ခံစစ်ကာကွယ်ရေး',
     type: 'BASE_DEFENSE',
     description:
       'Establish a defensive line with your squad around the Allied Munitions Cache on the West Bridgehead and repel 3 enemy counter-attack waves.',
+    descriptionMm:
+      'အနောက်ဘက် တံတားထိပ်ရှိ မဟာမိတ် ခဲယမ်းသိုလှောင်ရုံတွင် ခံစစ်စည်းတည်ဆောက်ပြီး ရန်သူ့တန်ပြန်ထိုးစစ် လှိုင်း (၃) ကြိမ်ကို တွန်းလှန်ချေမှုန်းပါ။',
     locationLabel: 'RIVER VALLEY // SOUTH WOODEN BRIDGE',
+    locationLabelMm: 'မြစ်ဝှမ်းဒေသ // တောင်ဘက် သစ်သားတံတား',
     mapId: 'sector_zero',
     prerequisiteMissionId: 'op_01_river_outpost',
     defaultPlayerFaction: 'EAO',
@@ -244,6 +263,7 @@ export const CAMPAIGN_MISSIONS: readonly MissionDefinition[] = [
     },
     defenseTarget: {
       label: 'ALLIED MUNITIONS CACHE',
+      labelMm: 'မဟာမိတ် ခဲယမ်းသိုလှောင်ရုံ',
       x: southBridgeX - 15,
       z: LANDMARKS.SOUTH_BRIDGE_Z,
       maxHp: 650,
@@ -298,6 +318,7 @@ export const CAMPAIGN_MISSIONS: readonly MissionDefinition[] = [
       {
         id: 'm2_repel_waves',
         title: 'Repel All 3 Enemy Assault Waves & Clear Bridgehead',
+        titleMm: 'ရန်သူ့ထိုးစစ် လှိုင်း (၃) ကြိမ်လုံးကို တွန်းလှန်ရှင်းလင်းပါ',
         optional: false,
         kind: 'DEFEND_WAVES',
         targetCount: 3,
@@ -305,6 +326,7 @@ export const CAMPAIGN_MISSIONS: readonly MissionDefinition[] = [
       {
         id: 'm2_opt_cache_intact',
         title: 'Maintain Munitions Cache Integrity Above 70%',
+        titleMm: 'ခဲယမ်းသိုလှောင်ရုံ ကြံ့ခိုင်မှု ၇၀% အထက် ထိန်းသိမ်းပါ',
         optional: true,
         kind: 'PROTECT_INTEGRITY',
         targetCount: 70,
@@ -313,17 +335,21 @@ export const CAMPAIGN_MISSIONS: readonly MissionDefinition[] = [
   },
 
   // =========================================================================
-  // MISSION 3 (C. AREA SECURITY) — Unlocks after OP-02
+  // MISSION 3 (C. AREA SECURITY // နယ်မြေရှင်းလင်းရေး) — Unlocks after OP-02
   // =========================================================================
   {
     id: 'op_03_valley_sweep',
     orderIndex: 3,
     codeName: 'OP-03 // EMERALD SWEEP',
-    title: 'TRI-SECTOR VALLEY AREA SECURITY',
+    title: 'VALLEY AREA CLEARANCE',
+    titleMm: 'နယ်မြေရှင်းလင်းရေး',
     type: 'AREA_SECURITY',
     description:
-      'Sweep the rainforest valley and independently secure three strategic sectors: Rural Teak Village, North Crossing, and Mossy Brick Ruins.',
+      'Sweep the rainforest valley and conduct complete area clearance across three strategic sectors: Rural Teak Village, North Crossing, and Mossy Brick Ruins.',
+    descriptionMm:
+      'သစ်တောတောင်ကြား တစ်လျှောက် နယ်မြေရှင်းလင်းရေး ဆောင်ရွက်ပြီး ကျွန်းသစ်ရွာ၊ မြောက်ဘက်တံတားနှင့် ရှေးဟောင်းဘုရားပျက် စစ်နယ်မြေ (၃) ခုလုံးကို သိမ်းပိုက်ထိန်းချုပ်ပါ။',
     locationLabel: 'VALLEY WIDE // VILLAGE • NORTH BRIDGE • RUINS',
+    locationLabelMm: 'တောင်ကြားနယ်မြေ // ကျေးရွာ • မြောက်တံတား • ဘုရားပျက်',
     mapId: 'sector_zero',
     prerequisiteMissionId: 'op_02_bridge_defense',
     defaultPlayerFaction: 'TATMADAW',
@@ -365,6 +391,7 @@ export const CAMPAIGN_MISSIONS: readonly MissionDefinition[] = [
       {
         id: 'sec_zone_village',
         name: 'SECTOR ALPHA // TEAK VILLAGE',
+        nameMm: 'ကဏ္ဍ (က) ကျွန်းသစ်ရွာ နယ်မြေရှင်းလင်းရေး',
         x: vilX,
         z: vilZ,
         radius: 13.5,
@@ -374,6 +401,7 @@ export const CAMPAIGN_MISSIONS: readonly MissionDefinition[] = [
       {
         id: 'sec_zone_bridge',
         name: 'SECTOR BRAVO // NORTH BRIDGE',
+        nameMm: 'ကဏ္ဍ (ခ) မြောက်ဘက်တံတား နယ်မြေရှင်းလင်းရေး',
         x: northBridgeX,
         z: LANDMARKS.NORTH_BRIDGE_Z,
         radius: 12.0,
@@ -383,6 +411,7 @@ export const CAMPAIGN_MISSIONS: readonly MissionDefinition[] = [
       {
         id: 'sec_zone_ruins',
         name: 'SECTOR CHARLIE // ANCIENT RUINS',
+        nameMm: 'ကဏ္ဍ (ဂ) ရှေးဟောင်းဘုရားပျက် နယ်မြေရှင်းလင်းရေး',
         x: ruinX,
         z: ruinZ,
         radius: 13.0,
@@ -393,21 +422,24 @@ export const CAMPAIGN_MISSIONS: readonly MissionDefinition[] = [
     objectives: [
       {
         id: 'm3_sec_alpha',
-        title: 'Secure Sector Alpha: Rural Teak Village',
+        title: 'Clear & Secure Sector Alpha: Rural Teak Village',
+        titleMm: 'ကဏ္ဍ (က) ကျွန်းသစ်ရွာ နယ်မြေရှင်းလင်းရေး ဆောင်ရွက်ပါ',
         optional: false,
         kind: 'CAPTURE_ZONE',
         zoneId: 'sec_zone_village',
       },
       {
         id: 'm3_sec_bravo',
-        title: 'Secure Sector Bravo: North River Crossing',
+        title: 'Clear & Secure Sector Bravo: North River Crossing',
+        titleMm: 'ကဏ္ဍ (ခ) မြောက်ဘက်တံတား နယ်မြေရှင်းလင်းရေး ဆောင်ရွက်ပါ',
         optional: false,
         kind: 'CAPTURE_ZONE',
         zoneId: 'sec_zone_bridge',
       },
       {
         id: 'm3_sec_charlie',
-        title: 'Secure Sector Charlie: Mossy Brick Ruins',
+        title: 'Clear & Secure Sector Charlie: Mossy Brick Ruins',
+        titleMm: 'ကဏ္ဍ (ဂ) ရှေးဟောင်းဘုရားပျက် နယ်မြေရှင်းလင်းရေး ဆောင်ရွက်ပါ',
         optional: false,
         kind: 'CAPTURE_ZONE',
         zoneId: 'sec_zone_ruins',
@@ -415,6 +447,7 @@ export const CAMPAIGN_MISSIONS: readonly MissionDefinition[] = [
       {
         id: 'm3_opt_squad_alive',
         title: 'Keep All Allied Squad Soldiers Alive Until Completion',
+        titleMm: 'စစ်ဆင်ရေးပြီးဆုံးသည်အထိ မဟာမိတ်စစ်သည်အားလုံး အသက်ရှင်ပါစေ',
         optional: true,
         kind: 'SQUAD_SURVIVAL',
       },
@@ -429,10 +462,14 @@ export const CAMPAIGN_MISSIONS: readonly MissionDefinition[] = [
     orderIndex: 4,
     codeName: 'OP-04 // SILENT CANOPY',
     title: 'CAPTIVE RECON OPERATOR RESCUE',
+    titleMm: 'ဖမ်းဆီးခံ ကင်းထောက်စစ်သည် ကယ်ဆယ်ရေး',
     type: 'RESCUE',
     description:
       'Infiltrate the Rural Teak-Stilt Village, locate captive Recon Specialist KESTREL-04, complete the rescue interaction [E], and escort him across the South Bridge to extraction.',
+    descriptionMm:
+      'ကျွန်းသစ်ရွာအတွင်းသို့ ထိုးဖောက်ဝင်ရောက်ပြီး ဖမ်းဆီးခံထားရသော KESTREL-04 အား [E] နှိပ်၍ ကယ်တင်ကာ တောင်ဘက်တံတားကိုဖြတ်၍ ကယ်ဆယ်ရေးဇုန်သို့ ပို့ဆောင်ပါ။',
     locationLabel: 'WEST VALLEY // RURAL TEAK VILLAGE',
+    locationLabelMm: 'အနောက်ဘက်တောင်ကြား // ကျွန်းသစ်ရွာ',
     mapId: 'sector_zero',
     prerequisiteMissionId: 'op_03_valley_sweep',
     defaultPlayerFaction: 'EAO',
@@ -482,6 +519,7 @@ export const CAMPAIGN_MISSIONS: readonly MissionDefinition[] = [
       {
         id: 'm4_locate_npc',
         title: 'Infiltrate Teak Village & Locate Captive KESTREL-04',
+        titleMm: 'ကျွန်းသစ်ရွာသို့ ဝင်ရောက်ပြီး KESTREL-04 ကို ရှာဖွေပါ',
         optional: false,
         kind: 'REACH_AREA',
         areaPos: [vilX + 2, vilZ - 2],
@@ -491,6 +529,7 @@ export const CAMPAIGN_MISSIONS: readonly MissionDefinition[] = [
       {
         id: 'm4_rescue_npc',
         title: 'Hold [E] Beside KESTREL-04 to Free Recon Specialist',
+        titleMm: 'KESTREL-04 အနီးတွင် [E] ဖိထား၍ ကယ်တင်ပါ',
         optional: false,
         kind: 'RESCUE_INTERACT',
         sequentialStep: 2,
@@ -498,6 +537,7 @@ export const CAMPAIGN_MISSIONS: readonly MissionDefinition[] = [
       {
         id: 'm4_extract_npc',
         title: 'Escort KESTREL-04 Safely Across South Bridge to Extraction Zone',
+        titleMm: 'KESTREL-04 အား တောင်ဘက်တံတားမှတစ်ဆင့် ကယ်ဆယ်ရေးဇုန်သို့ ပို့ဆောင်ပါ',
         optional: false,
         kind: 'EXTRACT_NPC',
         sequentialStep: 3,
@@ -505,6 +545,7 @@ export const CAMPAIGN_MISSIONS: readonly MissionDefinition[] = [
       {
         id: 'm4_opt_stealth',
         title: 'Reach Village Perimeter Before Triggering Enemy Combat Alert',
+        titleMm: 'ရန်သူ တိုက်ပွဲသတိပေးချက် မမြည်မီ ရွာအနီးသို့ တိတ်တဆိတ် ချဉ်းကပ်ပါ',
         optional: true,
         kind: 'STEALTH_APPROACH',
         areaPos: [vilX + 2, vilZ - 2],
@@ -521,10 +562,14 @@ export const CAMPAIGN_MISSIONS: readonly MissionDefinition[] = [
     orderIndex: 5,
     codeName: 'OP-05 // GOLDEN TRAIL',
     title: 'ALLIED FIELD ENVOY ESCORT',
+    titleMm: 'ဆက်သွယ်ရေးအရာရှိ လုံခြုံရေး လိုက်ပါပို့ဆောင်မှု',
     type: 'ESCORT',
     description:
       'Stay close to Allied Field Comms Officer ENVOY-DELTA and protect him from river ambush squads as he advances from the West Road to the Eastern Ridge.',
+    descriptionMm:
+      'မဟာမိတ် ဆက်သွယ်ရေးအရာရှိ ENVOY-DELTA အနီးမှ လိုက်ပါကာကွယ်ပြီး မြစ်ကူးတံတား ခြုံခိုတိုက်ခိုက်မှုများကို ရှင်းလင်းလျက် အရှေ့ဘက်ကုန်းကြောသို့ ပို့ဆောင်ပါ။',
     locationLabel: 'CENTRAL CORRIDOR // RIVER CROSSING TO EAST RIDGE',
+    locationLabelMm: 'ဗဟိုစစ်ကြောင်းလမ်း // မြစ်ကူးတံတားမှ အရှေ့ဘက်ကုန်းကြော',
     mapId: 'sector_zero',
     prerequisiteMissionId: 'op_04_village_rescue',
     defaultPlayerFaction: 'TATMADAW',
@@ -575,12 +620,14 @@ export const CAMPAIGN_MISSIONS: readonly MissionDefinition[] = [
       {
         id: 'm5_escort_destination',
         title: 'Keep ENVOY-DELTA Alive & Escort Him to Eastern Ridge Extraction',
+        titleMm: 'ENVOY-DELTA အား ဘေးကင်းစွာ အရှေ့ဘက်ကုန်းကြောသို့ လိုက်ပါပို့ဆောင်ပါ',
         optional: false,
         kind: 'EXTRACT_NPC',
       },
       {
         id: 'm5_opt_envoy_hp',
         title: 'Complete Escort with ENVOY-DELTA Above 70% Health',
+        titleMm: 'ENVOY-DELTA ကျန်းမာရေး ၇၀% အထက်ဖြင့် ပို့ဆောင်မှု ပြီးမြောက်ပါစေ',
         optional: true,
         kind: 'PROTECT_INTEGRITY',
         targetCount: 70,
@@ -595,11 +642,15 @@ export const CAMPAIGN_MISSIONS: readonly MissionDefinition[] = [
     id: 'op_06_ruins_survival',
     orderIndex: 6,
     codeName: 'OP-06 // LAST BASTION',
-    title: 'ANCIENT JUNGLE RUINS SURVIVAL',
+    title: 'ANCIENT RUINS LAST STAND & CLEARANCE',
+    titleMm: 'နောက်ဆုံးခံစစ်နှင့် နယ်မြေရှင်းလင်းရေး',
     type: 'SURVIVAL',
     description:
       'Hold the Mossy Brick Jungle Ruins with your squad against converging elite assault units and Heavy RPG teams until extraction airlift arrives.',
+    descriptionMm:
+      'ရှေးဟောင်းအုတ်ဘုရားပျက် နယ်မြေတွင် သင့်တပ်စိတ်နှင့်အတူ အခိုင်အမာ ခံစစ်ယူပြီး ဝိုင်းပတ်တိုက်ခိုက်လာသော ရန်သူ့အထူးတပ်ဖွဲ့များကို အချိန်ပြည့်သည်အထိ ကြံ့ကြံ့ခံ ချေမှုန်းပါ။',
     locationLabel: 'SOUTH-EAST CLEARING // ANCIENT BRICK RUINS',
+    locationLabelMm: 'အရှေ့တောင်ဘက်လွင်ပြင် // ရှေးဟောင်းဘုရားပျက်',
     mapId: 'sector_zero',
     prerequisiteMissionId: 'op_05_convoy_escort',
     defaultPlayerFaction: 'EAO',
@@ -663,6 +714,7 @@ export const CAMPAIGN_MISSIONS: readonly MissionDefinition[] = [
       {
         id: 'm6_survive_clock',
         title: 'Survive Hostile Siege at Ancient Ruins (90s)',
+        titleMm: 'ရှေးဟောင်းဘုရားပျက်တွင် ရန်သူ့ဝိုင်းပတ်တိုက်ခိုက်မှုကို (၉၀ စက္ကန့်) ကြံ့ကြံ့ခံပါ',
         optional: false,
         kind: 'SURVIVE_TIMER',
         targetCount: 90,
@@ -670,6 +722,7 @@ export const CAMPAIGN_MISSIONS: readonly MissionDefinition[] = [
       {
         id: 'm6_opt_eliminations',
         title: 'Neutralize At Least 6 Siege Attackers',
+        titleMm: 'လာရောက်တိုက်ခိုက်သော ရန်သူ အနည်းဆုံး (၆) ဦးကို ချေမှုန်းရှင်းလင်းပါ',
         optional: true,
         kind: 'DEFEAT_ENEMIES',
         targetCount: 6,

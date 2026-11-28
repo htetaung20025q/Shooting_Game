@@ -59,11 +59,27 @@ const config: Config = {
           secondary: 'var(--text-secondary)',
           muted: 'var(--text-muted)',
         },
+        scope: {
+          housing: 'var(--scope-housing)',
+          bezel: 'var(--scope-bezel)',
+          'bezel-hi': 'var(--scope-bezel-highlight)',
+          etch: 'var(--scope-reticle-etch)',
+          illum: 'var(--scope-reticle-illum)',
+          tritium: 'var(--scope-reticle-tritium)',
+        },
+        radio: {
+          DEFAULT: 'var(--radio-carrier)',
+          muted: 'var(--radio-carrier-muted)',
+        },
+        subtitle: {
+          bg: 'var(--subtitle-bg)',
+        },
       },
       fontFamily: {
         display: ['var(--font-display)'],
         sans: ['var(--font-sans)'],
         mono: ['var(--font-mono)'],
+        myanmar: ['var(--font-myanmar)'],
       },
       borderRadius: {
         xs: 'var(--radius-xs)',

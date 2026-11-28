@@ -292,6 +292,69 @@ class MeshPartBuilder {
   }
 
   /**
+   * UV-Mapped Embroidered Military Flag / Insignia Patch Card (u: 0..1 left-to-right, v: 0..1 bottom-to-top)
+   */
+  addFlagPatchCard(cx, cy, cz, facing, width, height) {
+    const hw = width * 0.5;
+    const hh = height * 0.5;
+    if (facing === '-x') {
+      const a = this.pushVertex(cx, cy - hh, cz - hw, -1, 0, 0, 0, 0);
+      const b = this.pushVertex(cx, cy - hh, cz + hw, -1, 0, 0, 1, 0);
+      const c = this.pushVertex(cx, cy + hh, cz + hw, -1, 0, 0, 1, 1);
+      const d = this.pushVertex(cx, cy + hh, cz - hw, -1, 0, 0, 0, 1);
+      this.pushAlignedTriangle(a, b, c);
+      this.pushAlignedTriangle(a, c, d);
+    } else if (facing === '+x') {
+      const a = this.pushVertex(cx, cy - hh, cz + hw, 1, 0, 0, 0, 0);
+      const b = this.pushVertex(cx, cy - hh, cz - hw, 1, 0, 0, 1, 0);
+      const c = this.pushVertex(cx, cy + hh, cz - hw, 1, 0, 0, 1, 1);
+      const d = this.pushVertex(cx, cy + hh, cz + hw, 1, 0, 0, 0, 1);
+      this.pushAlignedTriangle(a, b, c);
+      this.pushAlignedTriangle(a, c, d);
+    } else {
+      // '-z' forward-facing helmet / chest plate patch
+      const a = this.pushVertex(cx + hw, cy - hh, cz, 0, 0, -1, 0, 0);
+      const b = this.pushVertex(cx - hw, cy - hh, cz, 0, 0, -1, 1, 0);
+      const c = this.pushVertex(cx - hw, cy + hh, cz, 0, 0, -1, 1, 1);
+      const d = this.pushVertex(cx + hw, cy + hh, cz, 0, 0, -1, 0, 1);
+      this.pushAlignedTriangle(a, b, c);
+      this.pushAlignedTriangle(a, c, d);
+    }
+  }
+
+  /**
+   * Subdivided Two-Sided Waving Flag Banner Mesh (u: 0 at pole -> 1 at fly tip, v: 0 bottom -> 1 top)
+   */
+  addSubdividedBanner(poleX, bottomY, zCenter, width, height, segsU = 14, segsV = 6) {
+    for (const sideSign of [1, -1]) {
+      const grid = [];
+      for (let iv = 0; iv <= segsV; iv++) {
+        const v = iv / segsV;
+        const py = bottomY + v * height;
+        const row = [];
+        for (let iu = 0; iu <= segsU; iu++) {
+          const u = iu / segsU;
+          const px = poleX + u * width;
+          const pz = zCenter + sideSign * 0.0025;
+          const uTex = sideSign > 0 ? u : 1 - u;
+          row.push(this.pushVertex(px, py, pz, 0, 0, sideSign, uTex, v));
+        }
+        grid.push(row);
+      }
+      for (let iv = 0; iv < segsV; iv++) {
+        for (let iu = 0; iu < segsU; iu++) {
+          const a = grid[iv][iu];
+          const b = grid[iv][iu + 1];
+          const c = grid[iv + 1][iu + 1];
+          const d = grid[iv + 1][iu];
+          this.pushAlignedTriangle(a, b, c);
+          this.pushAlignedTriangle(a, c, d);
+        }
+      }
+    }
+  }
+
+  /**
    * Continuous Smooth-Normal Organic Lofted Mesh along Cross-Section Rings!
    * Used for anatomical 3D human torsos, shoulders, muscular limbs, and tapered warheads.
    * sections: Array of { x, y, z, rx, rz, uScale?, vCoord? }
@@ -1608,10 +1671,10 @@ function buildHumanSoldierRole(faction, role, outFile) {
     0.52
   );
   const badgeMat = s.addMaterial(
-    'FictionalInsignia',
-    isTatmadaw ? [0.84, 0.68, 0.2, 1.0] : isAirForce ? [0.22, 0.68, 0.88, 1.0] : [0.22, 0.62, 0.36, 1.0],
-    0.18,
-    0.48
+    isTatmadaw ? 'MyanmarFlagPatch' : 'EaoFlagPatch',
+    [1.0, 1.0, 1.0, 1.0],
+    0.08,
+    0.58
   );
   const bootMat = s.addMaterial('JungleBoots', [0.11, 0.11, 0.115, 1.0], 0.18, 0.6);
   const gunSteelMat = s.addMaterial('RifleSteel', [0.12, 0.13, 0.15, 1.0], 0.88, 0.34);
@@ -1685,6 +1748,13 @@ function buildHumanSoldierRole(faction, role, outFile) {
     }
   }
 
+  const hFlag = new MeshPartBuilder();
+  if (isTatmadaw) {
+    // Crisp front Myanmar Flag insignia flash on PASGT helmet / officer patrol cap!
+    hGear.addChamferBox(0, 0.196, -0.122, 0.048, 0.032, 0.006, 0.001);
+    hFlag.addFlagPatchCard(0, 0.196, -0.126, '-z', 0.044, 0.028);
+  }
+
   const headPrims = [
     { part: hSkin, material: skinMat },
     { part: hWarPaint, material: warPaintMat },
@@ -1694,14 +1764,16 @@ function buildHumanSoldierRole(faction, role, outFile) {
     { part: hHat, material: headgearMat },
     { part: hGear, material: bootMat },
   ];
+  if (isTatmadaw) headPrims.push({ part: hFlag, material: badgeMat });
   if (isAirForce) headPrims.push({ part: hVisor, material: fpvVisorMat });
 
   const headIdx = s.addNode('Head', headPrims, { translation: [0, 0.5, 0], isRoot: false });
 
-  // 2. Two-Segment Articulated Muscular 3D Human Arms: UpperArm (Deltoid + Rolled Sleeve) -> ForeArm (Muscular Arm + Glove + Role Weapon)
+  // 2. Two-Segment Articulated Muscular 3D Human Arms: UpperArm (Deltoid + Rolled Sleeve + Faction Flag Brassard) -> ForeArm
   const makeArticulatedArm = (side, withWeapon) => {
     const upperSleeve = new MeshPartBuilder();
     const patch = new MeshPartBuilder();
+    const velcroBacking = new MeshPartBuilder();
     // Rounded 3D deltoid shoulder cap + bicep sleeve + rolled ripstop cuff ring!
     upperSleeve.addEllipsoid(0, 0.015, 0, 0.076, 0.078, 0.078, 10, 14);
     upperSleeve.addLoftedLimb([
@@ -1712,9 +1784,9 @@ function buildHumanSoldierRole(faction, role, outFile) {
       { x: 0, y: -0.265, z: 0, rx: 0.056, rz: 0.058 },
     ], 16, true);
 
-    if (side < 0) {
-      patch.addChamferBox(side * 0.066, -0.09, 0, 0.016, 0.068, 0.054, 0.004);
-    }
+    // Raised Velcro brassard + UV-mapped Flag Patch on BOTH shoulders (Myanmar Flag for TATMADAW, EAO Flag for EAO)
+    velcroBacking.addChamferBox(side * 0.071, -0.085, 0, 0.008, 0.048, 0.068, 0.002);
+    patch.addFlagPatchCard(side * 0.0765, -0.085, 0, side < 0 ? '-x' : '+x', 0.064, 0.044);
 
     // ForeArm node (Pivot at Elbow: y = -0.26, muscular forearm tapering to wrist + 5-finger tactical glove)
     const foreSkin = new MeshPartBuilder();
@@ -1774,8 +1846,11 @@ function buildHumanSoldierRole(faction, role, outFile) {
       isRoot: false,
     });
 
-    const upperPrims = [{ part: upperSleeve, material: uniformMat }];
-    if (side < 0) upperPrims.push({ part: patch, material: badgeMat });
+    const upperPrims = [
+      { part: upperSleeve, material: uniformMat },
+      { part: velcroBacking, material: bootMat },
+      { part: patch, material: badgeMat },
+    ];
 
     return s.addNode(side > 0 ? 'RightArm' : 'LeftArm', upperPrims, {
       translation: [side * 0.205, 0.42, 0],
@@ -1880,6 +1955,8 @@ function buildHumanSoldierRole(faction, role, outFile) {
   }
   rig.addChamferBox(-0.085, 0.34, -0.138, 0.06, 0.085, 0.038, 0.006); // Chest PTT Radio pouch
   rig.addChamferBox(0.055, 0.34, -0.136, 0.095, 0.068, 0.028, 0.006); // Chest admin patch panel
+  const chestFlag = new MeshPartBuilder();
+  chestFlag.addFlagPatchCard(0.055, 0.34, -0.1515, '-z', 0.064, 0.042); // Front chest flag identification patch!
   rig.addCylinder(0, 0.025, 0, 0.174, 0.17, 0.064, 18, 'y');          // Heavy battle belt
   rig.addChamferBox(-0.168, 0.025, 0.02, 0.055, 0.11, 0.085, 0.01);   // Dump/IFAK belt pouch L
 
@@ -1907,14 +1984,17 @@ function buildHumanSoldierRole(faction, role, outFile) {
     pack.addChamferBox(0, 0.27, 0.165, 0.25, 0.31, 0.135, 0.028);
   }
 
+  const torsoPrims = [
+    { part: tunic, material: uniformMat },
+    { part: torsoSkin, material: skinMat },
+    { part: rig, material: vestMat },
+    { part: pack, material: packMat },
+  ];
+  if (!isAirForce) torsoPrims.push({ part: chestFlag, material: badgeMat });
+
   const torsoIdx = s.addNode(
     'Torso',
-    [
-      { part: tunic, material: uniformMat },
-      { part: torsoSkin, material: skinMat },
-      { part: rig, material: vestMat },
-      { part: pack, material: packMat },
-    ],
+    torsoPrims,
     { children: [headIdx, leftArmIdx, rightArmIdx], isRoot: false }
   );
 
@@ -1946,31 +2026,44 @@ function buildFirstPersonHumanArms() {
     const glove = new MeshPartBuilder();
     const watch = new MeshPartBuilder();
 
-    // Sculpted Palm, Half-Finger Combat Glove & 5 Articulated Human Skin Fingers at (0,0,0)
-    glove.addChamferBox(0, 0.0, 0.02, 0.052, 0.03, 0.072, 0.01);
+    // Sculpted Half-Finger Tactical Combat Glove Palm + Hard Knuckle Guard + 5 Articulated Fingers at (0,0,0)
+    glove.addChamferBox(0, -0.002, 0.018, 0.05, 0.028, 0.068, 0.01);
+    watch.addChamferBox(0, 0.014, 0.006, 0.044, 0.008, 0.02, 0.003); // Carbon knuckle protector
     for (let i = 0; i < 4; i++) {
-      const fx = -0.018 + i * 0.012;
-      skin.addChamferBox(fx, 0.002, -0.026, 0.0105, 0.013, 0.034, 0.004, 0.24, 0, 0);
-      skin.addChamferBox(fx, 0.015, -0.046, 0.0095, 0.012, 0.026, 0.004, 0.88, 0, 0);
+      const fx = -0.017 + i * 0.0113;
+      glove.addChamferBox(fx, 0.001, -0.018, 0.01, 0.013, 0.022, 0.003, 0.18, 0, 0);
+      skin.addChamferBox(fx, 0.008, -0.036, 0.0095, 0.0115, 0.024, 0.004, 0.58, 0, 0);
+      skin.addChamferBox(fx, 0.019, -0.048, 0.0088, 0.0105, 0.018, 0.0035, 0.96, 0, 0);
     }
-    // Opposable Human Thumb wrapping top/side of handguard or grip
-    skin.addChamferBox(-side * 0.028, 0.016, -0.008, 0.014, 0.014, 0.038, 0.005, 0.18, side * 0.38, 0);
-    skin.addChamferBox(-side * 0.018, 0.024, -0.032, 0.012, 0.012, 0.024, 0.004, 0.32, side * 0.18, 0);
+    // Opposable Human Thumb wrapping side of grip/handguard cleanly without clipping receiver
+    glove.addChamferBox(-side * 0.026, 0.01, 0.002, 0.014, 0.014, 0.028, 0.004, 0.14, side * 0.36, 0);
+    skin.addChamferBox(-side * 0.02, 0.019, -0.024, 0.0115, 0.0115, 0.024, 0.004, 0.28, side * 0.2, 0);
 
-    // Muscular Human Forearm + Tactical Wristwatch + Camo Uniform Sleeve extending clearly in view!
-    skin.addChamferBox(side * 0.018, -0.014, 0.11, 0.056, 0.05, 0.155, 0.018, -0.1, -side * 0.14, 0);
+    // Continuous Organic Lofted Human Forearm + Rolled Ripstop Camo Sleeve (zero boxy seams!)
+    skin.addLoftedZ([
+      { x: 0, y: -0.003, z: 0.044, rx: 0.025, ry: 0.019 },
+      { x: side * 0.008, y: -0.008, z: 0.095, rx: 0.028, ry: 0.025 },
+      { x: side * 0.02, y: -0.016, z: 0.165, rx: 0.033, ry: 0.031 },
+      { x: side * 0.028, y: -0.022, z: 0.205, rx: 0.031, ry: 0.03 },
+    ], 14, true);
+
     if (side < 0) {
-      watch.addChamferBox(-0.004, -0.004, 0.06, 0.06, 0.054, 0.024, 0.007, -0.1, 0.12, 0);
+      watch.addCylinder(-0.004, -0.006, 0.062, 0.028, 0.028, 0.02, 14, 'z');
     }
-    sleeve.addChamferBox(side * 0.038, -0.028, 0.195, 0.072, 0.068, 0.048, 0.014, -0.12, -side * 0.16, 0);
-    sleeve.addChamferBox(side * 0.075, -0.058, 0.32, 0.082, 0.078, 0.25, 0.024, -0.14, -side * 0.18, 0);
+
+    sleeve.addLoftedZ([
+      { x: side * 0.027, y: -0.022, z: 0.195, rx: 0.036, ry: 0.035 }, // Rolled cuff ring
+      { x: side * 0.034, y: -0.027, z: 0.23, rx: 0.038, ry: 0.037 },
+      { x: side * 0.056, y: -0.044, z: 0.34, rx: 0.041, ry: 0.04 },
+      { x: side * 0.078, y: -0.062, z: 0.46, rx: 0.044, ry: 0.043 },
+    ], 14, true);
 
     const prims = [
       { part: skin, material: skinMat },
       { part: glove, material: gloveMat },
       { part: sleeve, material: sleeveMat },
+      { part: watch, material: watchMat },
     ];
-    if (side < 0) prims.push({ part: watch, material: watchMat });
 
     s.addNode(name, prims);
   };
@@ -2172,58 +2265,118 @@ function buildProps() {
     s.writeGlb(path.join(MODELS_DIR, 'military_truck.glb'));
   }
 
-  // 7. Tropical Banyan / Teak Jungle Tree & Coconut Palm
+  // 7. Realistic Multi-Limb Buttress-Rooted Dipterocarp Rainforest Tree & Arching Pinnate Coconut Palm
   {
     const s = new GlbSceneBuilder();
-    const barkMat = s.addMaterial('TropicalBark', [0.28, 0.21, 0.15, 1.0], 0.03, 0.92);
-    const leafDark = s.addMaterial('JungleCanopyDeep', [0.12, 0.28, 0.11, 1.0], 0.04, 0.78);
-    const leafBright = s.addMaterial('JungleCanopySunlit', [0.19, 0.38, 0.14, 1.0], 0.05, 0.72);
+    const barkMat = s.addMaterial('TropicalBark', [0.3, 0.23, 0.16, 1.0], 0.03, 0.94);
+    const vineMat = s.addMaterial('JungleLianaVines', [0.22, 0.31, 0.14, 1.0], 0.03, 0.88);
+    const leafDark = s.addMaterial('JungleCanopyDeep', [0.1, 0.25, 0.09, 1.0], 0.03, 0.82);
+    const leafMid = s.addMaterial('JungleCanopyMid', [0.15, 0.34, 0.12, 1.0], 0.04, 0.76);
+    const leafBright = s.addMaterial('JungleCanopySunlit', [0.23, 0.44, 0.15, 1.0], 0.05, 0.7);
 
     const trunk = new MeshPartBuilder();
-    const c1 = new MeshPartBuilder();
-    const c2 = new MeshPartBuilder();
+    const vines = new MeshPartBuilder();
+    const cDeep = new MeshPartBuilder();
+    const cMid = new MeshPartBuilder();
+    const cSun = new MeshPartBuilder();
 
-    trunk.addCylinder(0, 2.1, 0, 0.42, 0.24, 4.2, 12, 'y');
-    trunk.addCylinder(-0.55, 3.9, 0.2, 0.18, 0.1, 1.8, 8, 'y');
-    trunk.addCylinder(0.6, 4.1, -0.25, 0.17, 0.09, 1.8, 8, 'y');
+    // Organic lofted Dipterocarp trunk with flared base & slight natural S-bend
+    trunk.addLoftedLimb([
+      { x: 0, y: -0.15, z: 0, rx: 0.68, rz: 0.65 },
+      { x: 0.02, y: 0.65, z: -0.02, rx: 0.44, rz: 0.42 },
+      { x: 0.05, y: 2.1, z: 0.03, rx: 0.34, rz: 0.33 },
+      { x: 0.02, y: 3.8, z: 0.05, rx: 0.28, rz: 0.27 },
+      { x: -0.03, y: 5.4, z: 0.02, rx: 0.2, rz: 0.2 },
+      { x: 0.0, y: 6.7, z: 0.0, rx: 0.11, rz: 0.11 },
+    ], 14, true);
 
-    c1.addEllipsoid(0, 5.2, 0, 2.6, 1.65, 2.5, 10, 14);
-    c1.addEllipsoid(-1.4, 4.6, 0.8, 1.75, 1.25, 1.7, 9, 12);
-    c2.addEllipsoid(1.35, 4.8, -0.7, 1.85, 1.3, 1.8, 9, 12);
-    c2.addEllipsoid(0.2, 6.2, 0.2, 1.7, 1.15, 1.65, 9, 12);
+    // 5 Flared Tropical Buttress Plank-Roots radiating around base
+    for (let r = 0; r < 5; r++) {
+      const ang = (r / 5) * Math.PI * 2 + 0.25;
+      const rx = Math.cos(ang) * 0.56;
+      const rz = Math.sin(ang) * 0.56;
+      trunk.addChamferBox(rx, 0.52, rz, 0.13, 1.35, 0.78, 0.03, -0.36, -ang + Math.PI * 0.5, 0);
+    }
+
+    // 5 Forked Primary & Secondary Canopy Boughs + Hanging Jungle Liana Vines
+    const boughs = [
+      [-0.85, 4.85, 0.55, 0.48, -0.58, 2.3],
+      [0.92, 5.05, -0.48, -0.45, 0.62, 2.4],
+      [-0.45, 5.55, -0.88, -0.56, -0.32, 2.1],
+      [0.52, 5.35, 0.86, 0.54, 0.36, 2.2],
+      [0.12, 6.25, -0.18, -0.18, 0.22, 1.8],
+    ];
+    for (const [bx, by, bz, pitchX, rollZ, len] of boughs) {
+      trunk.addChamferBox(bx, by, bz, 0.2, len, 0.2, 0.05, pitchX, 0, rollZ);
+      // Hanging liana vine from outer bough
+      vines.addCylinder(bx * 1.45, by - 0.85, bz * 1.45, 0.022, 0.015, 2.1, 6, 'y');
+    }
+
+    // Multi-tiered sub-crown foliage clusters (deep shaded underside -> mid foliage -> sunlit upper crown)
+    cDeep.addEllipsoid(0, 5.35, 0, 2.85, 1.25, 2.75, 10, 14);
+    cDeep.addEllipsoid(-1.75, 4.95, 0.95, 1.85, 1.05, 1.75, 9, 12);
+    cDeep.addEllipsoid(1.8, 5.1, -0.85, 1.9, 1.08, 1.8, 9, 12);
+
+    cMid.addEllipsoid(-0.95, 5.95, -1.35, 2.05, 1.22, 1.95, 9, 13);
+    cMid.addEllipsoid(1.05, 5.85, 1.3, 2.0, 1.18, 1.9, 9, 13);
+    cMid.addEllipsoid(-1.55, 5.7, -0.2, 1.65, 1.1, 1.65, 8, 12);
+
+    cSun.addEllipsoid(0.15, 6.95, 0.1, 2.25, 1.28, 2.15, 10, 14);
+    cSun.addEllipsoid(-0.95, 6.55, 0.75, 1.55, 0.98, 1.5, 8, 12);
+    cSun.addEllipsoid(1.1, 6.6, -0.65, 1.6, 1.02, 1.55, 8, 12);
 
     s.addNode('JungleTree', [
       { part: trunk, material: barkMat },
-      { part: c1, material: leafDark },
-      { part: c2, material: leafBright },
+      { part: vines, material: vineMat },
+      { part: cDeep, material: leafDark },
+      { part: cMid, material: leafMid },
+      { part: cSun, material: leafBright },
     ]);
     s.writeGlb(path.join(MODELS_DIR, 'jungle_tree.glb'));
   }
 
   {
     const s = new GlbSceneBuilder();
-    const trunkMat = s.addMaterial('PalmTrunk', [0.34, 0.27, 0.19, 1.0], 0.03, 0.9);
-    const frondMat = s.addMaterial('PalmFronds', [0.16, 0.36, 0.13, 1.0], 0.06, 0.68);
+    const trunkMat = s.addMaterial('PalmTrunk', [0.36, 0.29, 0.21, 1.0], 0.03, 0.92);
+    const nutMat = s.addMaterial('CoconutCluster', [0.28, 0.34, 0.14, 1.0], 0.05, 0.65);
+    const frondMat = s.addMaterial('PalmFronds', [0.15, 0.39, 0.12, 1.0], 0.06, 0.64);
     const trunk = new MeshPartBuilder();
+    const nuts = new MeshPartBuilder();
     const fronds = new MeshPartBuilder();
 
-    for (let seg = 0; seg < 7; seg++) {
-      const y = 0.45 + seg * 0.85;
-      const leanX = Math.sin(seg * 0.18) * 0.38;
-      const r = 0.24 - seg * 0.018;
-      trunk.addCylinder(leanX, y, 0, r, r * 0.92, 0.92, 10, 'y');
+    for (let seg = 0; seg < 10; seg++) {
+      const y = 0.35 + seg * 0.68;
+      const leanX = Math.sin(seg * 0.16) * 0.46;
+      const leanZ = Math.cos(seg * 0.12) * 0.14 - 0.14;
+      const r = 0.25 - seg * 0.013;
+      trunk.addCylinder(leanX, y, leanZ, r, r * 0.91, 0.72, 10, 'y');
     }
-    const topX = Math.sin(6 * 0.18) * 0.38;
-    const topY = 6.15;
-    for (let f = 0; f < 8; f++) {
-      const ang = (f / 8) * Math.PI * 2;
-      const fx = topX + Math.cos(ang) * 1.35;
-      const fz = Math.sin(ang) * 1.35;
-      fronds.addChamferBox(fx, topY - 0.18, fz, 0.52, 0.08, 2.55, 0.03, 0.36, -ang + Math.PI * 0.5, 0);
+    const topX = Math.sin(9 * 0.16) * 0.46;
+    const topZ = Math.cos(9 * 0.12) * 0.14 - 0.14;
+    const topY = 7.05;
+
+    // Green coconut cluster beneath crownshaft
+    for (let c = 0; c < 5; c++) {
+      const ca = (c / 5) * Math.PI * 2;
+      nuts.addEllipsoid(topX + Math.cos(ca) * 0.18, topY - 0.22, topZ + Math.sin(ca) * 0.18, 0.11, 0.13, 0.11, 7, 9);
+    }
+
+    // 11 Multi-Segment Arching Pinnate Fronds (drooping gracefully from crown)
+    for (let f = 0; f < 11; f++) {
+      const ang = (f / 11) * Math.PI * 2 + (f % 2) * 0.12;
+      const tierLift = f % 2 === 0 ? 0.18 : -0.06;
+      const yaw = -ang + Math.PI * 0.5;
+      const ca = Math.cos(ang);
+      const sa = Math.sin(ang);
+      // Inner rising rachis + mid arching blade + drooping outer leaflet tip
+      fronds.addChamferBox(topX + ca * 0.65, topY + 0.16 + tierLift, topZ + sa * 0.65, 0.44, 0.05, 1.25, 0.02, -0.22, yaw, 0);
+      fronds.addChamferBox(topX + ca * 1.68, topY + 0.06 + tierLift, topZ + sa * 1.68, 0.62, 0.045, 1.18, 0.02, 0.24, yaw, 0);
+      fronds.addChamferBox(topX + ca * 2.58, topY - 0.38 + tierLift, topZ + sa * 2.58, 0.38, 0.035, 0.98, 0.015, 0.66, yaw, 0);
     }
 
     s.addNode('TropicalPalm', [
       { part: trunk, material: trunkMat },
+      { part: nuts, material: nutMat },
       { part: fronds, material: frondMat },
     ]);
     s.writeGlb(path.join(MODELS_DIR, 'tropical_palm.glb'));
@@ -2361,6 +2514,81 @@ function buildProps() {
       { part: t, material: wood },
     ]);
     s.writeGlb(path.join(MODELS_DIR, 'stone_well.glb'));
+  }
+
+  // 12. War-Ground Concertina Barbed-Wire Entanglement on Crossed Timber/Steel Stakes (3.6m span)
+  {
+    const s = new GlbSceneBuilder();
+    const stakeWood = s.addMaterial('TrenchStakeTimber', [0.27, 0.19, 0.12, 1.0], 0.05, 0.88);
+    const razorSteel = s.addMaterial('ConcertinaRazorWire', [0.36, 0.37, 0.39, 1.0], 0.82, 0.38);
+    const stakes = new MeshPartBuilder();
+    const wire = new MeshPartBuilder();
+
+    for (const sx of [-1.5, 0, 1.5]) {
+      stakes.addChamferBox(sx, 0.52, 0, 0.09, 1.28, 0.09, 0.01, 0.52, 0, 0);
+      stakes.addChamferBox(sx, 0.52, 0, 0.09, 1.28, 0.09, 0.01, -0.52, 0, 0);
+    }
+    stakes.addCylinder(0, 0.56, 0, 0.035, 0.035, 3.35, 8, 'x');
+
+    // Coiled razor-wire rings + horizontal taut barbed strands
+    for (let i = 0; i < 16; i++) {
+      const wx = -1.65 + (i / 15) * 3.3;
+      const tilt = (i % 2 === 0 ? 1 : -1) * 0.18;
+      for (let seg = 0; seg < 10; seg++) {
+        const a0 = (seg / 10) * Math.PI * 2;
+        const cy = 0.54 + Math.sin(a0) * 0.42;
+        const cz = Math.cos(a0) * 0.42;
+        wire.addChamferBox(wx + Math.cos(a0) * 0.04, cy, cz, 0.022, 0.022, 0.28, 0.004, a0, tilt, 0);
+      }
+    }
+    for (const [wy, wz] of [[0.88, 0], [0.54, 0.38], [0.54, -0.38], [0.25, 0.26], [0.25, -0.26]]) {
+      wire.addCylinder(0, wy, wz, 0.012, 0.012, 3.5, 6, 'x');
+    }
+
+    s.addNode('BarbedWireObstacle', [
+      { part: stakes, material: stakeWood },
+      { part: wire, material: razorSteel },
+    ]);
+    s.writeGlb(path.join(MODELS_DIR, 'barbed_wire.glb'));
+  }
+
+  // 13. Military Command Flagpoles (6.8m Tall Steel Mast + Subdivided Wind-Waving Cloth Flag!)
+  for (const [isMyanmarFlag, fileName, matName] of [
+    [true, 'flagpole_myanmar.glb', 'MyanmarFlagBanner'],
+    [false, 'flagpole_eao.glb', 'EaoFlagBanner'],
+  ]) {
+    const s = new GlbSceneBuilder();
+    const baseConcrete = s.addMaterial('FlagPedestalConcrete', [0.38, 0.37, 0.35, 1.0], 0.06, 0.88);
+    const mastSteel = s.addMaterial('FlagMastSteel', [0.72, 0.75, 0.78, 1.0], 0.88, 0.24);
+    const finialGold = s.addMaterial(
+      'FlagFinial',
+      isMyanmarFlag ? [0.92, 0.74, 0.18, 1.0] : [0.78, 0.8, 0.82, 1.0],
+      0.85,
+      0.22
+    );
+    const bannerMat = s.addMaterial(matName, [1.0, 1.0, 1.0, 1.0], 0.04, 0.68);
+
+    const ped = new MeshPartBuilder();
+    const mast = new MeshPartBuilder();
+    const finial = new MeshPartBuilder();
+    const banner = new MeshPartBuilder();
+
+    ped.addCylinder(0, 0.22, 0, 0.58, 0.48, 0.44, 12, 'y');
+    ped.addCylinder(0, 0.52, 0, 0.34, 0.28, 0.22, 12, 'y');
+    mast.addCylinder(0, 3.65, 0, 0.058, 0.036, 6.5, 12, 'y');
+    mast.addCylinder(-0.065, 3.55, 0, 0.006, 0.006, 5.9, 6, 'y'); // Halyard rope
+    finial.addEllipsoid(0, 6.96, 0, 0.085, 0.095, 0.085, 10, 14);
+
+    // Subdivided 1.95m x 1.28m flag cloth extending +X from mast top (y = 5.48..6.76)
+    banner.addSubdividedBanner(0.042, 5.48, 0, 1.95, 1.28, 16, 8);
+
+    s.addNode(isMyanmarFlag ? 'MyanmarFlagpole' : 'EaoFlagpole', [
+      { part: ped, material: baseConcrete },
+      { part: mast, material: mastSteel },
+      { part: finial, material: finialGold },
+      { part: banner, material: bannerMat },
+    ]);
+    s.writeGlb(path.join(MODELS_DIR, fileName));
   }
 }
 
@@ -3056,7 +3284,112 @@ buildHumanSoldierRole('EAO', 'RIFLEMAN', 'eao_soldier.glb');
 buildFirstPersonHumanArms();
 buildAPCVehicle();
 buildProps();
-console.log('[AssetCompiler] Compiling tileable PBR Camo/Forest maps & RGBA Bullet Hole Decals...');
+/**
+ * Generates Crisp Woven-Ripstop Myanmar National Flag (Yellow-Green-Red + Centered 5-Pointed White Star)
+ * and EAO Forces Resistance Emblem Flag PNGs (256x170).
+ */
+function pointInFivePointStar(px, py, cx, cy, outerR, innerR) {
+  const verts = [];
+  for (let i = 0; i < 10; i++) {
+    const ang = -Math.PI * 0.5 + (i * Math.PI) / 5;
+    const r = i % 2 === 0 ? outerR : innerR;
+    verts.push([cx + Math.cos(ang) * r, cy + Math.sin(ang) * r]);
+  }
+  let inside = false;
+  for (let i = 0, j = verts.length - 1; i < verts.length; j = i++) {
+    const [xi, yi] = verts[i];
+    const [xj, yj] = verts[j];
+    const intersect =
+      yi > py !== yj > py && px < ((xj - xi) * (py - yi)) / (yj - yi + 1e-9) + xi;
+    if (intersect) inside = !inside;
+  }
+  return inside;
+}
+
+function buildFactionFlagTextures() {
+  const W = 256;
+  const H = 170;
+
+  // 1. Official Myanmar Tricolor Flag (#FECB00 Yellow, #34B233 Green, #EA2839 Red + Centered White 5-Point Star)
+  {
+    const rgb = Buffer.alloc(W * H * 3);
+    const outerR = H * 0.37;
+    const innerR = outerR * 0.381966;
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        // 4x supersampled anti-aliasing on star & stripe boundaries + subtle ripstop cloth weave
+        let sr = 0, sg = 0, sb = 0;
+        const weave = 0.94 + (((x % 3 === 0) || (y % 3 === 0)) ? 0.04 : 0) + (hash2d(x, y, 771) - 0.5) * 0.04;
+        for (const ox of [0.25, 0.75]) {
+          for (const oy of [0.25, 0.75]) {
+            const sx = x + ox;
+            const sy = y + oy;
+            const vRatio = sy / H;
+            let cr = 254, cg = 203, cb = 0; // Top Yellow (#FECB00)
+            if (vRatio >= 2 / 3) {
+              cr = 234; cg = 40; cb = 57;   // Bottom Red (#EA2839)
+            } else if (vRatio >= 1 / 3) {
+              cr = 52; cg = 178; cb = 51;   // Middle Green (#34B233)
+            }
+            if (pointInFivePointStar(sx, sy, W * 0.5, H * 0.52, outerR, innerR)) {
+              cr = 252; cg = 253; cb = 255; // Crisp White 5-Pointed Star
+            }
+            sr += cr; sg += cg; sb += cb;
+          }
+        }
+        // Subtle stitched olive tactical border on outer 3 pixels for arm patches
+        const border = x < 3 || x >= W - 3 || y < 3 || y >= H - 3;
+        const idx = (y * W + x) * 3;
+        if (border) {
+          rgb[idx] = 44;
+          rgb[idx + 1] = 56;
+          rgb[idx + 2] = 36;
+        } else {
+          rgb[idx] = Math.max(0, Math.min(255, Math.round((sr * 0.25) * weave)));
+          rgb[idx + 1] = Math.max(0, Math.min(255, Math.round((sg * 0.25) * weave)));
+          rgb[idx + 2] = Math.max(0, Math.min(255, Math.round((sb * 0.25) * weave)));
+        }
+      }
+    }
+    writeRgbPng(path.join(TEXTURES_DIR, 'myanmar_flag.png'), W, H, rgb);
+  }
+
+  // 2. Fictionalized EAO Jungle Resistance Banner (Crimson-Forest-Sky Bands + Canton Star)
+  {
+    const rgb = Buffer.alloc(W * H * 3);
+    const outerR = H * 0.22;
+    const innerR = outerR * 0.382;
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        const weave = 0.94 + (((x % 3 === 0) || (y % 3 === 0)) ? 0.04 : 0) + (hash2d(x, y, 772) - 0.5) * 0.04;
+        const vRatio = y / H;
+        let cr = 188, cg = 38, cb = 38;
+        if (vRatio >= 0.5) {
+          cr = 28; cg = 96; cb = 54;
+        }
+        if (x < W * 0.42 && y < H * 0.54) {
+          cr = 28; cg = 74; cb = 132;
+          if (pointInFivePointStar(x + 0.5, y + 0.5, W * 0.21, H * 0.27, outerR, innerR)) {
+            cr = 248; cg = 250; cb = 252;
+          }
+        }
+        const border = x < 3 || x >= W - 3 || y < 3 || y >= H - 3;
+        const idx = (y * W + x) * 3;
+        if (border) {
+          rgb[idx] = 36; rgb[idx + 1] = 42; rgb[idx + 2] = 36;
+        } else {
+          rgb[idx] = Math.max(0, Math.min(255, Math.round(cr * weave)));
+          rgb[idx + 1] = Math.max(0, Math.min(255, Math.round(cg * weave)));
+          rgb[idx + 2] = Math.max(0, Math.min(255, Math.round(cb * weave)));
+        }
+      }
+    }
+    writeRgbPng(path.join(TEXTURES_DIR, 'eao_flag.png'), W, H, rgb);
+  }
+}
+
+console.log('[AssetCompiler] Compiling tileable PBR Camo/Forest maps, Faction Flags & RGBA Bullet Hole Decals...');
 buildAllPbrTextures();
+buildFactionFlagTextures();
 buildRgbaBulletAndBlastDecals();
 console.log('[AssetCompiler] Completed successfully.');

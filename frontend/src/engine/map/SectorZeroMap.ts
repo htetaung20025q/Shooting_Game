@@ -223,6 +223,73 @@ export function buildSectorZeroMapDefinition(): TacticalMapDefinition {
   // Ambush APC on main jungle road (explodes violently when hit by Heavy Launchers / Drone Bombs!)
   addPropOnGround('/assets/models/apc_vehicle.glb', -18, 25, 1.32, [1.35, 1.18, 3.25], [0, 1.18, 0], 0, apcDestructible);
 
+  // ==========================================================================
+  // 5B. Faction Command Flagpoles (Myanmar Army Flagpoles & EAO Resistance Flagpoles)
+  //     + War-Ground Barbed-Wire Obstacles & Dug-In Earthwork Trench Berms
+  // ==========================================================================
+  const sBridgeX = sampleRiverCenterX(LANDMARKS.SOUTH_BRIDGE_Z);
+  const nBridgeX = sampleRiverCenterX(LANDMARKS.NORTH_BRIDGE_Z);
+
+  // Myanmar Army (TATMADAW) Waving National Flagpoles at Camp HQ, Barracks & East Bridgeheads
+  const myanmarFlagpoleSpots: ReadonlyArray<readonly [number, number, number]> = [
+    [cx, cz + 7.5, 0.15],
+    [cx - 19, cz + 6.5, 0.35],
+    [sBridgeX + 16.5, LANDMARKS.SOUTH_BRIDGE_Z - 5.5, 0.2],
+    [nBridgeX + 16.0, LANDMARKS.NORTH_BRIDGE_Z + 5.5, -0.15],
+  ];
+  for (const [fx, fz, frot] of myanmarFlagpoleSpots) {
+    addPropOnGround('/assets/models/flagpole_myanmar.glb', fx, fz, frot, [0.35, 3.4, 0.35], [0, 3.4, 0]);
+  }
+
+  // EAO Forces Waving Flagpoles at Rural Teak Village HQ & West Bridgeheads
+  const eaoFlagpoleSpots: ReadonlyArray<readonly [number, number, number]> = [
+    [vx + 3.5, vz - 3.5, -0.2],
+    [vx + 18.5, vz + 6.5, -0.1],
+    [sBridgeX - 16.5, LANDMARKS.SOUTH_BRIDGE_Z + 5.5, -0.25],
+    [nBridgeX - 16.0, LANDMARKS.NORTH_BRIDGE_Z - 5.5, 0.2],
+  ];
+  for (const [fx, fz, frot] of eaoFlagpoleSpots) {
+    addPropOnGround('/assets/models/flagpole_eao.glb', fx, fz, frot, [0.35, 3.4, 0.35], [0, 3.4, 0]);
+  }
+
+  // War-Ground Concertina Barbed-Wire Entanglements & Dug-In Earthwork Trench Berms
+  const barbedWirePlacements: ReadonlyArray<readonly [number, number, number]> = [
+    [sBridgeX - 15.5, LANDMARKS.SOUTH_BRIDGE_Z - 5.5, 1.48],
+    [sBridgeX + 15.5, LANDMARKS.SOUTH_BRIDGE_Z + 5.5, -1.48],
+    [nBridgeX - 15.5, LANDMARKS.NORTH_BRIDGE_Z + 5.2, 1.52],
+    [nBridgeX + 15.5, LANDMARKS.NORTH_BRIDGE_Z - 5.2, -1.52],
+    [cx - 25.5, cz - 5.5, 1.57],
+    [cx - 25.5, cz + 9.5, 1.57],
+    [vx + 23.5, vz - 4.5, 1.57],
+    [-22.5, 19.5, 0.32],
+    [rx - 6.5, rz + 13.5, 0.12],
+  ];
+  for (const [wx, wz, wrot] of barbedWirePlacements) {
+    const swapWire = Math.abs(Math.sin(wrot)) > 0.7;
+    addPropOnGround(
+      '/assets/models/barbed_wire.glb',
+      wx,
+      wz,
+      wrot,
+      swapWire ? [0.52, 0.55, 1.75] : [1.75, 0.55, 0.52],
+      [0, 0.55, 0],
+      0,
+      { hp: 85, explosive: false }
+    );
+  }
+
+  // Earthwork Firing Trench Parapets / Mud Berms across No-Man's-Land
+  const trenchBerms: ReadonlyArray<readonly [number, number, number]> = [
+    [sBridgeX - 18.5, LANDMARKS.SOUTH_BRIDGE_Z + 8.5, 0.28],
+    [sBridgeX + 18.5, LANDMARKS.SOUTH_BRIDGE_Z - 8.5, -0.28],
+    [-12.0, 18.5, 0.45],
+    [29.0, -4.0, -0.38],
+  ];
+  for (const [tx, tz, trot] of trenchBerms) {
+    const ty = sampleTerrainHeight(tx, tz);
+    addBlock([tx, ty + 0.42, tz], [5.4, 0.88, 1.15], 'laterite', 0x4b3828, trot);
+  }
+
   // Hero Collider Trees near key tactical firefights (thousands more rendered via GPU InstancedMesh!)
   const heroTrees: ReadonlyArray<readonly [number, number, number]> = [
     [-26, 8, 0.4],

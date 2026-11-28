@@ -1,16 +1,14 @@
 import * as THREE from 'three';
 import type { FireMode, WeaponConfig, WeaponId } from '../../contracts/game.contracts';
 import { WEAPON_REGISTRY } from './WeaponRegistry';
+import {
+  WeaponStateManager,
+  type ManagedWeaponSlot,
+  type WeaponAnimationEvent,
+  type WeaponHandlingState,
+} from './WeaponStateManager';
 
-export interface WeaponSlotState {
-  weaponId: WeaponId;
-  ammoInMag: number;
-  ammoReserve: number;
-  fireModeIndex: number;
-  isReloading: boolean;
-  reloadElapsed: number;
-  reloadStageFlags: { magOutPlayed: boolean; magInPlayed: boolean; boltPlayed: boolean };
-}
+export type WeaponSlotState = ManagedWeaponSlot;
 
 export interface ShotRaySpec {
   readonly direction: THREE.Vector3;
@@ -18,9 +16,7 @@ export interface ShotRaySpec {
 }
 
 export class WeaponSystem {
-  // 3-Slot Tactical Loadout: [0] Primary, [1] Sidearm, [2] Heavy RPG-7 Launcher!
-  public slots: [WeaponSlotState, WeaponSlotState, WeaponSlotState];
-  public activeSlotIndex: 0 | 1 | 2 = 0;
+  public readonly stateManager: WeaponStateManager;
   private fireCooldown = 0;
   private dynamicBloomRad = 0;
   private burstShotsQueued = 0;
@@ -30,24 +26,43 @@ export class WeaponSystem {
     secondaryId: WeaponId = 'usp45_pistol',
     heavyId: WeaponId = 'rpg7_launcher'
   ) {
-    this.slots = [
-      this.makeFreshSlot(primaryId),
-      this.makeFreshSlot(secondaryId),
-      this.makeFreshSlot(heavyId),
-    ];
+    this.stateManager = new WeaponStateManager(primaryId, secondaryId, heavyId);
   }
 
-  private makeFreshSlot(weaponId: WeaponId): WeaponSlotState {
-    const cfg = WEAPON_REGISTRY[weaponId];
-    return {
-      weaponId,
-      ammoInMag: cfg.magazineSize,
-      ammoReserve: cfg.maxReserveAmmo,
-      fireModeIndex: 0,
-      isReloading: false,
-      reloadElapsed: 0,
-      reloadStageFlags: { magOutPlayed: false, magInPlayed: false, boltPlayed: false },
-    };
+  public get slots(): [WeaponSlotState, WeaponSlotState, WeaponSlotState] {
+    return this.stateManager.slots;
+  }
+
+  public get activeSlotIndex(): 0 | 1 | 2 {
+    return this.stateManager.activeSlotIndex;
+  }
+
+  public get activeState(): WeaponSlotState {
+    return this.stateManager.activeSlot;
+  }
+
+  public get activeConfig(): WeaponConfig {
+    return this.stateManager.activeConfig;
+  }
+
+  public get visualWeaponConfig(): WeaponConfig {
+    return WEAPON_REGISTRY[this.stateManager.visualWeaponId];
+  }
+
+  public get activeFireMode(): FireMode {
+    return this.stateManager.activeFireMode;
+  }
+
+  public get handlingState(): WeaponHandlingState {
+    return this.stateManager.handlingState;
+  }
+
+  public get reloadProgress(): number {
+    return this.stateManager.reloadProgress;
+  }
+
+  public onAnimationEvent(listener: (ev: WeaponAnimationEvent) => void): () => void {
+    return this.stateManager.onEvent(listener);
   }
 
   public configureLoadout(
@@ -55,12 +70,7 @@ export class WeaponSystem {
     secondaryId: WeaponId,
     heavyId: WeaponId = 'rpg7_launcher'
   ): void {
-    this.slots = [
-      this.makeFreshSlot(primaryId),
-      this.makeFreshSlot(secondaryId),
-      this.makeFreshSlot(heavyId),
-    ];
-    this.activeSlotIndex = 0;
+    this.stateManager.configureLoadout(primaryId, secondaryId, heavyId);
     this.fireCooldown = 0;
     this.dynamicBloomRad = 0;
     this.burstShotsQueued = 0;
@@ -77,32 +87,25 @@ export class WeaponSystem {
       const cfg = WEAPON_REGISTRY[weaponId];
       const targetSlot: 0 | 1 | 2 =
         cfg.category === 'HEAVY LAUNCHER' ? 2 : cfg.category === 'SIDEARM' ? 1 : 0;
-      this.slots[targetSlot] = this.makeFreshSlot(weaponId);
-      this.switchSlot(targetSlot);
+      this.slots[targetSlot] = this.stateManager.createSlot(weaponId);
+      if (this.activeSlotIndex === targetSlot) {
+        this.stateManager.visualWeaponId = weaponId;
+      } else {
+        this.switchSlot(targetSlot);
+      }
     }
   }
 
   public switchSlot(slotIdx: 0 | 1 | 2): boolean {
-    if (this.activeSlotIndex === slotIdx) return false;
-    this.activeState.isReloading = false;
-    this.activeSlotIndex = slotIdx;
+    if (!this.stateManager.initiateSwitch(slotIdx)) return false;
     this.fireCooldown = 0.22;
     this.dynamicBloomRad = 0;
     this.burstShotsQueued = 0;
     return true;
   }
 
-  public get activeState(): WeaponSlotState {
-    return this.slots[this.activeSlotIndex];
-  }
-
-  public get activeConfig(): WeaponConfig {
-    return WEAPON_REGISTRY[this.activeState.weaponId];
-  }
-
-  public get activeFireMode(): FireMode {
-    const modes = this.activeConfig.fireModes;
-    return modes[this.activeState.fireModeIndex % modes.length];
+  public startInspect(): boolean {
+    return this.stateManager.startInspect();
   }
 
   public cycleFireMode(): FireMode {
@@ -114,31 +117,12 @@ export class WeaponSystem {
   }
 
   public startReload(): boolean {
-    const st = this.activeState;
-    const cfg = this.activeConfig;
-    if (st.isReloading || st.ammoInMag >= cfg.magazineSize || st.ammoReserve <= 0) {
-      return false;
-    }
     this.burstShotsQueued = 0;
-    st.isReloading = true;
-    st.reloadElapsed = 0;
-    st.reloadStageFlags = { magOutPlayed: false, magInPlayed: false, boltPlayed: false };
-    return true;
+    return this.stateManager.startReload();
   }
 
   public refillAllAmmo(): void {
-    for (const s of this.slots) {
-      const cfg = WEAPON_REGISTRY[s.weaponId];
-      s.ammoInMag = cfg.magazineSize;
-      s.ammoReserve = cfg.maxReserveAmmo;
-      s.isReloading = false;
-    }
-  }
-
-  public get reloadProgress(): number {
-    const st = this.activeState;
-    if (!st.isReloading) return 0;
-    return Math.min(1, st.reloadElapsed / this.activeConfig.reloadDurationSec);
+    this.stateManager.refillAllAmmo();
   }
 
   public computeCurrentSpreadRad(adsBlend: number, horizontalSpeed: number, crouched: boolean): number {
@@ -152,37 +136,13 @@ export class WeaponSystem {
 
   public update(
     dt: number,
-    onReloadSound: (soundId: 'reload_mag_out' | 'reload_mag_in' | 'reload_bolt') => void
+    onReloadSound: (soundId: 'reload_mag_out' | 'reload_mag_in' | 'reload_bolt') => void,
+    isAds = false,
+    isSprinting = false
   ): void {
     this.fireCooldown = Math.max(0, this.fireCooldown - dt);
     this.dynamicBloomRad = THREE.MathUtils.damp(this.dynamicBloomRad, 0, 7.5, dt);
-
-    const st = this.activeState;
-    const cfg = this.activeConfig;
-    if (st.isReloading) {
-      st.reloadElapsed += dt;
-      const p = st.reloadElapsed / cfg.reloadDurationSec;
-      if (p >= 0.12 && !st.reloadStageFlags.magOutPlayed) {
-        st.reloadStageFlags.magOutPlayed = true;
-        onReloadSound('reload_mag_out');
-      }
-      if (p >= 0.52 && !st.reloadStageFlags.magInPlayed) {
-        st.reloadStageFlags.magInPlayed = true;
-        onReloadSound('reload_mag_in');
-      }
-      if (p >= 0.78 && !st.reloadStageFlags.boltPlayed) {
-        st.reloadStageFlags.boltPlayed = true;
-        onReloadSound('reload_bolt');
-      }
-      if (st.reloadElapsed >= cfg.reloadDurationSec) {
-        const needed = cfg.magazineSize - st.ammoInMag;
-        const transfer = Math.min(needed, st.ammoReserve);
-        st.ammoInMag += transfer;
-        st.ammoReserve -= transfer;
-        st.isReloading = false;
-        st.reloadElapsed = 0;
-      }
-    }
+    this.stateManager.step(dt, isAds, isSprinting, onReloadSound);
   }
 
   public tryFire(
@@ -191,13 +151,14 @@ export class WeaponSystem {
     camera: THREE.Camera,
     adsBlend: number,
     horizontalSpeed: number,
-    crouched: boolean
+    crouched: boolean,
+    isSprinting = false
   ): { fired: boolean; dryFire: boolean; rays: ShotRaySpec[] } {
     const st = this.activeState;
     const cfg = this.activeConfig;
     const mode = this.activeFireMode;
 
-    if (st.isReloading) {
+    if (!this.stateManager.canFireNow(isSprinting)) {
       return { fired: false, dryFire: false, rays: [] };
     }
 
@@ -227,6 +188,8 @@ export class WeaponSystem {
     }
 
     st.ammoInMag -= 1;
+    this.stateManager.notifyWeaponFired();
+
     if (mode === 'BURST') {
       this.burstShotsQueued = Math.max(0, this.burstShotsQueued - 1);
       this.fireCooldown = this.burstShotsQueued > 0 ? 60.0 / (cfg.rpm * 1.15) : 0.22;

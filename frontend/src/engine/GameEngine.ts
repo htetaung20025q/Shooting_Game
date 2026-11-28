@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import {
+  SettingsSchema,
   type DamageIndicator,
   type FactionId,
   type GameModeId,
@@ -11,6 +12,8 @@ import {
   type MissionId,
   type ObjectiveMarker,
   type ScoreboardRow,
+  type TacticalMapWaypoint,
+  type TacticalNavigationState,
   type TeamId,
   type WeaponId,
 } from '../contracts/game.contracts';
@@ -38,16 +41,27 @@ import { EnemyAISystem, type EnemyBot } from './ai/EnemyAISystem';
 import { MultiplayerClient } from './net/MultiplayerClient';
 import { sampleSpawnWorldPos } from './mission/MissionDefinition';
 import { MissionManager } from './mission/MissionManager';
+import {
+  buildRiverAwarePath,
+  computeBearingDeg,
+} from './mission/MissionNavigationGuide';
 import { missionUiController } from './mission/MissionUIController';
 
 const DEFAULT_SETTINGS: GameSettings = {
+  language: 'EN_MM',
   graphicsPreset: 'HIGH',
   fov: 86,
   mouseSensitivity: 1.0,
   adsSensitivityMultiplier: 0.58,
   masterVolume: 0.85,
-  sfxVolume: 0.9,
-  ambienceVolume: 0.55,
+  musicVolume: 0.65,
+  voiceVolume: 0,
+  radioVolume: 0.88,
+  weaponVolume: 0.88,
+  environmentVolume: 0.6,
+  subtitlesEnabled: true,
+  sfxVolume: 0.88,
+  ambienceVolume: 0.6,
   invertY: false,
   showFps: true,
 };
@@ -136,6 +150,7 @@ export class GameEngine {
   private activeMode: GameModeId = 'SOLO_SKIRMISH';
   private isMultiplayer = false;
   private pointerLocked = false;
+  private isFullMapOpen = false;
 
   // Player & Squad Warfare State
   private health = 100;
@@ -197,12 +212,43 @@ export class GameEngine {
     const saved = localStorage.getItem('vanguard_settings_v1');
     if (saved) {
       try {
-        this.settings = { ...DEFAULT_SETTINGS, ...JSON.parse(saved) };
+        const parsed = SettingsSchema.safeParse({ ...DEFAULT_SETTINGS, ...JSON.parse(saved) });
+        this.settings = parsed.success ? parsed.data : { ...DEFAULT_SETTINGS };
       } catch {
         this.settings = { ...DEFAULT_SETTINGS };
       }
     }
     this.audio = new SpatialAudioEngine(this.settings);
+    this.audio.bindContextProviders(
+      () => this.playerFaction,
+      () => {
+        if (this.screenState !== 'IN_GAME') return false;
+        if (this.activeMode === 'CAMPAIGN_MISSION' && this.missionManager) {
+          const st = this.missionManager.enemyAI.getOverallAlertState();
+          return st === 'COMBAT' || st === 'ALERT';
+        }
+        return (
+          this.timeSinceLastHit < 8.0 ||
+          (this.aiSystem?.bots.some((b) => b.state === 'ATTACK') ?? false)
+        );
+      }
+    );
+
+    // Synchronize HUD ammo display & foley immediately on weapon animation keyframe events!
+    this.weapons.onAnimationEvent((ev) => {
+      if (ev.type === 'RELOAD_STARTED') {
+        this.audio.voiceEvents.onPlayerReloadStarted();
+      } else if (ev.type === 'WEAPON_SWITCH_STARTED') {
+        this.audio.play2D('weapon_switch', 0.52, 0.04);
+      } else if (
+        ev.type === 'MAGAZINE_INSERTED' ||
+        ev.type === 'SHELL_INSERTED' ||
+        ev.type === 'ANIMATION_COMPLETED'
+      ) {
+        this.emitSnapshot();
+      }
+    });
+
     this.snapshot = this.composeSnapshot();
   }
 
@@ -271,6 +317,8 @@ export class GameEngine {
         this.mapRenderer.root,
         missionUiController.progressTracker
       );
+      this.audio.voiceEvents.bindMissionEvents(this.missionManager.events);
+      this.audio.missionAudio.onEnterMissionBriefing();
       missionUiController.attachMissionManager(this.missionManager);
       void missionUiController.progressTracker.syncFromBackendIfAuthenticated();
       this.netClient = new MultiplayerClient(this.assets, this.mapRenderer.root, {
@@ -382,11 +430,33 @@ export class GameEngine {
   private onPointerLockChange = (): void => {
     const wasLocked = this.pointerLocked;
     this.pointerLocked = document.pointerLockElement === this.canvasEl;
-    if (wasLocked && !this.pointerLocked && this.screenState === 'IN_GAME') {
+    if (
+      wasLocked &&
+      !this.pointerLocked &&
+      this.screenState === 'IN_GAME' &&
+      !this.isFullMapOpen
+    ) {
       this.screenState = 'PAUSED';
     }
     this.emitSnapshot();
   };
+
+  public toggleTacticalMap(): void {
+    if (this.screenState !== 'IN_GAME') return;
+    this.setTacticalMapOpen(!this.isFullMapOpen);
+  }
+
+  public setTacticalMapOpen(open: boolean): void {
+    if (open && this.screenState !== 'IN_GAME') return;
+    this.isFullMapOpen = open;
+    if (open) {
+      this.clearTransientInputs();
+      this.releasePointerLock();
+    } else if (this.screenState === 'IN_GAME') {
+      this.requestPointerLock();
+    }
+    this.emitSnapshot();
+  }
 
   public requestPointerLock(): void {
     void this.audio.unlockAndInit();
@@ -413,7 +483,25 @@ export class GameEngine {
       return;
     }
 
+    if (this.isFullMapOpen) {
+      if (e.code === 'KeyM' || e.code === 'Escape') {
+        e.preventDefault();
+        this.setTacticalMapOpen(false);
+      } else if (e.code === 'KeyG' && this.activeMode === 'CAMPAIGN_MISSION') {
+        this.missionManager?.issueSquadCommand('FOLLOW', this.player.feetPos);
+      } else if (e.code === 'KeyH' && this.activeMode === 'CAMPAIGN_MISSION') {
+        this.missionManager?.issueSquadCommand('HOLD', this.player.feetPos);
+      } else if (e.code === 'KeyJ' && this.activeMode === 'CAMPAIGN_MISSION') {
+        this.missionManager?.issueSquadCommand('REGROUP', this.player.feetPos);
+      }
+      return;
+    }
+
     switch (e.code) {
+      case 'KeyM':
+        e.preventDefault();
+        this.toggleTacticalMap();
+        break;
       case 'KeyW':
         this.player.input.forward = true;
         break;
@@ -470,6 +558,13 @@ export class GameEngine {
       case 'KeyR':
         if (!this.isDroneFpActive && this.weapons.startReload()) {
           this.netClient.sendReloadEvent(this.weapons.activeConfig.id);
+          this.emitSnapshot();
+        }
+        break;
+      case 'KeyF':
+        if (!this.isDroneFpActive && this.weapons.startInspect()) {
+          this.audio.play2D('weapon_switch', 0.42, 0.05);
+          this.emitSnapshot();
         }
         break;
       case 'KeyV':
@@ -573,7 +668,7 @@ export class GameEngine {
   };
 
   private onMouseDown = (e: MouseEvent): void => {
-    if (this.screenState !== 'IN_GAME') return;
+    if (this.screenState !== 'IN_GAME' || this.isFullMapOpen) return;
     void this.audio.unlockAndInit();
     if (!this.pointerLocked && e.target === this.canvasEl) {
       this.requestPointerLock();
@@ -605,7 +700,7 @@ export class GameEngine {
   };
 
   private onWheel = (e: WheelEvent): void => {
-    if (this.screenState !== 'IN_GAME') return;
+    if (this.screenState !== 'IN_GAME' || this.isFullMapOpen) return;
     const dir = e.deltaY > 0 ? 1 : -1;
     const nextSlot = (((this.weapons.activeSlotIndex + dir) % 3) + 3) % 3 as 0 | 1 | 2;
     if (this.weapons.switchSlot(nextSlot)) {
@@ -630,10 +725,12 @@ export class GameEngine {
   }
 
   public updateSettings(next: GameSettings): void {
-    this.settings = next;
-    localStorage.setItem('vanguard_settings_v1', JSON.stringify(next));
-    this.audio.applySettings(next);
-    const profile = QUALITY_PROFILES[next.graphicsPreset];
+    const parsed = SettingsSchema.safeParse(next);
+    const validated = parsed.success ? parsed.data : { ...this.settings, ...next };
+    this.settings = validated;
+    localStorage.setItem('vanguard_settings_v1', JSON.stringify(validated));
+    this.audio.applySettings(validated);
+    const profile = QUALITY_PROFILES[validated.graphicsPreset];
     if (this.renderer) {
       this.renderer.shadowMap.enabled = profile.shadowsEnabled;
     }
@@ -676,6 +773,8 @@ export class GameEngine {
     this.configureObjectiveVisuals('CAMPAIGN_MISSION');
     this.screenState = 'IN_GAME';
     this.viewModel.rig.visible = true;
+    void this.audio.unlockAndInit();
+    this.audio.missionAudio.onMissionGameplayStart(this.playerFaction);
     this.requestPointerLock();
     missionUiController.publish();
     this.emitSnapshot();
@@ -735,6 +834,8 @@ export class GameEngine {
     this.configureObjectiveVisuals(mode);
     this.screenState = 'IN_GAME';
     this.viewModel.rig.visible = true;
+    void this.audio.unlockAndInit();
+    this.audio.missionAudio.onMissionGameplayStart(this.playerFaction);
     this.requestPointerLock();
     this.emitSnapshot();
   }
@@ -762,6 +863,7 @@ export class GameEngine {
   }
 
   private resetCommonMatchState(): void {
+    this.isFullMapOpen = false;
     this.health = this.maxHealth;
     this.combatStress = 0;
     this.respawnCountdown = 0;
@@ -832,6 +934,7 @@ export class GameEngine {
 
   public pauseMatch(): void {
     if (this.screenState === 'IN_GAME') {
+      this.isFullMapOpen = false;
       this.screenState = 'PAUSED';
       this.clearTransientInputs();
       this.releasePointerLock();
@@ -848,6 +951,8 @@ export class GameEngine {
   }
 
   public returnToMainMenu(): void {
+    const wasMissionFailed = this.screenState === 'MISSION_FAILED';
+    this.isFullMapOpen = false;
     this.exitDroneFpMode();
     this.missionManager?.clearRuntimeEntities();
     this.netClient?.disconnect();
@@ -864,6 +969,10 @@ export class GameEngine {
     this.releasePointerLock();
     this.screenState = 'MAIN_MENU';
     if (this.viewModel) this.viewModel.rig.visible = false;
+    if (wasMissionFailed) {
+      this.audio.voiceEvents.onReturnToMissionSelection();
+    }
+    this.audio.missionAudio.onEnterMainMenu();
     this.emitSnapshot();
   }
 
@@ -886,6 +995,7 @@ export class GameEngine {
     if (!this.initialized || !this.camera || !this.scene) return;
     const dt = Math.min(rawDt, 0.05);
     this.elapsedSec += dt;
+    this.audio.step(dt);
     this.combatStress = THREE.MathUtils.damp(
       this.combatStress,
       this.health > 0 && this.health < 35 ? 0.55 : 0,
@@ -927,6 +1037,7 @@ export class GameEngine {
       if (this.activeMode === 'CAMPAIGN_MISSION') {
         if (this.screenState === 'IN_GAME') {
           this.missionManager?.onPlayerDefeated();
+          this.audio.missionAudio.triggerMissionDefeatSequence(this.playerFaction);
           this.screenState = 'MISSION_FAILED';
           this.releasePointerLock();
           missionUiController.publish();
@@ -936,6 +1047,7 @@ export class GameEngine {
         // Strict Permadeath: once killed in battle, the soldier does NOT revive!
         if (this.screenState === 'IN_GAME') {
           this.winnerText = 'KILLED IN ACTION // DEFEAT — FALLEN SOLDIERS DO NOT REVIVE';
+          this.audio.missionAudio.triggerMissionDefeatSequence(this.playerFaction);
           this.screenState = 'GAME_OVER';
           this.releasePointerLock();
           this.emitSnapshot();
@@ -1001,14 +1113,21 @@ export class GameEngine {
       );
 
       if (activePlay && this.health > 0) {
-        this.weapons.update(dt, (soundId) => this.audio.play2D(soundId, 0.72, 0.02));
+        const isSprintingNow = this.player.stance === 'SPRINT';
+        this.weapons.update(
+          dt,
+          (soundId) => this.audio.play2D(soundId, 0.72, 0.02),
+          this.viewModel.adsBlend > 0.45,
+          isSprintingNow
+        );
         const fireResult = this.weapons.tryFire(
           this.player.input.fireHeld,
           this.player.input.fireJustPressed,
           this.camera,
           this.viewModel.adsBlend,
           this.player.horizontalSpeed,
-          this.player.stance === 'CROUCH'
+          this.player.stance === 'CROUCH',
+          isSprintingNow
         );
         this.player.input.fireJustPressed = false;
 
@@ -1031,7 +1150,8 @@ export class GameEngine {
         this.fpCamera.lastMouseDeltaX,
         this.fpCamera.lastMouseDeltaY,
         this.fpCamera.bobOffset,
-        this.weapons.activeState.ammoInMag
+        this.weapons.activeState.ammoInMag,
+        this.weapons.stateManager
       );
     }
 
@@ -1110,6 +1230,11 @@ export class GameEngine {
         cfg.isRocketLauncher ? 85.0 : 52.0,
         this.playerFaction
       );
+      if (rays.length > 0) {
+        const aimFocus = this.camera.position.clone().addScaledVector(rays[0].direction, 26.0);
+        aimFocus.y = sampleTerrainHeight(aimFocus.x, aimFocus.z);
+        this.aiSystem.notifyAlliedCombatCallout(aimFocus, 105.0, this.playerFaction);
+      }
     }
 
     const eyeOrigin = this.camera.position.clone();
@@ -2230,13 +2355,13 @@ export class GameEngine {
         (dmg, botOrigin, botCallsign, botFaction) => {
           this.applyLocalDamage(dmg, botOrigin, botCallsign, botFaction);
         },
-        (enemy) => {
+        (enemy, killerCallsign) => {
           this.pushKillFeed(
-            'ALLIED SQUAD',
+            killerCallsign,
             this.playerFaction,
             enemy.callsign,
             enemy.faction,
-            'SQUAD RIFLE',
+            'SQUAD ASSAULT RIFLE',
             false
           );
         },
@@ -2260,13 +2385,24 @@ export class GameEngine {
       missionUiController.publish();
 
       if (mRes.justCompleted) {
+        this.audio.missionAudio.triggerMissionVictorySequence({
+          missionId: this.missionManager.activeMission.id,
+          missionType: this.missionManager.activeMission.type,
+          playerFaction: this.playerFaction,
+        });
         this.screenState = 'MISSION_COMPLETE';
         this.releasePointerLock();
         this.emitSnapshot();
       } else if (mRes.justFailed) {
+        this.audio.missionAudio.triggerMissionDefeatSequence(this.playerFaction);
         this.screenState = 'MISSION_FAILED';
         this.releasePointerLock();
         this.emitSnapshot();
+      } else {
+        this.audio.missionAudio.stepGameplayCombatMusic(
+          dt,
+          this.missionManager.enemyAI.getOverallAlertState()
+        );
       }
       return;
     }
@@ -2375,6 +2511,15 @@ export class GameEngine {
       }
     }
 
+    const skirmishInCombat = this.aiSystem.bots.some((b) => b.state === 'ATTACK');
+    this.audio.missionAudio.stepGameplayCombatMusic(
+      dt,
+      skirmishInCombat ? 'COMBAT' : 'NEUTRAL'
+    );
+    if (skirmishInCombat) {
+      this.audio.voiceEvents.onSkirmishEnemySpotted(this.player.feetPos);
+    }
+
     const platoonCounts = this.aiSystem.getSquadAliveCounts();
     if (
       this.activeMode !== 'PRACTICE_RANGE' &&
@@ -2384,6 +2529,11 @@ export class GameEngine {
       this.winnerText = `VICTORY // ALL ${
         this.playerFaction === 'TATMADAW' ? 'EAO RESISTANCE' : 'MYANMAR ARMY'
       } SOLDIERS ELIMINATED`;
+      this.audio.missionAudio.triggerMissionVictorySequence({
+        missionId: 'op_01_river_outpost',
+        missionType: 'OUTPOST_CAPTURE',
+        playerFaction: this.playerFaction,
+      });
       this.screenState = 'GAME_OVER';
       this.releasePointerLock();
       this.emitSnapshot();
@@ -2399,6 +2549,15 @@ export class GameEngine {
       const winnerFaction: FactionId =
         this.tatmadawScore >= this.eaoScore ? 'TATMADAW' : 'EAO';
       const playerWon = winnerFaction === this.playerFaction;
+      if (playerWon) {
+        this.audio.missionAudio.triggerMissionVictorySequence({
+          missionId: 'op_01_river_outpost',
+          missionType: 'OUTPOST_CAPTURE',
+          playerFaction: this.playerFaction,
+        });
+      } else {
+        this.audio.missionAudio.triggerMissionDefeatSequence(this.playerFaction);
+      }
       this.winnerText = `${playerWon ? 'VICTORY' : 'DEFEAT'} // ${
         winnerFaction === 'TATMADAW' ? 'MYANMAR ARMY' : 'EAO RESISTANCE'
       } PREVAILS`;
@@ -2420,6 +2579,11 @@ export class GameEngine {
     this.combatStress = Math.min(1, this.combatStress + 0.42);
     this.fpCamera.triggerDamageFlinch(Math.random() > 0.5 ? 1 : -1);
     this.recordDamageIndicator(origin, dmg);
+
+    if (!this.isMultiplayer && this.activeMode !== 'CAMPAIGN_MISSION') {
+      // Rally nearby friendly soldiers immediately toward any enemy firing on the player!
+      this.aiSystem.notifyAlliedCombatCallout(origin, 120.0, this.playerFaction);
+    }
 
     if (this.health <= 0) {
       this.localDeaths += 1;
@@ -2475,6 +2639,127 @@ export class GameEngine {
       ...this.killFeed.filter((k) => now - k.timestamp < 9000),
     ].slice(0, 5);
     this.emitSnapshot();
+  }
+
+  private buildSoloNavigationState(
+    objectives: readonly ObjectiveMarker[]
+  ): TacticalNavigationState | null {
+    if (this.screenState === 'MAIN_MENU') return null;
+    const px = this.player.feetPos.x;
+    const pz = this.player.feetPos.z;
+
+    if (this.activeMode === 'PRACTICE_RANGE') {
+      const [rx, rz] = LANDMARKS.RANGE_CENTER;
+      return {
+        activeStepNumber: 1,
+        totalSteps: 1,
+        headlineEn: 'STEP 1/1: LIVE-FIRE WEAPON & DRONE TEST RANGE',
+        headlineMm: 'အဆင့် ၁/၁ - လက်နက်နှင့် ဒရုန်း စမ်းသပ်ပစ်ခတ်ကွင်း',
+        subtextEn: 'TEST ALL 14 WEAPONS [0] AND BOMBER DRONE [X]',
+        subtextMm: '[0] နှိပ်၍ လက်နက် ၁၄ မျိုးလုံးနှင့် [X] ဒရုန်း စမ်းသပ်ပါ',
+        targetX: rx,
+        targetZ: rz,
+        distanceMeters: Math.round(Math.hypot(rx - px, rz - pz)),
+        bearingDeg: computeBearingDeg(px, pz, rx, rz),
+        activePathPoints: buildRiverAwarePath(px, pz, rx, rz),
+        stepWaypoints: [
+          {
+            id: 'wp_range',
+            stepNumber: 1,
+            x: rx,
+            z: rz,
+            radiusMeters: 18,
+            labelEn: 'LIVE-FIRE RANGE',
+            labelMm: 'ပစ်ခတ်လေ့ကျင့်ကွင်း',
+            status: 'ACTIVE',
+            kind: 'OBJECTIVE',
+          },
+        ],
+      };
+    }
+
+    if (objectives.length > 0) {
+      const unowned = objectives.filter((o) => o.owner !== this.playerFaction);
+      const sorted = [...(unowned.length > 0 ? unowned : objectives)].sort(
+        (a, b) => Math.hypot(a.x - px, a.z - pz) - Math.hypot(b.x - px, b.z - pz)
+      );
+      const target = sorted[0];
+      const stepWaypoints: TacticalMapWaypoint[] = objectives.map((o, idx) => ({
+        id: o.id,
+        stepNumber: idx + 1,
+        x: o.x,
+        z: o.z,
+        radiusMeters: 12,
+        labelEn: o.label,
+        labelMm: o.label,
+        status:
+          o.owner === this.playerFaction
+            ? 'COMPLETED'
+            : o.id === target.id
+              ? 'ACTIVE'
+              : 'UPCOMING',
+        kind: 'OBJECTIVE',
+      }));
+
+      return {
+        activeStepNumber: Math.min(
+          objectives.length,
+          objectives.filter((o) => o.owner === this.playerFaction).length + 1
+        ),
+        totalSteps: objectives.length,
+        headlineEn: `CAPTURE SECTOR ${target.label}`,
+        headlineMm: `${target.label} စစ်နယ်မြေ သိမ်းပိုက်ရန်`,
+        subtextEn: 'FOLLOW GOLDEN ARROW TO CONTESTED SECTOR',
+        subtextMm: 'မြေပုံပေါ်ရှိ ရွှေရောင်မြားအတိုင်း ချီတက်သိမ်းပိုက်ပါ',
+        targetX: target.x,
+        targetZ: target.z,
+        distanceMeters: Math.round(Math.hypot(target.x - px, target.z - pz)),
+        bearingDeg: computeBearingDeg(px, pz, target.x, target.z),
+        activePathPoints: buildRiverAwarePath(px, pz, target.x, target.z),
+        stepWaypoints,
+      };
+    }
+
+    // Platoon Skirmish / TDM: guide toward nearest alive hostile soldier
+    const hostiles = (this.aiSystem?.bots ?? []).filter(
+      (b) => !b.isAllyToPlayer && !b.isDead
+    );
+    if (hostiles.length > 0) {
+      hostiles.sort(
+        (a, b) =>
+          Math.hypot(a.pos.x - px, a.pos.z - pz) -
+          Math.hypot(b.pos.x - px, b.pos.z - pz)
+      );
+      const nearest = hostiles[0];
+      return {
+        activeStepNumber: 1,
+        totalSteps: 1,
+        headlineEn: `CLEAR HOSTILE PLATOON (${hostiles.length} REMAINING)`,
+        headlineMm: `နယ်မြေရှင်းလင်းရေး — ရန်သူ (${hostiles.length}) ဦး ကျန်ရှိသည်`,
+        subtextEn: 'ADVANCE ALONG DIRECTIONAL ARROW TO ENGAGE',
+        subtextMm: 'မြားလမ်းကြောင်းအတိုင်း ချီတက်ချေမှုန်းပါ',
+        targetX: nearest.pos.x,
+        targetZ: nearest.pos.z,
+        distanceMeters: Math.round(Math.hypot(nearest.pos.x - px, nearest.pos.z - pz)),
+        bearingDeg: computeBearingDeg(px, pz, nearest.pos.x, nearest.pos.z),
+        activePathPoints: buildRiverAwarePath(px, pz, nearest.pos.x, nearest.pos.z),
+        stepWaypoints: [
+          {
+            id: 'wp_skirmish_contact',
+            stepNumber: 1,
+            x: nearest.pos.x,
+            z: nearest.pos.z,
+            radiusMeters: 10,
+            labelEn: 'HOSTILE CONTACT',
+            labelMm: 'ရန်သူ့တည်နေရာ',
+            status: 'ACTIVE',
+            kind: 'COMBAT',
+          },
+        ],
+      };
+    }
+
+    return null;
   }
 
   private composeSnapshot(): HudTelemetrySnapshot {
@@ -2568,10 +2853,23 @@ export class GameEngine {
         ? Math.min(100, Math.round((this.rangeShotsHit / this.rangeShotsFired) * 100))
         : 100;
 
+    const navigation: TacticalNavigationState | null =
+      this.screenState === 'MAIN_MENU'
+        ? null
+        : isCampaign
+          ? this.missionManager!.getNavigationState(
+              this.player.feetPos.x,
+              this.player.feetPos.z
+            )
+          : this.buildSoloNavigationState(objectives);
+
     return {
       isEngineReady: this.initialized,
+      language: this.settings.language,
       screen: this.screenState,
       pointerLocked: this.pointerLocked,
+      isMapOpen: this.isFullMapOpen,
+      navigation,
       mode: this.activeMode,
       mapName: this.mapDef.name,
       playerFaction: this.playerFaction,

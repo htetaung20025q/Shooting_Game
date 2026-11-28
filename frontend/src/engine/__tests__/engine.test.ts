@@ -4,12 +4,14 @@ import { ALL_WEAPON_IDS, WEAPON_REGISTRY } from '../weapons/WeaponRegistry';
 import { WeaponSystem } from '../weapons/WeaponSystem';
 import { buildSectorZeroMapDefinition } from '../map/SectorZeroMap';
 import {
+  BATTLE_CRATERS,
   LANDMARKS,
   sampleRegionName,
   sampleRiverCenterX,
   sampleTerrainHeight,
   sampleWalkableSurfaceHeight,
 } from '../map/TerrainHeightfield';
+import { SpatialAudioEngine } from '../audio/SpatialAudioEngine';
 import { QUALITY_PROFILES } from '../core/QualityManager';
 import { PhysicsWorld } from '../physics/PhysicsWorld';
 import { FPSController } from '../player/FPSController';
@@ -427,5 +429,105 @@ describe('Vanguard Myanmar Forest Warfare Gameplay, Physics & Weapon Mechanics',
       renderer.update(0.016, 3.0, camera);
       renderer.resetProps();
     }).not.toThrow();
+  });
+
+  it('places Myanmar & EAO flagpoles, war-ground barbed wire & craters, masks scoped viewmodel tubes, and makes allied AI fight enemies', async () => {
+    await PhysicsWorld.ensureInitialized();
+    const mapDef = buildSectorZeroMapDefinition();
+    const myanmarFlags = mapDef.props.filter((p) => p.modelPath.includes('flagpole_myanmar.glb'));
+    const eaoFlags = mapDef.props.filter((p) => p.modelPath.includes('flagpole_eao.glb'));
+    const barbedWire = mapDef.props.filter((p) => p.modelPath.includes('barbed_wire.glb'));
+    expect(myanmarFlags.length).toBeGreaterThanOrEqual(4);
+    expect(eaoFlags.length).toBeGreaterThanOrEqual(4);
+    expect(barbedWire.length).toBeGreaterThanOrEqual(8);
+    expect(BATTLE_CRATERS.length).toBeGreaterThanOrEqual(10);
+
+    const mockAssets = new AssetRegistry();
+    mockAssets.cloneWeaponModel = () => new THREE.Group();
+    mockAssets.cloneFirstPersonArms = () => new THREE.Group();
+    mockAssets.cloneModel = () => new THREE.Group();
+    mockAssets.cloneSoldierRoleModel = () => createMock11BoneSoldierGroup();
+
+    // Scoped weapon (AWM / SVD / RPG-7) cleanly masks 3D tube at full ADS so optical reticle is unobstructed
+    const vm = new WeaponViewModel(mockAssets);
+    vm.equipWeapon(WEAPON_REGISTRY.awm_sniper);
+    for (let i = 0; i < 30; i++) {
+      vm.update(0.05, WEAPON_REGISTRY.awm_sniper, true, false, 0, false, 0, 0, new THREE.Vector3(), 5);
+    }
+    expect(vm.adsBlend).toBeGreaterThan(0.8);
+    expect(vm.rig.children.find((c) => c !== vm.rig.children[0])?.visible).toBe(false);
+
+    // Verify Allied Platoon AI responds to combat callouts, actively shoots enemies, and scores kills!
+    const physics = new PhysicsWorld();
+    physics.buildFromMap(mapDef);
+    const scene = new THREE.Scene();
+    const renderer = new MapRenderer(mockAssets, QUALITY_PROFILES.LOW);
+    renderer.buildMap(scene, mapDef);
+    const audio = new SpatialAudioEngine({
+      language: 'EN_MM',
+      graphicsPreset: 'LOW',
+      fov: 86,
+      mouseSensitivity: 1,
+      adsSensitivityMultiplier: 0.6,
+      masterVolume: 0,
+      musicVolume: 0,
+      voiceVolume: 0,
+      radioVolume: 0,
+      weaponVolume: 0,
+      environmentVolume: 0,
+      subtitlesEnabled: true,
+      sfxVolume: 0,
+      ambienceVolume: 0,
+      invertY: false,
+      showFps: false,
+    });
+
+    const ai = new EnemyAISystem(mockAssets, renderer.root);
+    ai.spawnTeamSquads('TATMADAW', 4, 2, mapDef);
+    const allies = ai.bots.filter((b) => b.isAllyToPlayer);
+    const enemies = ai.bots.filter((b) => !b.isAllyToPlayer);
+    expect(allies).toHaveLength(4);
+    expect(enemies).toHaveLength(2);
+
+    // Place allies and 1 low-HP enemy in open flat clearing facing each other at 16m
+    const clearingX = LANDMARKS.MILITARY_CAMP_CENTER[0] - 6;
+    const clearingZ = LANDMARKS.MILITARY_CAMP_CENTER[1] - 2;
+    const clearingY = sampleWalkableSurfaceHeight(clearingX, clearingZ);
+    enemies[0].pos.set(clearingX, clearingY, clearingZ - 16);
+    enemies[0].hp = 25;
+    enemies[1].pos.set(clearingX + 120, clearingY, clearingZ + 120);
+
+    allies.forEach((ally, idx) => {
+      ally.pos.set(clearingX + (idx - 1.5) * 2.2, clearingY, clearingZ);
+      ally.perceptionTimer = 0;
+      ally.fireCooldown = 0;
+      ally.reactionTimer = 0;
+    });
+
+    ai.notifyAlliedCombatCallout(enemies[0].pos, 80, 'TATMADAW');
+    expect(allies.some((a) => a.state === 'INVESTIGATE' || a.state === 'ATTACK')).toBe(true);
+
+    let alliedKills = 0;
+    const playerEye = new THREE.Vector3(clearingX, clearingY + 1.65, clearingZ + 8);
+    for (let step = 0; step < 60; step++) {
+      ai.update(
+        0.08,
+        playerEye,
+        true,
+        mapDef,
+        physics,
+        audio,
+        renderer,
+        () => {},
+        (killer) => {
+          if (killer.isAllyToPlayer) alliedKills += 1;
+        }
+      );
+      if (enemies[0].state === 'DEAD') break;
+    }
+
+    expect(enemies[0].hp).toBeLessThan(25);
+    expect(enemies[0].state).toBe('DEAD');
+    expect(alliedKills).toBe(1);
   });
 });

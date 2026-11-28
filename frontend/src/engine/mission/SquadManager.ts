@@ -29,6 +29,7 @@ export interface AlliedSquadMember {
   alive: boolean;
   crouched: boolean;
   fireCooldown: number;
+  rocketCooldown: number;
   fireSound: SoundId;
 }
 
@@ -59,6 +60,20 @@ const FORMATION_OFFSETS: ReadonlyArray<readonly [number, number]> = [
   [-5.8, 7.2],
   [5.8, 7.2],
   [0.0, 9.0],
+];
+
+// Lateral-Forward Assault Skirmish Line Offsets [right, back] used once combat breaks out so allies have clear LOS!
+const COMBAT_SKIRMISH_OFFSETS: ReadonlyArray<readonly [number, number]> = [
+  [-3.8, -2.2],
+  [3.8, -2.2],
+  [-6.6, -1.2],
+  [6.6, -1.2],
+  [-2.2, -3.4],
+  [2.2, -3.4],
+  [-8.5, 0.4],
+  [8.5, 0.4],
+  [-4.8, 1.4],
+  [4.8, 1.4],
 ];
 
 /**
@@ -134,7 +149,8 @@ export class SquadManager {
         maxHp,
         alive: true,
         crouched: false,
-        fireCooldown: 0.35 + i * 0.18,
+        fireCooldown: 0.22 + i * 0.12,
+        rocketCooldown: 2.5 + i * 0.85,
         fireSound,
       });
     }
@@ -202,11 +218,27 @@ export class SquadManager {
     physics: PhysicsWorld,
     audio: SpatialAudioEngine,
     mapRenderer: MapRenderer,
-    onDamageEnemy: (enemy: MissionEnemyUnit, damage: number, attackerPos: THREE.Vector3) => void
+    onDamageEnemy: (
+      enemy: MissionEnemyUnit,
+      damage: number,
+      attackerPos: THREE.Vector3,
+      attackerMember: AlliedSquadMember
+    ) => void,
+    onLaunchRocket?: (
+      origin: THREE.Vector3,
+      dir: THREE.Vector3,
+      faction: FactionId,
+      callsign: string
+    ) => void
   ): void {
     const cosY = Math.cos(playerYaw);
     const sinY = Math.sin(playerYaw);
     let allRegrouped = this.activeCommand === 'REGROUP';
+
+    // Stealth check: allies stay silent while all enemies are NEUTRAL, then switch to aggressive assault once alerted/combat!
+    const combatEngaged = enemies.some(
+      (e) => e.fsm.state === 'COMBAT' || e.fsm.state === 'ALERT'
+    );
 
     for (let idx = 0; idx < this.members.length; idx++) {
       const m = this.members[idx];
@@ -216,23 +248,68 @@ export class SquadManager {
       }
 
       m.fireCooldown = Math.max(0, m.fireCooldown - dt);
+      m.rocketCooldown = Math.max(0, m.rocketCooldown - dt);
 
-      // Compute formation destination according to active command
+      // Evaluate both visible AND nearby alerted/combat enemies so squadmates maneuver into clear firing lanes!
+      const mEye = new THREE.Vector3(m.pos.x, m.pos.y + 1.55, m.pos.z);
+      let bestVisibleEnemy: { unit: MissionEnemyUnit; dist: number } | null = null;
+      let nearestActiveHostile: { unit: MissionEnemyUnit; dist: number } | null = null;
+
+      if (combatEngaged) {
+        for (const e of enemies) {
+          if (e.fsm.state !== 'COMBAT' && e.fsm.state !== 'ALERT' && e.fsm.state !== 'SEARCHING') {
+            continue;
+          }
+          const eEye = new THREE.Vector3(e.pos.x, e.pos.y + 1.45, e.pos.z);
+          const toE = eEye.clone().sub(mEye);
+          const dist = toE.length();
+          if (dist < 110 && (!nearestActiveHostile || dist < nearestActiveHostile.dist)) {
+            nearestActiveHostile = { unit: e, dist };
+          }
+          if (dist > 96 || (bestVisibleEnemy && dist >= bestVisibleEnemy.dist)) continue;
+          toE.divideScalar(Math.max(dist, 0.001));
+          if (physics.castWorldRay(mEye, toE, dist - 0.5) === null) {
+            bestVisibleEnemy = { unit: e, dist };
+          }
+        }
+      }
+
+      // Compute tactical destination according to active command & live combat posture
       let goalX: number;
       let goalZ: number;
-      let moveSpeedCap = 4.5;
+      let moveSpeedCap = 4.85;
 
       if (this.activeCommand === 'HOLD') {
         const ang = (idx / Math.max(1, this.members.length)) * Math.PI * 1.4 - 0.7;
-        goalX = this.holdAnchor.x + Math.cos(ang) * 2.6;
-        goalZ = this.holdAnchor.z + Math.sin(ang) * 2.6;
-        moveSpeedCap = 4.2;
+        goalX = this.holdAnchor.x + Math.cos(ang) * 2.8;
+        goalZ = this.holdAnchor.z + Math.sin(ang) * 2.8;
+        moveSpeedCap = 4.4;
       } else if (this.activeCommand === 'REGROUP') {
         const tightX = m.formationOffset[0] * 0.55;
         const tightZ = m.formationOffset[1] * 0.55;
         goalX = playerFeetPos.x + tightX * cosY + tightZ * sinY;
         goalZ = playerFeetPos.z - tightX * sinY + tightZ * cosY;
         moveSpeedCap = 5.8;
+      } else if (combatEngaged) {
+        const skirmishOffset = COMBAT_SKIRMISH_OFFSETS[idx % COMBAT_SKIRMISH_OFFSETS.length];
+        if (!bestVisibleEnemy && nearestActiveHostile && nearestActiveHostile.dist < 85) {
+          // Advance aggressively onto flanking firing lane toward the obstructed hostile!
+          const toHx = nearestActiveHostile.unit.pos.x - playerFeetPos.x;
+          const toHz = nearestActiveHostile.unit.pos.z - playerFeetPos.z;
+          const hLen = Math.max(1, Math.hypot(toHx, toHz));
+          const pushDist = Math.min(12.0, nearestActiveHostile.dist * 0.35);
+          const perpX = -toHz / hLen;
+          const perpZ = toHx / hLen;
+          const flankSpread = ((idx % 2 === 0 ? -1 : 1) * (3.2 + (idx % 3) * 1.8));
+          goalX = playerFeetPos.x + (toHx / hLen) * pushDist + perpX * flankSpread;
+          goalZ = playerFeetPos.z + (toHz / hLen) * pushDist + perpZ * flankSpread;
+          moveSpeedCap = 5.25;
+        } else {
+          const [rx, bz] = skirmishOffset;
+          goalX = playerFeetPos.x + rx * cosY + bz * sinY;
+          goalZ = playerFeetPos.z - rx * sinY + bz * cosY;
+          moveSpeedCap = 5.05;
+        }
       } else {
         const [rx, bz] = m.formationOffset;
         goalX = playerFeetPos.x + rx * cosY + bz * sinY;
@@ -249,10 +326,12 @@ export class SquadManager {
 
       let moveSpeed = 0;
       if (distToGoal > 1.35) {
-        const stepSpeed = distToGoal > 7.0 ? moveSpeedCap : moveSpeedCap * 0.78;
+        const stepSpeed = distToGoal > 7.0 ? moveSpeedCap : moveSpeedCap * 0.82;
         const dirX = dx / distToGoal;
         const dirZ = dz / distToGoal;
-        m.yaw = this.dampAngle(m.yaw, Math.atan2(-dirX, -dirZ), 9.5, dt);
+        if (!bestVisibleEnemy) {
+          m.yaw = this.dampAngle(m.yaw, Math.atan2(-dirX, -dirZ), 9.5, dt);
+        }
 
         const probe = new THREE.Vector3(m.pos.x, m.pos.y + 0.95, m.pos.z);
         if (physics.castWorldRay(probe, new THREE.Vector3(dirX, 0, dirZ), 1.0) === null) {
@@ -275,41 +354,50 @@ export class SquadManager {
         m.crouched = this.activeCommand === 'HOLD' ? true : playerCrouched;
       }
 
-      // Stealth-Disciplined Target Acquisition: ONLY engage enemies already in COMBAT!
-      const mEye = new THREE.Vector3(m.pos.x, m.pos.y + 1.55, m.pos.z);
-      let bestEnemy: { unit: MissionEnemyUnit; dist: number } | null = null;
-
-      for (const e of enemies) {
-        if (e.fsm.state !== 'COMBAT') continue;
-        const eEye = new THREE.Vector3(e.pos.x, e.pos.y + 1.45, e.pos.z);
-        const toE = eEye.clone().sub(mEye);
-        const dist = toE.length();
-        if (dist > 68 || (bestEnemy && dist >= bestEnemy.dist)) continue;
-        toE.divideScalar(Math.max(dist, 0.001));
-        if (physics.castWorldRay(mEye, toE, dist - 0.5) === null) {
-          bestEnemy = { unit: e, dist };
-        }
-      }
-
       let isAiming = false;
-      if (bestEnemy) {
+      if (bestVisibleEnemy) {
         isAiming = true;
-        const ex = bestEnemy.unit.pos.x - m.pos.x;
-        const ez = bestEnemy.unit.pos.z - m.pos.z;
-        m.yaw = this.dampAngle(m.yaw, Math.atan2(-ex, -ez), 10.5, dt);
+        const ex = bestVisibleEnemy.unit.pos.x - m.pos.x;
+        const ez = bestVisibleEnemy.unit.pos.z - m.pos.z;
+        m.yaw = this.dampAngle(m.yaw, Math.atan2(-ex, -ez), 12.0, dt);
 
-        if (m.fireCooldown <= 0) {
-          m.fireCooldown = m.role === 'SUPPORT' ? 0.24 : 0.48 + Math.random() * 0.28;
+        // Allied HEAVY Soldiers Launch Physical 3D RPG-7 HEAT Rockets at Enemy Targets!
+        if (
+          m.role === 'HEAVY' &&
+          m.rocketCooldown <= 0 &&
+          bestVisibleEnemy.dist >= 13.0 &&
+          onLaunchRocket &&
+          playerFeetPos.distanceTo(bestVisibleEnemy.unit.pos) > 8.5
+        ) {
+          const muzzle = new THREE.Vector3(m.pos.x, m.pos.y + 1.44, m.pos.z);
+          const aimFeet = new THREE.Vector3(
+            bestVisibleEnemy.unit.pos.x,
+            bestVisibleEnemy.unit.pos.y + 0.75,
+            bestVisibleEnemy.unit.pos.z
+          );
+          const rocketDir = aimFeet.sub(muzzle).normalize();
           m.rig.triggerMuzzleFlash();
-          audio.play3D(m.fireSound, mEye, 0.55, 4.0, 70.0, 0.05);
+          audio.play3D('rpg_launch', muzzle, 1.1, 8.0, 145.0, 0.03);
+          onLaunchRocket(muzzle, rocketDir, m.faction, m.callsign);
+          m.rocketCooldown = 9.0 + Math.random() * 4.0;
+          m.fireCooldown = 1.1;
+        } else if (m.fireCooldown <= 0) {
+          m.fireCooldown = m.role === 'SUPPORT' ? 0.16 : 0.29 + Math.random() * 0.18;
+          m.rig.triggerMuzzleFlash();
+          audio.play3D(m.fireSound, mEye, 0.68, 5.0, 95.0, 0.05);
           const targetPt = new THREE.Vector3(
-            bestEnemy.unit.pos.x,
-            bestEnemy.unit.pos.y + 1.28,
-            bestEnemy.unit.pos.z
+            bestVisibleEnemy.unit.pos.x + (Math.random() - 0.5) * 0.25,
+            bestVisibleEnemy.unit.pos.y + 1.28 + (Math.random() - 0.5) * 0.2,
+            bestVisibleEnemy.unit.pos.z + (Math.random() - 0.5) * 0.25
           );
           mapRenderer.spawnTracer(mEye, targetPt);
-          if (Math.random() < 0.42) {
-            onDamageEnemy(bestEnemy.unit, m.role === 'SUPPORT' ? 11 : 14, m.pos);
+          if (Math.random() < 0.64) {
+            onDamageEnemy(
+              bestVisibleEnemy.unit,
+              m.role === 'SUPPORT' ? 18 : 22,
+              m.pos,
+              m
+            );
           }
         }
       }

@@ -47,6 +47,30 @@
   --radar-water: rgba(45, 138, 158, 0.55);
   --radar-forest: rgba(42, 78, 44, 0.35);
   --radar-bridge: #c89d66;
+  --map-route: #fbbf24;
+  --map-route-glow: rgba(251, 191, 36, 0.34);
+  --map-route-next: rgba(148, 179, 204, 0.58);
+  --map-extract: #22c55e;
+  --map-extract-muted: rgba(34, 197, 94, 0.22);
+  --map-grid: rgba(148, 179, 204, 0.11);
+
+  /* Precision Ballistic Optical Scope & Illuminated Reticle Tokens */
+  --scope-housing: #040608;
+  --scope-housing-soft: rgba(4, 6, 8, 0.96);
+  --scope-bezel: #1d2630;
+  --scope-bezel-highlight: rgba(148, 179, 204, 0.32);
+  --scope-glass-tint: rgba(168, 226, 214, 0.055);
+  --scope-glass-glare: rgba(214, 246, 255, 0.11);
+  --scope-reticle-etch: rgba(10, 15, 20, 0.92);
+  --scope-reticle-illum: #ff2b2b;
+  --scope-reticle-glow: rgba(255, 43, 43, 0.62);
+  --scope-reticle-tritium: #34d399;
+
+  /* VHF Radio Comms & Myanmar Subtitle HUD Tokens */
+  --radio-carrier: #38d9a9;
+  --radio-carrier-muted: rgba(56, 217, 169, 0.16);
+  --subtitle-bg: rgba(7, 10, 14, 0.86);
+  --font-myanmar: 'Padauk', 'Myanmar Text', 'Noto Sans Myanmar', 'Inter', system-ui, sans-serif;
 
   /* Typography */
   --text-primary: #f1f5f9;
@@ -126,6 +150,27 @@ body,
       100% 100%,
       10px 100%,
       0 calc(100% - 10px)
+    );
+  }
+
+  .scope-ocular-backdrop {
+    background: radial-gradient(
+      circle at 50% 50%,
+      var(--scope-glass-tint) 0%,
+      var(--scope-glass-tint) 31%,
+      rgba(4, 6, 8, 0.52) 34.5%,
+      var(--scope-housing-soft) 36.2%,
+      var(--scope-housing) 100%
+    );
+  }
+
+  .scope-lens-sheen {
+    background: linear-gradient(
+      135deg,
+      var(--scope-glass-glare) 0%,
+      transparent 34%,
+      transparent 72%,
+      rgba(56, 189, 248, 0.06) 100%
     );
   }
 }

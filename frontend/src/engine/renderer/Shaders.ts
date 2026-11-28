@@ -153,6 +153,34 @@ export function createAtmosphericSkyDome(): THREE.Mesh {
 /**
  * GPU Wind-Animated PBR Vegetation Material (retains full shadows, normals & IBL!)
  */
+export function attachWindBannerWave(
+  mat: THREE.MeshStandardMaterial,
+  timeUniform: { value: number }
+): void {
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uWindTime = timeUniform;
+    shader.vertexShader = shader.vertexShader.replace(
+      '#include <common>',
+      /* glsl */ `
+      #include <common>
+      uniform float uWindTime;
+      `
+    );
+    shader.vertexShader = shader.vertexShader.replace(
+      '#include <begin_vertex>',
+      /* glsl */ `
+      #include <begin_vertex>
+      float flyDist = clamp(uv.x, 0.0, 1.0);
+      float ripple = sin(uWindTime * 5.2 - flyDist * 6.8 + transformed.y * 2.1) * 0.14
+                   + cos(uWindTime * 8.4 - flyDist * 11.5) * 0.045;
+      transformed.z += ripple * flyDist;
+      transformed.y -= flyDist * flyDist * 0.06 + abs(ripple) * 0.025 * flyDist;
+      `
+    );
+  };
+  mat.customProgramCacheKey = () => 'wind-banner-wave-v1';
+}
+
 export function createWindVegetationMaterial(
   colorHex: number,
   roughness: number,

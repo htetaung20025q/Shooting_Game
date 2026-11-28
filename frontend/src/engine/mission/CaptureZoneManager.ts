@@ -6,6 +6,7 @@ import type { MissionEventSystem } from './MissionEventSystem';
 export interface CaptureZoneState {
   readonly id: string;
   readonly name: string;
+  readonly nameMm: string;
   readonly x: number;
   readonly y: number;
   readonly z: number;
@@ -50,6 +51,7 @@ export class CaptureZoneManager {
       const state: CaptureZoneState = {
         id: spec.id,
         name: spec.name,
+        nameMm: spec.nameMm,
         x: spec.x,
         y,
         z: spec.z,

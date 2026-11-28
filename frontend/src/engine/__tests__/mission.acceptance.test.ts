@@ -82,11 +82,18 @@ function createMissionTestHarness() {
   mapRenderer.buildMap(scene, mapDef);
 
   const audio = new SpatialAudioEngine({
+    language: 'EN_MM',
     graphicsPreset: 'LOW',
     fov: 86,
     mouseSensitivity: 1,
     adsSensitivityMultiplier: 0.6,
     masterVolume: 0,
+    musicVolume: 0,
+    voiceVolume: 0,
+    radioVolume: 0,
+    weaponVolume: 0,
+    environmentVolume: 0,
+    subtitlesEnabled: true,
     sfxVolume: 0,
     ambienceVolume: 0,
     invertY: false,
@@ -247,8 +254,9 @@ describe('Tactical Mission-Based FPS Gameplay System — 10 Acceptance Tests', (
       expect(enm.fsm.state).toBe('DEFEATED');
     }
 
-    // Place 1 surviving enemy INSIDE the capture zone to verify CONTESTED PAUSE!
+    // Place 1 surviving armored enemy INSIDE the capture zone to verify CONTESTED PAUSE!
     const contestingEnemy = manager.enemyAI.units[8];
+    contestingEnemy.hp = 250;
     contestingEnemy.pos.set(zone.x + 2, zoneFeet.y, zone.z + 2);
     for (let k = 9; k < manager.enemyAI.units.length; k++) {
       manager.enemyAI.units[k].pos.set(zone.x + 60, zoneFeet.y, zone.z + 60);
@@ -426,5 +434,70 @@ describe('Tactical Mission-Based FPS Gameplay System — 10 Acceptance Tests', (
     expect(vip.isExtracted).toBe(true);
     expect(res.justCompleted).toBe(true);
     expect(manager.status).toBe('COMPLETED');
+  });
+
+  it('verifies Allied Campaign Squad holds fire in NEUTRAL stealth, then aggressively engages ALERT/COMBAT enemies & launches Heavy RPGs', () => {
+    const { mapDef, physics, mapRenderer, audio, manager } = createMissionTestHarness();
+    manager.startMission('op_01_river_outpost', 'VETERAN', 'TATMADAW');
+
+    const clearingX = -44;
+    const clearingZ = 18;
+    const clearingY = sampleWalkableSurfaceHeight(clearingX, clearingZ);
+    const pFeet = new THREE.Vector3(clearingX, clearingY, clearingZ);
+    const pEye = pFeet.clone().add(new THREE.Vector3(0, 1.65, 0));
+
+    // Isolate targetEnemy at 15m in open sightline so squad focuses fire on this target
+    for (let k = 1; k < manager.enemyAI.units.length; k++) {
+      manager.enemyAI.units[k].pos.set(130, 2, 130);
+    }
+    const targetEnemy = manager.enemyAI.units[0];
+    targetEnemy.pos.set(clearingX, sampleWalkableSurfaceHeight(clearingX, clearingZ - 15), clearingZ - 15);
+    targetEnemy.hp = 35;
+    const startHp = targetEnemy.hp;
+
+    manager.squad.members.forEach((m, idx) => {
+      m.pos.set(clearingX + (idx - 2) * 2.4, clearingY, clearingZ - 1);
+      m.fireCooldown = 0;
+      m.rocketCooldown = 0;
+    });
+
+    // While all enemies are NEUTRAL, allied squad strictly holds fire!
+    expect(targetEnemy.fsm.state).toBe('NEUTRAL');
+    manager.squad.update(0.1, pFeet, 0, false, manager.enemyAI.units, physics, audio, mapRenderer, () => {});
+    expect(targetEnemy.hp).toBe(startHp);
+
+    // Once player fires a weapon nearby, enemy enters ALERT/COMBAT and allied squad opens fire & launches Heavy RPG!
+    manager.notifyPlayerWeaponFired(pFeet, 60);
+    expect(['ALERT', 'COMBAT']).toContain(targetEnemy.fsm.state);
+
+    let squadKills = 0;
+    let alliedRocketsLaunched = 0;
+    for (let step = 0; step < 35; step++) {
+      manager.update(
+        0.1,
+        pFeet,
+        pEye,
+        0,
+        false,
+        true,
+        false,
+        mapDef,
+        physics,
+        audio,
+        mapRenderer,
+        () => {},
+        () => {
+          squadKills += 1;
+        },
+        (_orig, _dir, faction) => {
+          if (faction === 'TATMADAW') alliedRocketsLaunched += 1;
+        }
+      );
+      if (targetEnemy.fsm.state === 'DEFEATED') break;
+    }
+
+    expect(alliedRocketsLaunched).toBeGreaterThanOrEqual(1);
+    expect(targetEnemy.fsm.state).toBe('DEFEATED');
+    expect(squadKills).toBeGreaterThanOrEqual(1);
   });
 });

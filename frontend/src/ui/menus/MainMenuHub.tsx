@@ -4,6 +4,7 @@ import {
   Award,
   Eye,
   Flag,
+  Globe,
   Radio,
   RotateCw,
   Settings,
@@ -17,6 +18,7 @@ import { gameEngineSingleton } from '../../engine/GameEngine';
 import { missionUiController } from '../../engine/mission/MissionUIController';
 import { ALL_WEAPON_IDS, WEAPON_REGISTRY } from '../../engine/weapons/WeaponRegistry';
 import { weaponStudioService } from '../../engine/renderer/WeaponStudioRenderer';
+import { LANGUAGE_MODE_OPTIONS, tCompact, tText } from '../../i18n/localization';
 import { lobbyStore, useHudTelemetry, useLobbyState } from '../../store/useGameStore';
 import { MissionBriefingPanel } from '../missions/MissionBriefingPanel';
 import {
@@ -32,6 +34,7 @@ import type {
   GameModeId,
   GameSettings,
   GraphicsPreset,
+  LanguageMode,
   RoomSummaryDto,
   SoldierRole,
   WeaponId,
@@ -51,6 +54,7 @@ type ArmoryFilter =
 const FACTIONS: ReadonlyArray<{
   id: FactionId;
   title: string;
+  titleMm: string;
   subtitle: string;
   uniform: string;
   roles: string;
@@ -58,13 +62,15 @@ const FACTIONS: ReadonlyArray<{
   {
     id: 'TATMADAW',
     title: 'MYANMAR ARMY',
+    titleMm: 'မြန်မာ့တပ်မတော်',
     subtitle: 'Fictionalized Standard Infantry Battalion',
-    uniform: 'Burma Woodland & Olive Uniform • PASGT Helmet / Cap • War-Face Camo Paint',
+    uniform: 'Burma Woodland & Olive Uniform • Myanmar Flag Patch • PASGT Helmet',
     roles: 'Rifleman • Heavy RPG • Squad Leader • Support MG',
   },
   {
     id: 'EAO',
     title: 'EAO FORCES',
+    titleMm: 'EAO တပ်ဖွဲ့',
     subtitle: 'Fictionalized Jungle Armed Organization & UAV Air-Wing',
     uniform: 'Tiger-Stripe Jungle Camo • FPV Air-Force Flight Visor • Coyote MOLLE & War-Face',
     roles: 'Rifleman • Air Force UAV • Heavy RPG • Comms Leader • PKM Support',
@@ -226,14 +232,47 @@ export const SettingsModal: React.FC<{
   }, [open]);
 
   const apply = (patch: Partial<GameSettings>): void => {
+    void gameEngineSingleton.audio.unlockAndInit();
     const next = { ...draft, ...patch };
     setDraft(next);
     gameEngineSingleton.updateSettings(next);
   };
 
   return (
-    <Modal open={open} title="RAINFOREST HDR GRAPHICS & CONTROLS" onClose={onClose} size="md">
+    <Modal
+      open={open}
+      title={tText(
+        'LANGUAGE, GRAPHICS & TACTICAL AUDIO SETTINGS',
+        'ဘာသာစကား၊ ရုပ်ထွက်နှင့် အသံချိန်ညှိချက်',
+        draft.language
+      )}
+      onClose={onClose}
+      size="lg"
+    >
       <div className="space-y-4">
+        <div>
+          <label className="block font-mono text-xs text-accent font-semibold mb-2 font-myanmar">
+            {tText(
+              'INTERFACE & TACTICAL SUBTITLE LANGUAGE',
+              'ဘာသာစကား ရွေးချယ်မှု (ENGLISH / မြန်မာ)',
+              draft.language
+            )}
+          </label>
+          <div className="grid grid-cols-3 gap-2">
+            {LANGUAGE_MODE_OPTIONS.map((opt) => (
+              <Button
+                key={opt.id}
+                variant={draft.language === opt.id ? 'primary' : 'secondary'}
+                size="sm"
+                onClick={() => apply({ language: opt.id })}
+              >
+                <Globe className="w-3.5 h-3.5" />
+                <span className="font-myanmar">{opt.label}</span>
+              </Button>
+            ))}
+          </div>
+        </div>
+
         <div>
           <label className="block font-mono text-xs text-text-secondary mb-2">
             GRAPHICS QUALITY PRESET (FOLIAGE DENSITY, SHADOWS, RIVER SHADER, HDR BLOOM)
@@ -252,7 +291,7 @@ export const SettingsModal: React.FC<{
           </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div>
             <label className="block font-mono text-xs text-text-secondary mb-1">
               FIELD OF VIEW: {draft.fov}°
@@ -280,9 +319,6 @@ export const SettingsModal: React.FC<{
               className="w-full accent-accent"
             />
           </div>
-        </div>
-
-        <div className="grid grid-cols-2 gap-4">
           <div>
             <label className="block font-mono text-xs text-text-secondary mb-1">
               ADS SENSITIVITY: {draft.adsSensitivityMultiplier.toFixed(2)}x
@@ -297,23 +333,115 @@ export const SettingsModal: React.FC<{
               className="w-full accent-accent"
             />
           </div>
-          <div>
-            <label className="block font-mono text-xs text-text-secondary mb-1">
-              MASTER AUDIO VOLUME: {Math.round(draft.masterVolume * 100)}%
-            </label>
-            <input
-              type="range"
-              min={0}
-              max={1}
-              step={0.05}
-              value={draft.masterVolume}
-              onChange={(e) => apply({ masterVolume: Number(e.target.value) })}
-              className="w-full accent-accent"
-            />
+        </div>
+
+        {/* Tactical Audio Mixer (Soldier Spoken Voice Removed — Text Captions Preserved) */}
+        <div className="pt-3 border-t border-surface-border space-y-3">
+          <div className="font-mono text-xs text-accent font-semibold font-myanmar">
+            {tText(
+              'TACTICAL AUDIO MIXER (MUSIC, WEAPON SFX & RADIO CLICK)',
+              'စစ်မြေပြင် အသံထိန်းချုပ်စနစ် (စစ်သည်အသံ ပိတ်ထားပြီး စာတန်းထိုး စနစ်သုံးထားသည်)',
+              draft.language
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <div>
+              <label className="block font-mono text-2xs text-text-secondary mb-1">
+                MASTER VOLUME: {Math.round(draft.masterVolume * 100)}%
+              </label>
+              <input
+                type="range"
+                min={0}
+                max={1}
+                step={0.05}
+                value={draft.masterVolume}
+                onChange={(e) => apply({ masterVolume: Number(e.target.value) })}
+                className="w-full accent-accent"
+              />
+            </div>
+
+            <div>
+              <label className="block font-mono text-2xs text-text-secondary mb-1">
+                CINEMATIC MUSIC VOLUME: {Math.round(draft.musicVolume * 100)}%
+              </label>
+              <input
+                type="range"
+                min={0}
+                max={1}
+                step={0.05}
+                value={draft.musicVolume}
+                onChange={(e) => apply({ musicVolume: Number(e.target.value) })}
+                className="w-full accent-accent"
+              />
+            </div>
+
+            <div>
+              <label className="block font-mono text-2xs text-text-secondary mb-1">
+                VHF RADIO PTT CLICK VOLUME: {Math.round(draft.radioVolume * 100)}%
+              </label>
+              <input
+                type="range"
+                min={0}
+                max={1}
+                step={0.05}
+                value={draft.radioVolume}
+                onChange={(e) => apply({ radioVolume: Number(e.target.value) })}
+                className="w-full accent-accent"
+              />
+            </div>
+
+            <div>
+              <label className="block font-mono text-2xs text-text-secondary mb-1">
+                WEAPON & EXPLOSION SFX VOLUME: {Math.round(draft.weaponVolume * 100)}%
+              </label>
+              <input
+                type="range"
+                min={0}
+                max={1}
+                step={0.05}
+                value={draft.weaponVolume}
+                onChange={(e) => {
+                  const v = Number(e.target.value);
+                  apply({ weaponVolume: v, sfxVolume: v });
+                }}
+                className="w-full accent-accent"
+              />
+            </div>
+
+            <div className="sm:col-span-2">
+              <label className="block font-mono text-2xs text-text-secondary mb-1">
+                RAINFOREST ENVIRONMENT VOLUME: {Math.round(draft.environmentVolume * 100)}%
+              </label>
+              <input
+                type="range"
+                min={0}
+                max={1}
+                step={0.05}
+                value={draft.environmentVolume}
+                onChange={(e) => {
+                  const v = Number(e.target.value);
+                  apply({ environmentVolume: v, ambienceVolume: v });
+                }}
+                className="w-full accent-accent"
+              />
+            </div>
           </div>
         </div>
 
-        <div className="flex items-center justify-between pt-2 border-t border-surface-border">
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-surface-border">
+          <label className="inline-flex items-center gap-2 text-xs font-mono text-radio cursor-pointer font-myanmar">
+            <input
+              type="checkbox"
+              checked={draft.subtitlesEnabled}
+              onChange={(e) => apply({ subtitlesEnabled: e.target.checked })}
+            />
+            {tText(
+              'TACTICAL SQUAD & RADIO TEXT',
+              'တပ်စိတ်နှင့် ဆက်သွယ်ရေး စာတန်းထိုး',
+              draft.language
+            )}
+          </label>
           <label className="inline-flex items-center gap-2 text-xs font-mono text-text-secondary cursor-pointer">
             <input
               type="checkbox"
@@ -341,6 +469,15 @@ export const MainMenuHub: React.FC = () => {
   const lobby = useLobbyState();
 
   const [activeTab, setActiveTab] = useState<MenuTab>('CAMPAIGN');
+
+  useEffect(() => {
+    if (hud.screen !== 'MAIN_MENU') return;
+    if (activeTab === 'CAMPAIGN') {
+      gameEngineSingleton.audio.missionAudio.onEnterMissionBriefing();
+    } else {
+      gameEngineSingleton.audio.missionAudio.onEnterMainMenu();
+    }
+  }, [activeTab, hud.screen]);
   const [armoryFilter, setArmoryFilter] = useState<ArmoryFilter>('ALL');
   const [inspectedWeaponId, setInspectedWeaponId] = useState<WeaponId>('rpg7_launcher');
   const [selectedFaction, setSelectedFaction] = useState<FactionId>(
@@ -424,6 +561,14 @@ export const MainMenuHub: React.FC = () => {
     Math.max(20, Math.min(98, (1 - (inspectedWeapon.reloadDurationSec - 1.2) / 3.0) * 100))
   );
 
+  const lang = hud.language;
+  const setLanguageQuick = (nextLang: LanguageMode): void => {
+    gameEngineSingleton.updateSettings({
+      ...gameEngineSingleton.settings,
+      language: nextLang,
+    });
+  };
+
   return (
     <div className="fixed inset-0 z-30 flex flex-col justify-between p-hud-edge bg-gradient-to-b from-bg-primary/55 via-transparent to-bg-primary/65 overflow-y-auto">
       {/* Top Navigation Command Bar */}
@@ -431,11 +576,18 @@ export const MainMenuHub: React.FC = () => {
         <div className="flex items-center gap-3">
           <div className="w-3 h-8 bg-accent rounded-xs" />
           <div>
-            <h1 className="font-display text-2xl tracking-wider uppercase text-text-primary">
-              VANGUARD <span className="text-accent">// MYANMAR FOREST WARFARE</span>
+            <h1 className="font-display text-2xl tracking-wider uppercase text-text-primary font-myanmar">
+              VANGUARD{' '}
+              <span className="text-accent">
+                // {tText('MYANMAR FOREST WARFARE', 'မြန်မာ့သစ်တော စစ်ဆင်ရေး', lang)}
+              </span>
             </h1>
-            <p className="font-mono text-2xs text-text-muted">
-              BAGO YOMA 360M RAINFOREST VALLEY // 3D WAR-FACE SQUADS • EAO UAV DRONES • 14 PBR WEAPONS
+            <p className="font-mono text-2xs text-text-muted font-myanmar">
+              {tText(
+                'BAGO YOMA 360M RAINFOREST VALLEY // MYANMAR ARMY & EAO • 14 PBR WEAPONS',
+                'ပဲခူးရိုးမ သစ်တောတောင်ကြား // နယ်မြေရှင်းလင်းရေး နှင့် တပ်စိတ်တိုက်ပွဲ',
+                lang
+              )}
             </p>
           </div>
         </div>
@@ -443,12 +595,36 @@ export const MainMenuHub: React.FC = () => {
         <nav className="flex flex-wrap items-center gap-2">
           {(
             [
-              { id: 'CAMPAIGN', label: 'CAMPAIGN OPS', icon: Flag },
-              { id: 'DEPLOY', label: 'SKIRMISH & 3D RIG', icon: Swords },
-              { id: 'ARMORY', label: '14-GUN ARMORY', icon: Crosshair },
-              { id: 'MULTIPLAYER', label: 'ONLINE WAR', icon: Radio },
-              { id: 'LEADERBOARDS', label: 'LEADERBOARDS', icon: Award },
-              { id: 'OPERATOR', label: 'SOLDIER ID', icon: UserCheck },
+              {
+                id: 'CAMPAIGN',
+                label: tCompact('CAMPAIGN', 'စစ်ဆင်ရေး', lang),
+                icon: Flag,
+              },
+              {
+                id: 'DEPLOY',
+                label: tCompact('SKIRMISH', 'တိုက်ပွဲ', lang),
+                icon: Swords,
+              },
+              {
+                id: 'ARMORY',
+                label: tCompact('ARMORY', 'လက်နက်တိုက်', lang),
+                icon: Crosshair,
+              },
+              {
+                id: 'MULTIPLAYER',
+                label: tCompact('ONLINE', 'အွန်လိုင်း', lang),
+                icon: Radio,
+              },
+              {
+                id: 'LEADERBOARDS',
+                label: tCompact('RANKS', 'အဆင့်ဇယား', lang),
+                icon: Award,
+              },
+              {
+                id: 'OPERATOR',
+                label: tCompact('SOLDIER ID', 'စစ်သည်', lang),
+                icon: UserCheck,
+              },
             ] as const
           ).map(({ id, label, icon: Icon }) => (
             <Button
@@ -457,11 +633,31 @@ export const MainMenuHub: React.FC = () => {
               size="sm"
               onClick={() => setActiveTab(id)}
             >
-              <Icon className="w-3.5 h-3.5" /> {label}
+              <Icon className="w-3.5 h-3.5" /> <span className="font-myanmar">{label}</span>
             </Button>
           ))}
+
+          {/* Instant Bilingual Language Selector (EN/မြန်မာ | မြန်မာ | EN) */}
+          <div className="inline-flex items-center rounded-xs border border-surface-border bg-bg-elevated p-0.5">
+            {LANGUAGE_MODE_OPTIONS.map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setLanguageQuick(opt.id)}
+                className={`px-2 py-1 text-2xs font-mono font-myanmar rounded-xs transition-colors ${
+                  lang === opt.id
+                    ? 'bg-accent text-bg-primary font-bold'
+                    : 'text-text-secondary hover:text-text-primary'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+
           <Button variant="ghost" size="sm" onClick={() => setSettingsOpen(true)}>
-            <Settings className="w-4 h-4" /> SETTINGS
+            <Settings className="w-4 h-4" />{' '}
+            <span className="font-myanmar">{tCompact('SETTINGS', 'ချိန်ညှိချက်', lang)}</span>
           </Button>
         </nav>
       </header>
@@ -506,11 +702,11 @@ export const MainMenuHub: React.FC = () => {
                       >
                         <div className="flex items-center justify-between">
                           <span
-                            className={`font-display text-base uppercase font-bold ${
+                            className={`font-display text-base uppercase font-bold font-myanmar ${
                               f.id === 'TATMADAW' ? 'text-tatmadaw' : 'text-eao'
                             }`}
                           >
-                            {f.title}
+                            {tText(f.title, f.titleMm, lang)}
                           </span>
                           {active && <Badge variant="accent">ACTIVE</Badge>}
                         </div>
@@ -1218,7 +1414,7 @@ export const MainMenuHub: React.FC = () => {
       {/* Bottom Controls Hint Bar */}
       <footer className="tactical-glass rounded-sm px-5 py-2 flex flex-wrap items-center justify-between gap-2 font-mono text-2xs text-text-muted">
         <span>
-          CONTROLS: [WASD] MOVE • [SHIFT] SPRINT • [C] CROUCH • [SPACE] JUMP • [RMB] ADS • [R] RELOAD • [X] EAO BOMBER DRONE • [1-3 / 0] WEAPONS
+          CONTROLS: [WASD] MOVE • [SHIFT] SPRINT • [C] CROUCH • [RMB] ADS • [R] RELOAD • [F] INSPECT WEAPON • [X] EAO DRONE • [1-3 / 0] WEAPONS
         </span>
         <span className="text-accent">PRESET: {gameEngineSingleton.settings.graphicsPreset}</span>
       </footer>

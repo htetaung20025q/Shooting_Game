@@ -183,11 +183,18 @@ export class EnemyAISystem {
 
       const col = (i % 5) - 2;
       const rank = Math.floor(i / 5);
-      const jitterX = col * 4.4 + (rank % 2) * 1.4;
-      const jitterZ = rank * (faction === 'TATMADAW' ? 4.2 : -4.2);
+      const jitterX = col * 4.2 + (rank % 2) * 1.4;
+      const jitterZ = rank * (faction === 'TATMADAW' ? 3.8 : -3.8);
       const wpAnchor = route.waypoints[(i + rank) % route.waypoints.length];
-      const rawX = isAllyToPlayer ? sp.pos[0] + jitterX : wpAnchor[0] + jitterX * 0.75;
-      const rawZ = isAllyToPlayer ? sp.pos[2] + jitterZ : wpAnchor[2] + jitterZ * 0.75;
+      // Deploy first vanguard squad with player, and deploy remaining allied squads onto forward assault lanes!
+      const useForwardLane = !isAllyToPlayer || i >= 5;
+      const sideBiasX = isAllyToPlayer ? (faction === 'TATMADAW' ? 9.0 : -9.0) : 0;
+      const rawX = useForwardLane
+        ? wpAnchor[0] + sideBiasX + jitterX * 0.72
+        : sp.pos[0] + col * 3.2;
+      const rawZ = useForwardLane
+        ? wpAnchor[2] + jitterZ * 0.65
+        : sp.pos[2] + (faction === 'TATMADAW' ? -2.5 : 2.5) + rank * 2.4;
       const groundY = sampleWalkableSurfaceHeight(rawX, rawZ);
       const startPos = new THREE.Vector3(rawX, groundY, rawZ);
 
@@ -261,6 +268,25 @@ export class EnemyAISystem {
       if (bot.state === 'DEAD' || bot.state === 'ATTACK' || bot.state === 'SEEK_COVER') continue;
       if (bot.pos.distanceToSquared(soundOrigin) <= rSq) {
         bot.investigateTarget = soundOrigin.clone();
+        bot.state = 'INVESTIGATE';
+      }
+    }
+  }
+
+  /**
+   * Tactical Squad Radio Callout: rallies allied AI soldiers toward active enemy contact!
+   */
+  public notifyAlliedCombatCallout(
+    threatPos: THREE.Vector3,
+    radiusMeters: number,
+    alliedFaction: FactionId
+  ): void {
+    const rSq = radiusMeters * radiusMeters;
+    for (const bot of this.bots) {
+      if (bot.faction !== alliedFaction || bot.state === 'DEAD') continue;
+      if (bot.state === 'ATTACK' || bot.state === 'SEEK_COVER') continue;
+      if (bot.pos.distanceToSquared(threatPos) <= rSq) {
+        bot.investigateTarget = threatPos.clone();
         bot.state = 'INVESTIGATE';
       }
     }
@@ -351,6 +377,8 @@ export class EnemyAISystem {
 
     let best: PerceivedTarget | null = null;
 
+    const maxSight = bot.isAllyToPlayer ? 112 : 95;
+
     const checkCandidate = (
       kind: 'PLAYER' | 'BOT',
       candBot: EnemyBot | null,
@@ -358,10 +386,11 @@ export class EnemyAISystem {
     ): void => {
       const toT = targetEye.clone().sub(botEye);
       const dist = toT.length();
-      if (dist > 95 || (best && dist >= best.distance)) return;
+      if (dist > maxSight || (best && dist >= best.distance)) return;
 
       const dir = toT.divideScalar(Math.max(dist, 0.001));
-      if (dist > 8.5 && bot.state === 'PATROL') {
+      // Allied platoon maintains 360° radio-linked combat awareness; enemies in PATROL have forward vision cone
+      if (!bot.isAllyToPlayer && dist > 8.5 && bot.state === 'PATROL') {
         const horiz = new THREE.Vector3(dir.x, 0, dir.z).normalize();
         if (botFwd.dot(horiz) < -0.2) return;
       }
@@ -371,10 +400,6 @@ export class EnemyAISystem {
       }
     };
 
-    if (!bot.isAllyToPlayer && playerAlive) {
-      checkCandidate('PLAYER', null, playerEyePos);
-    }
-
     for (const other of this.bots) {
       if (other.state === 'DEAD' || other.faction === bot.faction) continue;
       const otherEye = new THREE.Vector3(
@@ -383,6 +408,10 @@ export class EnemyAISystem {
         other.pos.z
       );
       checkCandidate('BOT', other, otherEye);
+    }
+
+    if (!bot.isAllyToPlayer && playerAlive) {
+      checkCandidate('PLAYER', null, playerEyePos);
     }
 
     return best;
@@ -437,12 +466,29 @@ export class EnemyAISystem {
           bot.crouched = false;
           if (target) {
             bot.state = 'ATTACK';
-            bot.reactionTimer = 0.28;
+            bot.reactionTimer = bot.isAllyToPlayer ? 0.14 : 0.28;
             break;
+          }
+          // Allied soldiers actively seek out nearest surviving enemy squad if none are in immediate sight!
+          if (bot.isAllyToPlayer) {
+            let nearestHostile: EnemyBot | null = null;
+            let nearestDistSq = Infinity;
+            for (const other of this.bots) {
+              if (other.state === 'DEAD' || other.faction === bot.faction) continue;
+              const dSq = bot.pos.distanceToSquared(other.pos);
+              if (dSq < nearestDistSq) {
+                nearestDistSq = dSq;
+                nearestHostile = other;
+              }
+            }
+            if (nearestHostile && nearestDistSq < 150 * 150) {
+              moveSpeed = this.steerToward(bot, nearestHostile.pos, 3.85, dt, physics);
+              break;
+            }
           }
           const wp = bot.route.waypoints[bot.waypointIdx];
           const wpVec = new THREE.Vector3(wp[0], wp[1], wp[2]);
-          moveSpeed = this.steerToward(bot, wpVec, 3.15, dt, physics);
+          moveSpeed = this.steerToward(bot, wpVec, 3.35, dt, physics);
           if (Math.hypot(bot.pos.x - wpVec.x, bot.pos.z - wpVec.z) < 1.8) {
             bot.waypointIdx = (bot.waypointIdx + 1) % bot.route.waypoints.length;
           }
@@ -656,10 +702,14 @@ export class EnemyAISystem {
 
     const muzzlePos = new THREE.Vector3(bot.pos.x, bot.pos.y + 1.38, bot.pos.z);
     audio.play3D(bot.fireSound, muzzlePos, 0.78, 6.0, 125.0, 0.05);
+    // Broadcast gunfire stimulus so opposing AI soldiers (especially friendly allies!) converge on the fight!
+    this.notifySoundStimulus(muzzlePos, 92.0, bot.faction);
 
     const roleAccuracyBonus =
-      bot.role === 'SQUAD_LEADER' ? 0.85 : bot.role === 'SUPPORT' ? 1.15 : 1.0;
-    const spread = (0.03 + Math.min(0.055, target.distance * 0.0009)) * roleAccuracyBonus;
+      bot.role === 'SQUAD_LEADER' ? 0.82 : bot.role === 'SUPPORT' ? 1.08 : 0.96;
+    const allyTightening = bot.isAllyToPlayer ? 0.82 : 1.0;
+    const spread =
+      (0.028 + Math.min(0.052, target.distance * 0.00085)) * roleAccuracyBonus * allyTightening;
     const aimPoint = target.eyePos.clone().add(
       new THREE.Vector3(
         (Math.random() - 0.5) * spread * target.distance,
@@ -673,8 +723,10 @@ export class EnemyAISystem {
       new THREE.Vector3(target.eyePos.x, target.eyePos.y - 0.32, target.eyePos.z)
     );
 
-    if (hitError < 0.54) {
-      const dmg = Math.max(9, Math.round(16 - target.distance * 0.08));
+    if (hitError < (bot.isAllyToPlayer ? 0.62 : 0.54)) {
+      const dmg = bot.isAllyToPlayer
+        ? Math.max(13, Math.round(21 - target.distance * 0.07))
+        : Math.max(9, Math.round(16 - target.distance * 0.08));
       if (target.kind === 'PLAYER') {
         onPlayerHit(dmg, bot.pos.clone(), bot.callsign, bot.faction);
       } else if (target.bot) {

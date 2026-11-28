@@ -9,6 +9,7 @@ import type {
   ObjectiveMarker,
   SquadCommand,
   SquadRoleMemberStatus,
+  TacticalNavigationState,
 } from '../../contracts/game.contracts';
 import type { AssetRegistry } from '../renderer/AssetRegistry';
 import type { TacticalMapDefinition } from '../map/MapTypes';
@@ -26,6 +27,7 @@ import {
   type MissionDefinition,
 } from './MissionDefinition';
 import { MissionEventSystem } from './MissionEventSystem';
+import { buildMissionNavigationState } from './MissionNavigationGuide';
 import { MissionProgressTracker } from './MissionProgressTracker';
 import { NPCController } from './NPCController';
 import { ObjectiveManager, type ObjectiveRuntimeState } from './ObjectiveManager';
@@ -35,6 +37,7 @@ export interface MissionDebriefSummary {
   readonly missionId: MissionId;
   readonly codeName: string;
   readonly title: string;
+  readonly titleMm: string;
   readonly difficulty: MissionDifficulty;
   readonly victory: boolean;
   readonly failureReason: string | null;
@@ -50,6 +53,7 @@ export interface MissionDebriefSummary {
   readonly completedObjectives: ReadonlyArray<{
     readonly id: string;
     readonly title: string;
+    readonly titleMm: string;
     readonly optional: boolean;
     readonly completed: boolean;
   }>;
@@ -284,6 +288,7 @@ export class MissionManager {
       missionId: this.activeMission.id,
       codeName: this.activeMission.codeName,
       title: this.activeMission.title,
+      titleMm: this.activeMission.titleMm,
       difficulty: this.difficulty,
       victory: false,
       failureReason: reason,
@@ -299,6 +304,7 @@ export class MissionManager {
       completedObjectives: this.objectives.states.map((s) => ({
         id: s.spec.id,
         title: s.spec.title,
+        titleMm: s.spec.titleMm,
         optional: s.spec.optional,
         completed: s.status === 'COMPLETED',
       })),
@@ -315,6 +321,7 @@ export class MissionManager {
     const completedObjectives = this.objectives.states.map((s) => ({
       id: s.spec.id,
       title: s.spec.title,
+      titleMm: s.spec.titleMm,
       optional: s.spec.optional,
       completed: s.status === 'COMPLETED',
     }));
@@ -324,6 +331,7 @@ export class MissionManager {
       missionId: this.activeMission.id,
       codeName: this.activeMission.codeName,
       title: this.activeMission.title,
+      titleMm: this.activeMission.titleMm,
       difficulty: this.difficulty,
       victory: true,
       failureReason: null,
@@ -382,7 +390,7 @@ export class MissionManager {
       callsign: string,
       faction: FactionId
     ) => void,
-    onEnemyKilledBySquad: (enemy: MissionEnemyUnit) => void,
+    onEnemyKilledBySquad: (enemy: MissionEnemyUnit, killerCallsign: string) => void,
     onLaunchRocket: (
       origin: THREE.Vector3,
       dir: THREE.Vector3,
@@ -411,16 +419,8 @@ export class MissionManager {
     // 2. Step Wave Spawner (Base Defense & Survival)
     this.stepEncounterWaves(dt, playerFeetPos);
 
-    // 3. Assemble Combat Targets for Enemy AI
+    // 3. Assemble Combat Targets for Enemy AI (allied squadmates placed alongside player so enemies fight the whole squad!)
     const targets: CombatTargetCandidate[] = [];
-    if (playerAlive) {
-      targets.push({
-        id: 'player',
-        kind: 'PLAYER',
-        eyePos: playerEyePos,
-        feetPos: playerFeetPos,
-      });
-    }
     for (const m of this.squad.members) {
       if (!m.alive) continue;
       targets.push({
@@ -428,6 +428,14 @@ export class MissionManager {
         kind: 'ALLY_SQUAD',
         eyePos: new THREE.Vector3(m.pos.x, m.pos.y + 1.5, m.pos.z),
         feetPos: m.pos,
+      });
+    }
+    if (playerAlive) {
+      targets.push({
+        id: 'player',
+        kind: 'PLAYER',
+        eyePos: playerEyePos,
+        feetPos: playerFeetPos,
       });
     }
     if (this.npc.vip && this.npc.vip.isRescued && !this.npc.vip.isKia && !this.npc.vip.isExtracted) {
@@ -476,7 +484,7 @@ export class MissionManager {
       onLaunchRocket
     );
 
-    // 5. Update Allied 3D Squad
+    // 5. Update Allied 3D Squad (aggressive flanking, burst fire & Heavy RPG support!)
     this.squad.update(
       dt,
       playerFeetPos,
@@ -486,13 +494,14 @@ export class MissionManager {
       physics,
       audio,
       mapRenderer,
-      (enemy, dmg, sqPos) => {
+      (enemy, dmg, sqPos, sqMember) => {
         const res = this.enemyAI.applyDamage(enemy, dmg, 'TORSO', sqPos, mapDef, physics);
         if (res.fatal) {
           this.killsCount += 1;
-          onEnemyKilledBySquad(enemy);
+          onEnemyKilledBySquad(enemy, sqMember.callsign);
         }
-      }
+      },
+      onLaunchRocket
     );
 
     // 6. Update Rescue / Escort VIP NPC
@@ -680,9 +689,23 @@ export class MissionManager {
     return this.squad.getSquadStatuses();
   }
 
+  public getNavigationState(playerX: number, playerZ: number): TacticalNavigationState {
+    return buildMissionNavigationState({
+      mission: this.activeMission,
+      playerX,
+      playerZ,
+      objectives: this.objectives.states,
+      captureZones: this.captureZones.zones,
+      enemies: this.enemyAI.units,
+      vip: this.npc.vip,
+      defenseTarget: this.npc.defenseTarget,
+    });
+  }
+
   public getHudState(): {
     readonly codeName: string;
     readonly title: string;
+    readonly titleMm: string;
     readonly type: MissionDefinition['type'];
     readonly difficulty: MissionDifficulty;
     readonly alertState: AIAlertState;
@@ -699,6 +722,7 @@ export class MissionManager {
     } | null;
     readonly defensePrompt: {
       readonly label: string;
+      readonly labelMm: string;
       readonly hpPct: number;
     } | null;
     readonly notification: MissionManager['latestNotification'];
@@ -707,6 +731,7 @@ export class MissionManager {
     return {
       codeName: this.activeMission.codeName,
       title: this.activeMission.title,
+      titleMm: this.activeMission.titleMm,
       type: this.activeMission.type,
       difficulty: this.difficulty,
       alertState: this.enemyAI.getOverallAlertState(),
@@ -730,6 +755,7 @@ export class MissionManager {
       defensePrompt: this.npc.defenseTarget
         ? {
             label: this.npc.defenseTarget.spec.label,
+            labelMm: this.npc.defenseTarget.spec.labelMm,
             hpPct: Math.round(
               (this.npc.defenseTarget.hp / this.npc.defenseTarget.maxHp) * 100
             ),
