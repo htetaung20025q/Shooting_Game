@@ -411,9 +411,9 @@ class WeaponStudioService {
         }
 
         if (activeRig) {
-          const speed = walking ? 3.2 : 0;
+          const speed = walking ? 2.65 : 0;
           simDist += speed * dt;
-          // Feed synthetic ground-displacement along Z for stride-locked gait, then reset root Pos to pedestal!
+          // Feed synthetic ground-displacement along Z for natural stride-locked patrol gait, then anchor root to pedestal
           activeRig.updateAnimation(
             dt,
             new THREE.Vector3(0, -0.92, -simDist),
@@ -421,7 +421,7 @@ class WeaponStudioService {
             speed,
             false,
             false,
-            true,
+            !walking,
             false
           );
           activeRig.root.position.set(0, -0.92, 0);

@@ -184,6 +184,7 @@ export interface DataTableProps<Row> {
   readonly error?: string | null;
   readonly emptyMessage?: string;
   readonly highlightRow?: (row: Row) => boolean;
+  readonly maxHeightClass?: string;
 }
 
 export function DataTable<Row>({
@@ -194,6 +195,7 @@ export function DataTable<Row>({
   error = null,
   emptyMessage = 'No tactical telemetry records available.',
   highlightRow,
+  maxHeightClass,
 }: DataTableProps<Row>): React.ReactElement {
   if (loading) {
     return (
@@ -222,10 +224,14 @@ export function DataTable<Row>({
   }
 
   return (
-    <div className="overflow-x-auto border border-surface-border rounded-xs">
+    <div
+      className={`overflow-x-auto border border-surface-border rounded-xs ${
+        maxHeightClass ? `${maxHeightClass} overflow-y-auto` : ''
+      }`}
+    >
       <table className="w-full text-left border-collapse text-sm">
-        <thead>
-          <tr className="bg-surface-muted border-b border-surface-border text-text-muted font-mono text-2xs uppercase">
+        <thead className="sticky top-0 z-10 bg-bg-elevated">
+          <tr className="bg-bg-elevated border-b border-surface-border text-text-muted font-mono text-2xs uppercase">
             {columns.map((col) => (
               <th
                 key={col.key}

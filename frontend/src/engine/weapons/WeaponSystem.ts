@@ -143,6 +143,20 @@ export class WeaponSystem {
     this.fireCooldown = Math.max(0, this.fireCooldown - dt);
     this.dynamicBloomRad = THREE.MathUtils.damp(this.dynamicBloomRad, 0, 7.5, dt);
     this.stateManager.step(dt, isAds, isSprinting, onReloadSound);
+
+    // Seamless auto-reload whenever the active magazine is empty and reserve ammo is available
+    const st = this.activeState;
+    if (
+      st.ammoInMag <= 0 &&
+      st.ammoReserve > 0 &&
+      !st.isReloading &&
+      this.fireCooldown <= 0 &&
+      !isSprinting &&
+      this.stateManager.canFireNow(false)
+    ) {
+      this.burstShotsQueued = 0;
+      this.startReload();
+    }
   }
 
   public tryFire(
@@ -179,9 +193,13 @@ export class WeaponSystem {
 
     if (st.ammoInMag <= 0) {
       this.burstShotsQueued = 0;
+      if (st.ammoReserve > 0) {
+        this.fireCooldown = 0.2;
+        this.startReload();
+        return { fired: false, dryFire: fireJustPressed, rays: [] };
+      }
       if (fireJustPressed) {
         this.fireCooldown = 0.2;
-        if (st.ammoReserve > 0) this.startReload();
         return { fired: false, dryFire: true, rays: [] };
       }
       return { fired: false, dryFire: false, rays: [] };

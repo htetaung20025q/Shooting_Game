@@ -107,9 +107,11 @@ export class GameEngine {
     isPlayerAttacker: boolean;
   }> = [];
 
-  // Autonomous EAO Tactical Quadcopter Bomber Drones (Strictly EAO Air Force — NEVER Tatmadaw!)
+  // Autonomous Tactical Quadcopter Bomber Drones (deployed by BOTH factions so enemies also strike from the sky!)
   private readonly activeSkyDrones: Array<{
     id: string;
+    faction: FactionId;
+    callsign: string;
     group: THREE.Group;
     rotors: THREE.Object3D[];
     attachedBomb: THREE.Object3D | null;
@@ -197,10 +199,13 @@ export class GameEngine {
   private hudPublishAccumulator = 0;
   private fpsFrames = 0;
   private fpsTimer = 0;
+  private shadowFrameCounter = 0;
   private currentFps = 60;
   private elapsedSec = 0;
   private menuOrbitAngle = 0;
   private initialized = false;
+  private initPromise: Promise<void> | null = null;
+  private domControlsBound = false;
   private interactHeld = false;
   private pendingSoloMode: GameModeId | null = null;
   private pendingCampaignLaunch: {
@@ -287,6 +292,25 @@ export class GameEngine {
     camera.updateProjectionMatrix();
 
     if (!this.initialized) {
+      if (this.initPromise) {
+        await this.initPromise;
+        // Re-attach remounted scene/camera once in-flight init finishes (React StrictMode safe)
+        if (this.mapRenderer && !scene.children.includes(this.mapRenderer.root)) {
+          scene.add(this.mapRenderer.root);
+          scene.environment = this.assets.buildEnvironmentMap(renderer);
+          scene.background = new THREE.Color(0x6d8e9c);
+          scene.fog = new THREE.FogExp2(0x9fb8aa, 0.0042);
+        }
+        if (this.viewModel && !camera.children.includes(this.viewModel.rig)) {
+          camera.add(this.viewModel.rig);
+        }
+        if (!scene.children.includes(camera)) {
+          scene.add(camera);
+        }
+        return;
+      }
+
+      const runInit = async (): Promise<void> => {
       const profile = QUALITY_PROFILES[this.settings.graphicsPreset];
       await Promise.all([
         PhysicsWorld.ensureInitialized(),
@@ -300,16 +324,26 @@ export class GameEngine {
       renderer.toneMappingExposure = 1.1;
       renderer.shadowMap.enabled = profile.shadowsEnabled;
       renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      renderer.shadowMap.autoUpdate = false;
+      renderer.shadowMap.needsUpdate = true;
 
       this.physics.buildFromMap(this.mapDef);
       this.mapRenderer = new MapRenderer(this.assets, profile);
-      this.mapRenderer.buildMap(scene, this.mapDef);
+      this.mapRenderer.buildMap(scene, this.mapDef, this.physics.compiledTerrain);
 
       this.viewModel = new WeaponViewModel(this.assets);
       this.viewModel.setFaction(this.playerFaction);
       camera.add(this.viewModel.rig);
       scene.add(camera);
       this.viewModel.equipWeapon(this.weapons.activeConfig);
+
+      // Pre-compile all combat VFX shaders (muzzle flash, shells, tracers, decals, craters, smoke, fireballs)
+      // so pulling the trigger for the first time has ZERO WebGL shader compilation hitch!
+      this.viewModel.rig.visible = true;
+      this.viewModel.setPrewarmVisible(true);
+      this.mapRenderer.prewarmCombatShaders(renderer, scene, camera);
+      this.viewModel.setPrewarmVisible(false);
+      this.viewModel.rig.visible = false;
 
       this.aiSystem = new EnemyAISystem(this.assets, this.mapRenderer.root);
       this.missionManager = new MissionManager(
@@ -385,6 +419,14 @@ export class GameEngine {
       } else {
         this.emitSnapshot();
       }
+      };
+
+      this.initPromise = runInit();
+      try {
+        await this.initPromise;
+      } finally {
+        this.initPromise = null;
+      }
     } else {
       // Ensure HMR scene/camera remounts stay attached to the preloaded rainforest world
       if (this.mapRenderer && !scene.children.includes(this.mapRenderer.root)) {
@@ -406,8 +448,16 @@ export class GameEngine {
   public renderSceneFrame(): void {
     if (!this.renderer || !this.scene || !this.camera) return;
     const profile = QUALITY_PROFILES[this.settings.graphicsPreset];
+    if (profile.shadowsEnabled) {
+      this.shadowFrameCounter++;
+      const shadowStride = (this.aiSystem?.bots.length ?? 0) > 35 ? 3 : 2;
+      if (this.shadowFrameCounter >= shadowStride) {
+        this.shadowFrameCounter = 0;
+        this.renderer.shadowMap.needsUpdate = true;
+      }
+    }
     if (profile.postProcessing) {
-      const samples = profile.preset === 'ULTRA' || profile.preset === 'HIGH' ? 4 : 0;
+      const samples = profile.preset === 'ULTRA' ? 4 : profile.preset === 'HIGH' ? 2 : 0;
       this.postFx.render(this.renderer, this.scene, this.camera, samples, this.combatStress);
     } else {
       this.renderer.render(this.scene, this.camera);
@@ -415,6 +465,8 @@ export class GameEngine {
   }
 
   private bindDomControls(): void {
+    if (this.domControlsBound) return;
+    this.domControlsBound = true;
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('keyup', this.onKeyUp);
     window.addEventListener('mousedown', this.onMouseDown);
@@ -771,6 +823,7 @@ export class GameEngine {
     this.matchTimerSec = def.timeLimitSec;
 
     this.configureObjectiveVisuals('CAMPAIGN_MISSION');
+    this.spawnAutonomousCombatDrones(true);
     this.screenState = 'IN_GAME';
     this.viewModel.rig.visible = true;
     void this.audio.unlockAndInit();
@@ -816,7 +869,26 @@ export class GameEngine {
       this.fpCamera.pitch = 0;
       this.scoreLimit = 100;
       this.matchTimerSec = 900;
+      this.aiSystem.configureRespawn(false, 5.0);
       this.aiSystem.spawnTeamSquads(this.playerFaction, 0, 6, this.mapDef);
+    } else if (mode === 'TDM') {
+      // 50 vs 50 Team Deathmatch: Player + 49 Allies vs 50 Enemies • 5s Respawn • First Team to 100 Kills Wins!
+      const factionSpawns = this.mapDef.spawns.filter((s) => s.team === this.playerFaction);
+      const sp = factionSpawns[0] ?? this.mapDef.spawns[0];
+      this.player.resetAt(sp.pos, this.physics);
+      this.fpCamera.yaw = sp.yaw;
+      this.fpCamera.pitch = 0;
+      this.scoreLimit = 100;
+      this.matchTimerSec = 900;
+      this.aiSystem.configureRespawn(true, 5.0);
+      // Deploy in staggered 10-soldier reinforcement waves every 10s up to full 50v50 (never spawns all 50 at once!)
+      this.aiSystem.spawnTeamSquads(this.playerFaction, 49, 50, this.mapDef, {
+        initialAllies: 9,
+        initialEnemies: 10,
+        waveSize: 10,
+        waveIntervalSec: 10.0,
+      });
+      this.spawnAutonomousCombatDrones(false);
     } else {
       // Spawn player with their chosen Faction Platoon (Tatmadaw vs EAO)
       const factionSpawns = this.mapDef.spawns.filter((s) => s.team === this.playerFaction);
@@ -827,8 +899,9 @@ export class GameEngine {
       this.scoreLimit = mode === 'DOMINATION' ? 150 : 20;
       this.matchTimerSec = 600;
       // Large-Scale 20v20 Permadeath Platoon Warfare: Player + 19 Allied Soldiers vs 20 Rival Soldiers!
+      this.aiSystem.configureRespawn(false, 5.0);
       this.aiSystem.spawnTeamSquads(this.playerFaction, 19, 20, this.mapDef);
-      this.spawnAutonomousEaoSkyDrones();
+      this.spawnAutonomousCombatDrones(false);
     }
 
     this.configureObjectiveVisuals(mode);
@@ -927,8 +1000,24 @@ export class GameEngine {
         });
       }
     }
-    for (const fg of this.mapRenderer.flagMeshes.values()) {
-      fg.visible = mode === 'CTF';
+    for (const team of ['TATMADAW', 'EAO'] as const) {
+      const baseRing = this.mapRenderer.zoneRings.get(`RESPAWN_${team}`);
+      if (baseRing) baseRing.visible = mode === 'TDM';
+      const fg = this.mapRenderer.flagMeshes.get(team);
+      if (fg) fg.visible = mode === 'CTF' || mode === 'TDM';
+      if (mode === 'TDM') {
+        const bp = this.mapDef.flagBases[team];
+        this.soloZones.push({
+          id: `RESPAWN_${team}`,
+          label: team === 'TATMADAW' ? 'MM RESPAWN POINT' : 'EAO RESPAWN POINT',
+          x: bp[0],
+          y: bp[1],
+          z: bp[2],
+          radius: 7.5,
+          owner: team,
+          progress: 1,
+        });
+      }
     }
   }
 
@@ -1043,8 +1132,12 @@ export class GameEngine {
           missionUiController.publish();
           this.emitSnapshot();
         }
-      } else if (!this.isMultiplayer && this.activeMode !== 'PRACTICE_RANGE') {
-        // Strict Permadeath: once killed in battle, the soldier does NOT revive!
+      } else if (
+        !this.isMultiplayer &&
+        this.activeMode !== 'PRACTICE_RANGE' &&
+        this.activeMode !== 'TDM'
+      ) {
+        // Strict Permadeath in Solo Skirmish / Domination: fallen soldiers do NOT revive!
         if (this.screenState === 'IN_GAME') {
           this.winnerText = 'KILLED IN ACTION // DEFEAT — FALLEN SOLDIERS DO NOT REVIVE';
           this.audio.missionAudio.triggerMissionDefeatSequence(this.playerFaction);
@@ -1062,6 +1155,7 @@ export class GameEngine {
           this.health = this.maxHealth;
           this.weapons.refillAllAmmo();
           if (this.isMultiplayer) this.netClient.sendRespawnRequest();
+          this.emitSnapshot();
         }
       }
     } else {
@@ -1157,7 +1251,7 @@ export class GameEngine {
 
     this.stepActiveRockets(dt);
     this.stepActiveFallingBombs(dt);
-    if (!this.isMultiplayer && activePlay && this.activeMode !== 'CAMPAIGN_MISSION') {
+    if (!this.isMultiplayer && activePlay && this.activeMode !== 'PRACTICE_RANGE') {
       this.stepAutonomousSkyDrones(dt);
     }
 
@@ -1185,7 +1279,7 @@ export class GameEngine {
     this.mapRenderer.update(dt, this.elapsedSec, this.camera);
 
     this.hudPublishAccumulator += dt;
-    if (this.hudPublishAccumulator >= 1 / 30) {
+    if (this.hudPublishAccumulator >= 1 / 20) {
       this.hudPublishAccumulator = 0;
       this.emitSnapshot();
     }
@@ -1423,14 +1517,14 @@ export class GameEngine {
       }
 
       let hitSkyDrone = false;
-      if (!closestBotHit && this.playerFaction === 'TATMADAW') {
+      if (!closestBotHit) {
         for (const sd of this.activeSkyDrones) {
-          if (sd.hp <= 0) continue;
+          if (sd.hp <= 0 || !sd.group.visible || sd.faction === this.playerFaction) continue;
           const toD = sd.pos.clone().sub(eyeOrigin);
           const proj = toD.dot(ray.direction);
           if (proj > 0 && proj < maxEntityDist) {
             const closestPt = eyeOrigin.clone().addScaledVector(ray.direction, proj);
-            if (closestPt.distanceTo(sd.pos) < 0.72) {
+            if (closestPt.distanceTo(sd.pos) < 0.78) {
               hitSkyDrone = true;
               registeredHitThisShot = true;
               bestHitRegion = 'TORSO';
@@ -1440,16 +1534,16 @@ export class GameEngine {
               if (sd.hp <= 0) {
                 anyFatal = true;
                 sd.group.visible = false;
-                sd.respawnTimer = 14.0;
+                sd.respawnTimer = 22.0;
                 this.mapRenderer.spawnBlastCraterAndExplosion(
                   sd.pos,
                   new THREE.Vector3(0, 1, 0),
                   0.95
                 );
                 this.audio.play3D('explosion', sd.pos, 1.25, 8.0, 120.0, 0.03);
-                this.localScore += 100;
+                this.localScore += 125;
                 this.scoreNotification = {
-                  text: '+100 EAO BOMBER DRONE SHOT DOWN',
+                  text: `+125 ENEMY BOMBER DRONE SHOT DOWN`,
                   bonus: 'AIRSPACE CLEARED',
                   timestamp: performance.now(),
                 };
@@ -1741,34 +1835,44 @@ export class GameEngine {
     }
   }
 
-  private spawnAutonomousEaoSkyDrones(): void {
+  private spawnAutonomousCombatDrones(campaignEnemyOnly: boolean): void {
     for (const sd of this.activeSkyDrones) {
       this.mapRenderer.removeSceneGroup(sd.group);
     }
     this.activeSkyDrones.length = 0;
 
-    // Strictly EAO Air Force capability — autonomous bomber drones belong ONLY to EAO!
-    for (let i = 0; i < 2; i++) {
-      const vis = this.mapRenderer.createCombatDroneVisual();
-      const startX = (i === 0 ? -24 : 28);
-      const startZ = -48 - i * 18;
-      const startY = sampleTerrainHeight(startX, startZ) + 21.0 + i * 2.5;
-      const pos = new THREE.Vector3(startX, startY, startZ);
-      vis.group.position.copy(pos);
-      this.activeSkyDrones.push({
-        id: `eao_uav_${i + 1}`,
-        group: vis.group,
-        rotors: vis.rotors,
-        attachedBomb: vis.attachedBomb,
-        pos,
-        vel: new THREE.Vector3(0, 0, 5),
-        hp: 55,
-        hasBomb: true,
-        rearmTimer: 0,
-        bombCooldown: 4.5 + i * 3.5,
-        buzzTimer: 0.6 + i * 0.9,
-        respawnTimer: 0,
-      });
+    const enemyFaction: FactionId = this.playerFaction === 'TATMADAW' ? 'EAO' : 'TATMADAW';
+    const factionsToSpawn: readonly FactionId[] = campaignEnemyOnly
+      ? [enemyFaction]
+      : ['EAO', 'TATMADAW'];
+
+    for (const fac of factionsToSpawn) {
+      const basePos = this.mapDef.flagBases[fac];
+      for (let i = 0; i < 2; i++) {
+        const vis = this.mapRenderer.createCombatDroneVisual();
+        const startX = basePos[0] + (i === 0 ? -8 : 8);
+        const startZ = basePos[2] + (i === 0 ? -12 : 12);
+        const startY = sampleTerrainHeight(startX, startZ) + 21.5 + i * 2.5;
+        const pos = new THREE.Vector3(startX, startY, startZ);
+        vis.group.position.copy(pos);
+        vis.group.visible = !campaignEnemyOnly;
+        this.activeSkyDrones.push({
+          id: `${fac.toLowerCase()}_uav_${i + 1}`,
+          faction: fac,
+          callsign: fac === 'TATMADAW' ? `MM-UAV-0${i + 1}` : `EAO-UAV-0${i + 1}`,
+          group: vis.group,
+          rotors: vis.rotors,
+          attachedBomb: vis.attachedBomb,
+          pos,
+          vel: new THREE.Vector3(fac === 'TATMADAW' ? -5 : 5, 0, 0),
+          hp: 55,
+          hasBomb: true,
+          rearmTimer: 0,
+          bombCooldown: 8.5 + i * 4.5,
+          buzzTimer: 0.8 + i * 1.1,
+          respawnTimer: 0,
+        });
+      }
     }
   }
 
@@ -1793,18 +1897,34 @@ export class GameEngine {
   }
 
   private stepAutonomousSkyDrones(dt: number): void {
-    const eaoAirForceActive =
-      this.playerFaction === 'EAO' || this.aiSystem.hasAliveEaoAirForce();
+    const isCampaign = this.activeMode === 'CAMPAIGN_MISSION' && this.missionManager !== null;
+    const campaignCombatActive =
+      isCampaign && this.missionManager!.enemyAI.getOverallAlertState() === 'COMBAT';
 
     for (const sd of this.activeSkyDrones) {
-      if (!eaoAirForceActive) {
+      if (isCampaign && !campaignCombatActive) {
         sd.group.visible = false;
         continue;
       }
       if (sd.hp <= 0) {
-        // Destroyed drones stay permanently down for the rest of the battle!
-        sd.group.visible = false;
-        continue;
+        if (this.activeMode === 'TDM') {
+          sd.respawnTimer -= dt;
+          if (sd.respawnTimer <= 0) {
+            const bp = this.mapDef.flagBases[sd.faction];
+            sd.pos.set(bp[0], sampleTerrainHeight(bp[0], bp[2]) + 22.0, bp[2]);
+            sd.hp = 55;
+            sd.hasBomb = true;
+            sd.bombCooldown = 6.0;
+            if (sd.attachedBomb) sd.attachedBomb.visible = true;
+            sd.group.visible = true;
+          } else {
+            sd.group.visible = false;
+            continue;
+          }
+        } else {
+          sd.group.visible = false;
+          continue;
+        }
       }
       sd.group.visible = true;
 
@@ -1821,11 +1941,11 @@ export class GameEngine {
       }
       sd.bombCooldown = Math.max(0, sd.bombCooldown - dt);
 
-      // Acquire nearest opposing Myanmar Army (TATMADAW) target
+      // Acquire nearest opposing faction target (works symmetrically for BOTH EAO and Myanmar Army UAVs!)
       let targetPos: THREE.Vector3 | null = null;
       let bestDist = Infinity;
 
-      if (this.playerFaction === 'TATMADAW' && this.health > 0) {
+      if (sd.faction !== this.playerFaction && this.health > 0) {
         const d = Math.hypot(
           this.player.feetPos.x - sd.pos.x,
           this.player.feetPos.z - sd.pos.z
@@ -1834,12 +1954,23 @@ export class GameEngine {
         targetPos = this.player.feetPos;
       }
 
-      for (const bot of this.aiSystem.bots) {
-        if (bot.state === 'DEAD' || bot.faction !== 'TATMADAW') continue;
-        const d = Math.hypot(bot.pos.x - sd.pos.x, bot.pos.z - sd.pos.z);
-        if (d < bestDist) {
-          bestDist = d;
-          targetPos = bot.pos;
+      if (isCampaign && this.missionManager) {
+        for (const ally of this.missionManager.squad.members) {
+          if (!ally.alive || ally.faction === sd.faction) continue;
+          const d = Math.hypot(ally.pos.x - sd.pos.x, ally.pos.z - sd.pos.z);
+          if (d < bestDist) {
+            bestDist = d;
+            targetPos = ally.pos;
+          }
+        }
+      } else {
+        for (const bot of this.aiSystem.bots) {
+          if (bot.state === 'DEAD' || bot.faction === sd.faction) continue;
+          const d = Math.hypot(bot.pos.x - sd.pos.x, bot.pos.z - sd.pos.z);
+          if (d < bestDist) {
+            bestDist = d;
+            targetPos = bot.pos;
+          }
         }
       }
 
@@ -1850,8 +1981,8 @@ export class GameEngine {
       const horizDist = Math.hypot(dx, dz);
 
       if (horizDist > 1.2) {
-        const desiredVx = (dx / horizDist) * 11.5;
-        const desiredVz = (dz / horizDist) * 11.5;
+        const desiredVx = (dx / horizDist) * 12.2;
+        const desiredVz = (dz / horizDist) * 12.2;
         sd.vel.x = THREE.MathUtils.damp(sd.vel.x, desiredVx, 3.2, dt);
         sd.vel.z = THREE.MathUtils.damp(sd.vel.z, desiredVz, 3.2, dt);
       }
@@ -1874,18 +2005,18 @@ export class GameEngine {
       }
 
       // Drop 60mm HE Mortar Bomb when hovering over opposing target!
-      if (targetPos && horizDist < 5.2 && sd.hasBomb && sd.bombCooldown <= 0) {
+      if (targetPos && horizDist < 5.4 && sd.hasBomb && sd.bombCooldown <= 0) {
         sd.hasBomb = false;
-        sd.rearmTimer = 11.0;
-        sd.bombCooldown = 11.5;
+        sd.rearmTimer = 11.5;
+        sd.bombCooldown = 12.0;
         if (sd.attachedBomb) sd.attachedBomb.visible = false;
 
         const dropStart = sd.pos.clone().add(new THREE.Vector3(0, -0.32, 0));
         this.dropAerialBomb(
           dropStart,
           new THREE.Vector3(sd.vel.x * 0.35, -3.5, sd.vel.z * 0.35),
-          'EAO',
-          'EAO-UAV-AIR',
+          sd.faction,
+          sd.callsign,
           false
         );
         this.audio.play3D('bomb_whistle', dropStart, 0.95, 8.0, 95.0, 0.02);
@@ -2027,6 +2158,10 @@ export class GameEngine {
         this.mapRenderer.spawnRocketSmokePuff(r.pos.clone(), r.isGrenade ? 0.22 : 0.42);
       }
     }
+
+    // Drive single pre-allocated rocket point light without changing scene NUM_POINT_LIGHTS
+    const glowingRocket = this.activeRockets.find((r) => !r.isGrenade);
+    this.mapRenderer?.setActiveRocketLight(glowingRocket ? glowingRocket.pos : null);
   }
 
   private detonateExplosiveOrdnance(
@@ -2365,10 +2500,10 @@ export class GameEngine {
             false
           );
         },
-        (rocketOrigin, rocketDir, botFaction, botCallsign) => {
+        (rocketOrigin, rocketDir, botFaction, botCallsign, weaponId = 'rpg7_launcher') => {
           this.spawnOrdnanceProjectile(
-            'rpg7_launcher',
-            false,
+            weaponId,
+            weaponId === 'm79_launcher',
             rocketOrigin,
             rocketDir,
             botFaction,
@@ -2382,7 +2517,6 @@ export class GameEngine {
         0,
         this.missionManager.activeMission.timeLimitSec - this.missionManager.elapsedSec
       );
-      missionUiController.publish();
 
       if (mRes.justCompleted) {
         this.audio.missionAudio.triggerMissionVictorySequence({
@@ -2431,11 +2565,11 @@ export class GameEngine {
           headshot
         );
       },
-      (rocketOrigin, rocketDir, botFaction, botCallsign) => {
-        // AI Heavy Soldiers on BOTH factions fire physical 3D RPG-7 HEAT rockets!
+      (rocketOrigin, rocketDir, botFaction, botCallsign, weaponId = 'rpg7_launcher') => {
+        // AI Heavy (RPG-7) & Squad Leader/Air-Force (M79 40mm Grenade) fire real 3D explosive ordnance!
         this.spawnOrdnanceProjectile(
-          'rpg7_launcher',
-          false,
+          weaponId,
+          weaponId === 'm79_launcher',
           rocketOrigin,
           rocketDir,
           botFaction,
@@ -2523,6 +2657,7 @@ export class GameEngine {
     const platoonCounts = this.aiSystem.getSquadAliveCounts();
     if (
       this.activeMode !== 'PRACTICE_RANGE' &&
+      this.activeMode !== 'TDM' &&
       platoonCounts.enemiesTotal > 0 &&
       platoonCounts.enemiesAlive === 0
     ) {
@@ -2558,9 +2693,11 @@ export class GameEngine {
       } else {
         this.audio.missionAudio.triggerMissionDefeatSequence(this.playerFaction);
       }
+      const winScore = Math.max(this.tatmadawScore, this.eaoScore);
+      const loseScore = Math.min(this.tatmadawScore, this.eaoScore);
       this.winnerText = `${playerWon ? 'VICTORY' : 'DEFEAT'} // ${
-        winnerFaction === 'TATMADAW' ? 'MYANMAR ARMY' : 'EAO RESISTANCE'
-      } PREVAILS`;
+        winnerFaction === 'TATMADAW' ? 'MYANMAR ARMY' : 'EAO FORCES'
+      } ${this.activeMode === 'TDM' ? `WINS 50v50 TDM (${winScore} – ${loseScore})` : 'PREVAILS'}`;
       this.screenState = 'GAME_OVER';
       this.releasePointerLock();
       this.emitSnapshot();
@@ -2588,7 +2725,7 @@ export class GameEngine {
     if (this.health <= 0) {
       this.localDeaths += 1;
       this.incrementFactionScore(attackerFaction, 1);
-      this.respawnCountdown = 3.2;
+      this.respawnCountdown = this.activeMode === 'TDM' ? 5.0 : 3.2;
       this.pushKillFeed(
         attackerCallsign,
         attackerFaction,

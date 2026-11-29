@@ -2,8 +2,8 @@ import * as THREE from 'three';
 
 export const TERRAIN_SIZE = 360;
 export const TERRAIN_HALF = TERRAIN_SIZE * 0.5;
-export const TERRAIN_SEGMENTS = 128;
-export const RIVER_WATER_Y = -0.32;
+export const TERRAIN_SEGMENTS = 160;
+export const RIVER_WATER_Y = -0.82;
 
 // Key Landmark Coordinates across the 360m x 360m Myanmar Rainforest Valley
 export const LANDMARKS = {
@@ -140,11 +140,18 @@ export function sampleTerrainHeight(x: number, z: number): number {
     h = THREE.MathUtils.lerp(h, Math.max(0.65, h * 0.55 + 0.45), roadFlatten * 0.75);
   }
 
-  // 6. Carve Winding Jungle River Channel & Muddy Riverbanks (NE Waterfall to SW Delta)
+  // 6. Carve Recessed Winding Jungle River Channel & Distinct Sloped Earthen Banks (NE Waterfall to SW Delta)
   if (z > -126) {
-    const channelProfile = 1 - smoothstep(4.2, 12.8, riverDist);
-    const bankRipple = (fbm2D(x * 0.12, z * 0.12, 2) - 0.5) * 0.18;
-    const bedDepth = -1.42 + bankRipple;
+    // Keep surrounding grassy riverbanks cleanly above water level so water NEVER spills up onto dry ground
+    const bankCorridor = 1 - smoothstep(10.0, 20.0, riverDist);
+    const minBankY = 0.24 + microUndulation * 0.18;
+    if (h < minBankY) {
+      h = THREE.MathUtils.lerp(h, minBankY, bankCorridor);
+    }
+    // Crisp recessed river channel descending ~1.1m below the grassy bank down to -2.25m riverbed
+    const channelProfile = 1 - smoothstep(4.2, 10.4, riverDist);
+    const bankRipple = (fbm2D(x * 0.12, z * 0.12, 2) - 0.5) * 0.14;
+    const bedDepth = -2.25 + bankRipple;
     h = THREE.MathUtils.lerp(h, bedDepth, channelProfile);
   }
 
@@ -311,11 +318,14 @@ export function buildCompiledTerrain(): CompiledTerrainData {
         }
       }
 
-      // Wet muddy riverbank & silt bed
-      const riverWeight = 1 - smoothstep(5.5, 13.5, Math.abs(wx - sampleRiverCenterX(wz)));
-      r = THREE.MathUtils.lerp(r, 0.34, riverWeight);
-      g = THREE.MathUtils.lerp(g, 0.29, riverWeight);
-      b = THREE.MathUtils.lerp(b, 0.21, riverWeight);
+      // Wet muddy riverbank slope & submerged silt riverbed (height-anchored to RIVER_WATER_Y)
+      const distBank = Math.abs(wx - sampleRiverCenterX(wz));
+      const riverWeight =
+        (1 - smoothstep(4.8, 11.4, distBank)) *
+        (1 - smoothstep(RIVER_WATER_Y + 0.15, RIVER_WATER_Y + 1.05, wy));
+      r = THREE.MathUtils.lerp(r, 0.30, riverWeight);
+      g = THREE.MathUtils.lerp(g, 0.25, riverWeight);
+      b = THREE.MathUtils.lerp(b, 0.18, riverWeight);
 
       // Steep mountain rock faces
       const rockWeight = smoothstep(0.48, 0.92, slope);

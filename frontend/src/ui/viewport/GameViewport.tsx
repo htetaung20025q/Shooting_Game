@@ -1,9 +1,17 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useMemo, useSyncExternalStore } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { gameEngineSingleton } from '../../engine/GameEngine';
 import { QUALITY_PROFILES } from '../../engine/core/QualityManager';
-import { useHudTelemetry } from '../../store/useGameStore';
+
+const CANVAS_GL_CONFIG = {
+  antialias: true,
+  powerPreference: 'high-performance' as const,
+  stencil: false,
+  depth: true,
+};
+
+const getGraphicsPreset = () => gameEngineSingleton.settings.graphicsPreset;
 
 const EngineSceneBridge: React.FC = () => {
   const { scene, camera, gl } = useThree();
@@ -31,21 +39,21 @@ const EngineSceneBridge: React.FC = () => {
 };
 
 export const GameViewport: React.FC = () => {
-  useHudTelemetry();
-  const profile = QUALITY_PROFILES[gameEngineSingleton.settings.graphicsPreset];
+  const graphicsPreset = useSyncExternalStore(
+    gameEngineSingleton.subscribe,
+    getGraphicsPreset,
+    getGraphicsPreset
+  );
+  const profile = QUALITY_PROFILES[graphicsPreset];
+  const dpr = useMemo<[number, number]>(() => [1, profile.dprMax], [profile.dprMax]);
+  const initialCamera = useMemo(
+    () => ({ fov: gameEngineSingleton.settings.fov, near: 0.08, far: 1200 }),
+    []
+  );
 
   return (
     <div className="fixed inset-0 z-0">
-      <Canvas
-        dpr={[1, profile.dprMax]}
-        gl={{
-          antialias: true,
-          powerPreference: 'high-performance',
-          stencil: false,
-          depth: true,
-        }}
-        camera={{ fov: gameEngineSingleton.settings.fov, near: 0.08, far: 1200 }}
-      >
+      <Canvas dpr={dpr} gl={CANVAS_GL_CONFIG} camera={initialCamera}>
         <EngineSceneBridge />
       </Canvas>
     </div>

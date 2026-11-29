@@ -1,14 +1,16 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
   Circle,
   Compass,
   Crosshair as CrosshairIcon,
-  MapPin,
   Shield,
   Skull,
   Star,
+  Target,
   Users,
   Wifi,
   XCircle,
@@ -21,8 +23,6 @@ import { weaponStudioService } from '../../engine/renderer/WeaponStudioRenderer'
 import {
   formatAlertStateLabel,
   formatDifficultyLabel,
-  formatFactionLabel,
-  formatMissionTypeLabel,
   formatSquadCommandLabel,
   tCompact,
   tText,
@@ -65,6 +65,19 @@ function shortRoleLabel(role: SoldierRole): string {
   }
 }
 
+function alertDotClass(state: AIAlertState): string {
+  switch (state) {
+    case 'COMBAT':
+      return 'bg-alert-combat animate-pulse';
+    case 'ALERT':
+      return 'bg-alert-suspicious';
+    case 'SEARCHING':
+      return 'bg-alert-searching';
+    default:
+      return 'bg-alert-neutral';
+  }
+}
+
 function alertBadgeStyle(
   state: AIAlertState,
   lang: LanguageMode
@@ -100,6 +113,25 @@ function alertBadgeStyle(
 export const TacticalHud: React.FC = () => {
   const hud = useHudTelemetry();
   const missionUi = useMissionUi();
+
+  // Mission & Allied panels stay CLIPPED (collapsed) by default for maximum clear vision!
+  // Players can peek/toggle anytime via [O] (Mission) or [U] (Allied) or by clicking the edge clips.
+  const [missionOpen, setMissionOpen] = useState(false);
+  const [alliedOpen, setAlliedOpen] = useState(false);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent): void => {
+      if (gameEngineSingleton.getSnapshot().screen !== 'IN_GAME') return;
+      if (e.code === 'KeyO') {
+        setMissionOpen((prev) => !prev);
+      } else if (e.code === 'KeyU') {
+        setAlliedOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
   if (
     hud.screen === 'MAIN_MENU' ||
     hud.screen === 'MISSION_COMPLETE' ||
@@ -118,6 +150,15 @@ export const TacticalHud: React.FC = () => {
     hud.activeWeaponId,
     gameEngineSingleton.assets
   );
+
+  const completedObjs = mHud ? mHud.objectives.filter((o) => o.status === 'COMPLETED').length : 0;
+  const totalObjs = mHud ? mHud.objectives.length : 0;
+  const alliesAliveCount = hud.squadRoles.filter((x) => x.alive).length;
+
+  // Only surface active capture zone progress in top-center while actively capturing/contesting
+  const activeCaptureZone =
+    mHud?.captureZones.find((cz) => !cz.completed && (cz.isContested || cz.progressPct > 0)) ??
+    null;
 
   const scoreboardCols = [
     { key: 'callsign', header: 'SOLDIER', render: (r: ScoreboardRow) => r.callsign },
@@ -142,14 +183,18 @@ export const TacticalHud: React.FC = () => {
     },
   ];
 
+  const coordX = Math.round(hud.playerX);
+  const coordZ = Math.round(hud.playerZ);
+
   return (
     <div className="fixed inset-0 z-20 pointer-events-none select-none">
       <FullScreenTacticalMap />
       <RadioSubtitleBanner />
+
       {(isLowHp || hud.damageIndicators.length > 0) && (
         <div
           className={`fixed inset-0 transition-opacity duration-200 border-8 border-hostile/40 ${
-            isLowHp ? 'bg-hostile-muted animate-pulse' : 'bg-hostile-muted/40'
+            isLowHp ? 'bg-hostile/25 animate-pulse' : 'bg-hostile/15'
           }`}
         />
       )}
@@ -164,18 +209,16 @@ export const TacticalHud: React.FC = () => {
 
       {/* FPV / Overhead Quadcopter Bomber Drone Optical Bomb-Sight Overlay */}
       {hud.isDroneFpActive && (
-        <div className="fixed inset-0 flex flex-col items-center justify-between py-24 px-16 border-4 border-accent/45 bg-bg-primary/20">
-          <div className="tactical-glass px-5 py-2 rounded-xs font-mono text-xs flex items-center gap-6 border border-accent">
-            <span className="text-accent font-bold">
-              EAO TACTICAL QUAD BOMBER // LIVE FPV OPTICAL SIGHT
-            </span>
+        <div className="fixed inset-0 flex flex-col items-center justify-between py-20 px-16 border-4 border-accent/45 bg-bg-primary/20">
+          <div className="bg-bg-primary/70 backdrop-blur-md px-5 py-2 rounded-xs font-mono text-xs flex items-center gap-6 border border-accent">
+            <span className="text-accent font-bold">EAO UAV BOMBER // FPV OPTICAL SIGHT</span>
             <span className="text-text-primary">ALT: {hud.droneAltitude}m AGL</span>
             <span className={hud.droneBombsRemaining > 0 ? 'text-ally font-bold' : 'text-hostile'}>
               60MM HE BOMBS: {hud.droneBombsRemaining}
             </span>
           </div>
 
-          <div className="relative w-56 h-56 rounded-full border-2 border-accent/80 flex items-center justify-center">
+          <div className="relative w-52 h-52 rounded-full border-2 border-accent/80 flex items-center justify-center">
             <div className="absolute inset-x-4 top-1/2 h-px bg-accent/70" />
             <div className="absolute inset-y-4 left-1/2 w-px bg-accent/70" />
             <div className="w-12 h-12 rounded-full border border-hostile/90 flex items-center justify-center">
@@ -183,15 +226,18 @@ export const TacticalHud: React.FC = () => {
             </div>
           </div>
 
-          <div className="tactical-glass px-5 py-2 rounded-xs font-mono text-xs text-text-primary">
-            [WASD] FLY DRONE • [MOUSE] AIM BOMB SIGHT • [LMB] DROP 60MM HE BOMB • [SPACE / C] ALTITUDE • [X] EXIT FPV
+          <div className="bg-bg-primary/70 backdrop-blur-md px-4 py-1.5 rounded-xs font-mono text-xs text-text-primary">
+            [WASD] FLY • [MOUSE] AIM • [LMB] DROP BOMB • [SPACE/C] ALT • [X] EXIT
           </div>
         </div>
       )}
 
-      {/* Top Row: Topographic Radar & Squad Roles | Compass + Faction Score | Kill Feed */}
-      <div className="absolute top-hud-edge inset-x-hud-edge flex items-start justify-between gap-gap-std">
-        <div className="flex flex-col gap-gap-tight">
+      {/* ==================================================================== */}
+      {/* TOP BAR: Compact Mini-Map + Clipped Drawers | Slim Coordination | FPS */}
+      {/* ==================================================================== */}
+      <div className="absolute top-3 inset-x-3 flex items-start justify-between gap-3">
+        {/* TOP-LEFT: Compact Mini-Map + Collapsible Mission & Allied Edge Clips */}
+        <div className="flex flex-col items-start gap-1.5">
           <MinimapCanvas
             playerX={hud.playerX}
             playerZ={hud.playerZ}
@@ -202,120 +248,233 @@ export const TacticalHud: React.FC = () => {
             language={lang}
             onOpenFullMap={() => gameEngineSingleton.setTacticalMapOpen(true)}
           />
-          <div className="tactical-glass px-3 py-1 rounded-xs font-mono text-2xs text-text-secondary flex items-center justify-between font-myanmar">
-            <span>
-              <strong className={hud.playerFaction === 'TATMADAW' ? 'text-tatmadaw' : 'text-eao'}>
-                {formatFactionLabel(hud.playerFaction, lang)}
-              </strong>
-            </span>
-            <span className="text-accent">{hud.stance}</span>
-          </div>
 
-          {hud.playerFaction === 'EAO' && !hud.isDroneFpActive && (
-            <div className="tactical-glass px-2.5 py-1 rounded-xs font-mono text-2xs text-accent border border-accent/40 font-myanmar">
-              {tText(
-                '[X] LAUNCH EAO BOMBER DRONE (2x HE BOMBS)',
-                '[X] EAO ဗုံးကြဲဒရုန်း လွှတ်တင်ရန်',
-                lang
-              )}
-            </div>
-          )}
-
-          {hud.squadRoles.length > 0 && (
-            <div className="tactical-glass px-2.5 py-1.5 rounded-xs space-y-1 w-72">
-              <div className="flex items-center justify-between font-mono text-2xs text-text-muted font-myanmar">
-                <span>
-                  {tCompact('ALLIED PLATOON', 'မဟာမိတ်တပ်စိတ်', lang)} (
-                  {hud.squadRoles.filter((x) => x.alive).length}/{hud.squadRoles.length})
-                </span>
-                {mHud && (
-                  <span className="text-accent">
-                    {formatSquadCommandLabel(mHud.squadCommand, lang)}
-                  </span>
+          {/* CLIPPED MISSION TAB ([O] to expand/collapse) */}
+          {mHud && (
+            <div className="flex flex-col items-start">
+              <button
+                type="button"
+                onClick={() => setMissionOpen((v) => !v)}
+                className="pointer-events-auto bg-bg-primary/65 hover:bg-bg-primary/85 backdrop-blur-md border border-surface-border hover:border-accent/70 rounded-xs px-2 py-1 flex items-center gap-1.5 font-mono text-[11px] leading-none text-text-primary transition-colors cursor-pointer"
+              >
+                {missionOpen ? (
+                  <ChevronDown className="w-3 h-3 text-accent shrink-0" />
+                ) : (
+                  <ChevronRight className="w-3 h-3 text-accent shrink-0" />
                 )}
-              </div>
-              <div className="flex flex-wrap gap-1 max-h-24 overflow-y-auto pr-0.5">
-                {hud.squadRoles.map((m) => (
-                  <Badge key={m.id} variant={m.alive ? 'ally' : 'hostile'}>
-                    {shortRoleLabel(m.role)} {m.alive ? `${m.hpPct}%` : 'KIA'}
-                  </Badge>
-                ))}
-              </div>
-              {mHud && (
-                <div className="pt-1 border-t border-surface-border font-mono text-2xs text-text-secondary font-myanmar">
-                  {tText(
-                    '[G] FOLLOW • [H] HOLD • [J] REGROUP',
-                    '[G] လိုက်ပါ • [H] နေရာယူ • [J] ပြန်စုဖွဲ့',
-                    lang
+                <Target className="w-3 h-3 text-accent shrink-0" />
+                <span className="font-semibold tracking-wide font-myanmar">
+                  {tCompact('MISSION', 'မစ်ရှင်', lang)}
+                </span>
+                <span className="text-accent font-bold">
+                  {completedObjs}/{totalObjs}
+                </span>
+                <span className={`w-1.5 h-1.5 rounded-full ${alertDotClass(mHud.alertState)}`} />
+                <span className="text-[10px] text-text-muted ml-0.5">[O]</span>
+              </button>
+
+              {missionOpen && (
+                <div className="mt-1 w-64 bg-bg-primary/80 backdrop-blur-md border border-surface-border rounded-xs p-2.5 space-y-2 shadow-panel">
+                  <div className="flex items-center justify-between gap-2 border-b border-surface-border pb-1 font-myanmar">
+                    <span className="font-mono text-2xs text-accent font-semibold truncate">
+                      {mHud.codeName}
+                    </span>
+                    <Badge variant="neutral">{formatDifficultyLabel(mHud.difficulty, lang)}</Badge>
+                  </div>
+
+                  <div
+                    className={`px-2 py-0.5 rounded-xs border font-mono text-[10px] font-semibold font-myanmar ${
+                      alertBadgeStyle(mHud.alertState, lang).classes
+                    }`}
+                  >
+                    {alertBadgeStyle(mHud.alertState, lang).label}
+                  </div>
+
+                  <div className="flex items-center justify-between font-mono text-[10px] text-text-secondary">
+                    <span className="text-ally">
+                      ALLIES {hud.alliesAlive}/{hud.alliesTotal}
+                    </span>
+                    <span className="text-hostile">
+                      HOSTILES {hud.enemiesAlive}/{hud.enemiesTotal}
+                    </span>
+                  </div>
+
+                  <div className="space-y-1">
+                    {mHud.objectives.map((obj) => (
+                      <div
+                        key={obj.id}
+                        className={`flex items-start justify-between gap-2 text-[11px] leading-snug font-myanmar ${
+                          obj.status === 'COMPLETED'
+                            ? 'text-success'
+                            : obj.status === 'FAILED'
+                              ? 'text-hostile line-through'
+                              : obj.status === 'LOCKED'
+                                ? 'text-text-muted'
+                                : 'text-text-primary'
+                        }`}
+                      >
+                        <span className="inline-flex items-start gap-1.5">
+                          {obj.status === 'COMPLETED' ? (
+                            <CheckCircle2 className="w-3 h-3 text-success shrink-0 mt-0.5" />
+                          ) : obj.status === 'FAILED' ? (
+                            <XCircle className="w-3 h-3 text-hostile shrink-0 mt-0.5" />
+                          ) : obj.optional ? (
+                            <Star className="w-3 h-3 text-accent shrink-0 mt-0.5" />
+                          ) : (
+                            <Circle className="w-3 h-3 text-ally shrink-0 mt-0.5" />
+                          )}
+                          <span>{tText(obj.title, obj.titleMm, lang)}</span>
+                        </span>
+                        {obj.progressText && (
+                          <span className="font-mono text-[10px] text-accent shrink-0">
+                            {obj.progressText}
+                          </span>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+
+                  {mHud.captureZones.map((cz) => (
+                    <div key={cz.id} className="pt-1 border-t border-surface-border space-y-1">
+                      <div className="flex items-center justify-between font-mono text-[10px] font-myanmar">
+                        <span className="text-text-primary truncate">
+                          {tCompact(cz.name, cz.nameMm, lang)}
+                        </span>
+                        <span
+                          className={
+                            cz.completed
+                              ? 'text-success font-bold'
+                              : cz.isContested
+                                ? 'text-warning font-bold'
+                                : !cz.isEligible
+                                  ? 'text-hostile'
+                                  : 'text-ally'
+                          }
+                        >
+                          {cz.completed
+                            ? 'SECURED'
+                            : cz.isContested
+                              ? 'CONTESTED'
+                              : !cz.isEligible
+                                ? 'CLEAR'
+                                : `${cz.progressPct}%`}
+                        </span>
+                      </div>
+                      <ProgressBar
+                        value={cz.progressPct}
+                        max={100}
+                        variant={cz.completed ? 'success' : cz.isContested ? 'hostile' : 'ally'}
+                        size="sm"
+                      />
+                    </div>
+                  ))}
+
+                  {mHud.vipPrompt && (
+                    <div className="pt-1 border-t border-surface-border space-y-1">
+                      <div className="flex justify-between font-mono text-[10px]">
+                        <span className="text-ally">VIP // {mHud.vipPrompt.callsign}</span>
+                        <span className="text-text-primary">{mHud.vipPrompt.hpPct}%</span>
+                      </div>
+                      <ProgressBar
+                        value={mHud.vipPrompt.hpPct}
+                        max={100}
+                        variant={mHud.vipPrompt.hpPct > 40 ? 'success' : 'hostile'}
+                        size="sm"
+                      />
+                    </div>
+                  )}
+
+                  {mHud.defensePrompt && (
+                    <div className="pt-1 border-t border-surface-border space-y-1">
+                      <div className="flex justify-between font-mono text-[10px] font-myanmar">
+                        <span className="text-accent truncate">
+                          {tCompact(mHud.defensePrompt.label, mHud.defensePrompt.labelMm, lang)}
+                        </span>
+                        <span className="text-text-primary">{mHud.defensePrompt.hpPct}%</span>
+                      </div>
+                      <ProgressBar
+                        value={mHud.defensePrompt.hpPct}
+                        max={100}
+                        variant={mHud.defensePrompt.hpPct > 40 ? 'ally' : 'hostile'}
+                        size="sm"
+                      />
+                    </div>
                   )}
                 </div>
               )}
             </div>
           )}
 
-          {/* Live Tactical Mission Objectives Checklist */}
-          {mHud && (
-            <Card variant="glass" size="sm" className="w-72 space-y-1.5">
-              <div className="flex items-center justify-between border-b border-surface-border pb-1 font-myanmar">
-                <span className="font-mono text-2xs text-accent font-semibold">
-                  {mHud.codeName}
+          {/* CLIPPED ALLIED PLATOON TAB ([U] to expand/collapse) */}
+          {hud.squadRoles.length > 0 && (
+            <div className="flex flex-col items-start">
+              <button
+                type="button"
+                onClick={() => setAlliedOpen((v) => !v)}
+                className="pointer-events-auto bg-bg-primary/65 hover:bg-bg-primary/85 backdrop-blur-md border border-surface-border hover:border-ally/70 rounded-xs px-2 py-1 flex items-center gap-1.5 font-mono text-[11px] leading-none text-text-primary transition-colors cursor-pointer"
+              >
+                {alliedOpen ? (
+                  <ChevronDown className="w-3 h-3 text-ally shrink-0" />
+                ) : (
+                  <ChevronRight className="w-3 h-3 text-ally shrink-0" />
+                )}
+                <Users className="w-3 h-3 text-ally shrink-0" />
+                <span className="font-semibold tracking-wide font-myanmar">
+                  {tCompact('ALLIED', 'မဟာမိတ်', lang)}
                 </span>
-                <Badge variant="neutral">{formatDifficultyLabel(mHud.difficulty, lang)}</Badge>
-              </div>
-              <div className="space-y-1">
-                {mHud.objectives.map((obj) => (
-                  <div
-                    key={obj.id}
-                    className={`flex items-start justify-between gap-2 text-xs font-myanmar ${
-                      obj.status === 'COMPLETED'
-                        ? 'text-success'
-                        : obj.status === 'FAILED'
-                          ? 'text-hostile line-through'
-                          : obj.status === 'LOCKED'
-                            ? 'text-text-muted'
-                            : 'text-text-primary'
-                    }`}
-                  >
-                    <span className="inline-flex items-start gap-1.5">
-                      {obj.status === 'COMPLETED' ? (
-                        <CheckCircle2 className="w-3.5 h-3.5 text-success shrink-0 mt-0.5" />
-                      ) : obj.status === 'FAILED' ? (
-                        <XCircle className="w-3.5 h-3.5 text-hostile shrink-0 mt-0.5" />
-                      ) : obj.optional ? (
-                        <Star className="w-3.5 h-3.5 text-accent shrink-0 mt-0.5" />
-                      ) : (
-                        <Circle className="w-3.5 h-3.5 text-ally shrink-0 mt-0.5" />
-                      )}
-                      <span>{tText(obj.title, obj.titleMm, lang)}</span>
-                    </span>
-                    {obj.progressText && (
-                      <span className="font-mono text-2xs text-accent shrink-0">
-                        {obj.progressText}
-                      </span>
-                    )}
+                <span className="text-ally font-bold">
+                  {alliesAliveCount}/{hud.squadRoles.length}
+                </span>
+                {mHud && (
+                  <span className="text-[10px] text-accent">
+                    • {formatSquadCommandLabel(mHud.squadCommand, 'EN')}
+                  </span>
+                )}
+                <span className="text-[10px] text-text-muted ml-0.5">[U]</span>
+              </button>
+
+              {alliedOpen && (
+                <div className="mt-1 w-60 bg-bg-primary/80 backdrop-blur-md border border-surface-border rounded-xs p-2 space-y-1.5 shadow-panel">
+                  <div className="flex flex-wrap gap-1 max-h-24 overflow-y-auto">
+                    {hud.squadRoles.map((m) => (
+                      <Badge key={m.id} variant={m.alive ? 'ally' : 'hostile'}>
+                        {shortRoleLabel(m.role)} {m.alive ? `${m.hpPct}%` : 'KIA'}
+                      </Badge>
+                    ))}
                   </div>
-                ))}
-              </div>
-            </Card>
+                  {mHud && (
+                    <div className="pt-1 border-t border-surface-border font-mono text-[10px] text-text-secondary font-myanmar">
+                      {tCompact(
+                        '[G] FOLLOW • [H] HOLD • [J] REGROUP',
+                        '[G] လိုက်ပါ • [H] နေရာယူ • [J] ပြန်စုဖွဲ့',
+                        lang
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
           )}
         </div>
 
-        {/* Center Compass Bearing Strip + Faction Warfare Scoreboard */}
-        <div className="flex flex-col items-center gap-gap-tight">
-          <div className="tactical-glass px-4 py-1 rounded-xs font-mono text-2xs text-text-secondary flex items-center gap-4">
-            <span className="inline-flex items-center gap-1 text-accent font-semibold">
+        {/* TOP-CENTER: Single Ultra-Slim Coordination Strip (Compass + Grid Coords + Waypoint + Clock) */}
+        <div className="flex flex-col items-center gap-1.5">
+          <div className="bg-bg-primary/60 backdrop-blur-md border border-surface-border px-3.5 py-1 rounded-xs font-mono text-[11px] text-text-secondary flex items-center gap-3 shadow-panel">
+            <span className="inline-flex items-center gap-1 text-accent font-bold">
               <Compass className="w-3.5 h-3.5" />
               {String(hud.compassDeg).padStart(3, '0')}° {cardinalFromDeg(hud.compassDeg)}
             </span>
+
             <span className="text-surface-border">|</span>
-            <span className="inline-flex items-center gap-1 text-text-primary">
-              <MapPin className="w-3.5 h-3.5 text-ally" />
-              {hud.regionName}
+
+            <span className="text-text-primary tracking-tight">
+              X:{coordX >= 0 ? `+${coordX}` : coordX} Z:{coordZ >= 0 ? `+${coordZ}` : coordZ}
             </span>
+
             {hud.navigation && (
               <>
                 <span className="text-surface-border">|</span>
-                <span className="inline-flex items-center gap-1.5 text-accent font-bold">
+                <span className="inline-flex items-center gap-1 text-accent font-semibold">
                   <span
                     className="inline-block transition-transform duration-100"
                     style={{
@@ -325,224 +484,95 @@ export const TacticalHud: React.FC = () => {
                     ➤
                   </span>
                   <span>
-                    STEP {hud.navigation.activeStepNumber}/{hud.navigation.totalSteps} •{' '}
                     {hud.navigation.distanceMeters}m {cardinalFromDeg(hud.navigation.bearingDeg)}
                   </span>
                 </span>
               </>
             )}
+
+            <span className="text-surface-border">|</span>
+
+            {mHud ? (
+              <span className="inline-flex items-center gap-1.5 text-text-primary font-bold">
+                <span className={`w-2 h-2 rounded-full ${alertDotClass(mHud.alertState)}`} />
+                <span>{formatClock(mHud.remainingTimeSec)}</span>
+              </span>
+            ) : hud.mode === 'PRACTICE_RANGE' ? (
+              <span className="text-text-primary">
+                HITS {hud.rangeTargetsHit} • {hud.rangeAccuracyPct}%
+              </span>
+            ) : hud.mode === 'TDM' ? (
+              <span className="inline-flex items-center gap-2 font-bold">
+                <span className="text-accent text-[10px]">50v50 TDM</span>
+                <span className="text-tatmadaw">
+                  MM {hud.tatmadawScore}/{hud.scoreLimit}
+                </span>
+                <span className="text-text-primary">{formatClock(hud.matchTimerSec)}</span>
+                <span className="text-eao">
+                  {hud.eaoScore}/{hud.scoreLimit} EAO
+                </span>
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-2 font-bold">
+                <span className="text-tatmadaw">MM {hud.tatmadawScore}</span>
+                <span className="text-text-primary">{formatClock(hud.matchTimerSec)}</span>
+                <span className="text-eao">{hud.eaoScore} EAO</span>
+              </span>
+            )}
           </div>
 
-          {mHud ? (
-            <div className="flex flex-col items-center gap-gap-tight min-w-80">
-              {/* Enemy AI Behavior State Machine Telemetry */}
-              <div
-                className={`px-4 py-1 rounded-xs border font-mono text-xs font-semibold font-myanmar ${
-                  alertBadgeStyle(mHud.alertState, lang).classes
-                }`}
-              >
-                {alertBadgeStyle(mHud.alertState, lang).label}
-              </div>
-
-              <Card variant="glass" size="sm" className="w-full text-center space-y-1.5">
-                <div className="flex items-center justify-between gap-4">
-                  <div className="text-left">
-                    <div className="font-mono text-2xs text-accent font-myanmar">
-                      {formatMissionTypeLabel(mHud.type, lang)}
-                    </div>
-                    <div className="font-display text-sm sm:text-base uppercase text-text-primary font-myanmar">
-                      {tText(mHud.title, mHud.titleMm, lang)}
-                    </div>
-                  </div>
-                  <div className="text-right font-mono shrink-0">
-                    <div className="text-2xs text-text-muted font-myanmar">
-                      {tCompact('TIME', 'အချိန်', lang)}
-                    </div>
-                    <div className="text-lg text-text-primary font-bold">
-                      {formatClock(mHud.remainingTimeSec)}
-                    </div>
-                  </div>
-                </div>
-
-                <div className="pt-1 border-t border-surface-border flex items-center justify-between font-mono text-2xs text-text-secondary font-myanmar">
-                  <span className="text-ally">
-                    {tCompact('ALLIES', 'မဟာမိတ်', lang)}: {hud.alliesAlive}/{hud.alliesTotal}
-                  </span>
-                  <span className="text-hostile">
-                    {tCompact('HOSTILES', 'ရန်သူ', lang)}: {hud.enemiesAlive}/{hud.enemiesTotal} (
-                    {Math.max(0, hud.enemiesTotal - hud.enemiesAlive)} KIA)
-                  </span>
-                </div>
-
-                {/* Functional Capture Zone Progress & Contested Status */}
-                {mHud.captureZones.map((cz) => (
-                  <div
-                    key={cz.id}
-                    className={`p-2 rounded-xs border text-left space-y-1 ${
-                      cz.isContested
-                        ? 'bg-alert-suspicious-muted border-alert-suspicious'
-                        : 'bg-surface-muted border-surface-border'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2 font-mono text-2xs font-myanmar">
-                      <span className="text-text-primary font-semibold">
-                        {tText(cz.name, cz.nameMm, lang)}
-                      </span>
-                      {cz.completed ? (
-                        <span className="text-success font-bold shrink-0">
-                          {tCompact('SECURED', 'သိမ်းပိုက်ပြီး', lang)}
-                        </span>
-                      ) : cz.isContested ? (
-                        <span className="text-warning font-bold inline-flex items-center gap-1 shrink-0">
-                          <AlertTriangle className="w-3 h-3" />{' '}
-                          {tCompact('CONTESTED', 'တိုက်ပွဲဖြစ်နေသည်', lang)}
-                        </span>
-                      ) : !cz.isEligible ? (
-                        <span className="text-hostile shrink-0">
-                          {tCompact('CLEAR GARRISON', 'ရန်သူအရင်ရှင်းပါ', lang)}
-                        </span>
-                      ) : (
-                        <span className="text-ally shrink-0">
-                          {cz.progressPct}% (ALLY {cz.allyCount} / ENM {cz.enemyCount})
-                        </span>
-                      )}
-                    </div>
-                    <ProgressBar
-                      value={cz.progressPct}
-                      max={100}
-                      variant={
-                        cz.completed ? 'success' : cz.isContested ? 'hostile' : 'ally'
-                      }
-                      size="sm"
-                    />
-                  </div>
-                ))}
-
-                {/* VIP Escort / Rescue Health Bar */}
-                {mHud.vipPrompt && (
-                  <div className="p-2 rounded-xs bg-surface-muted border border-surface-border text-left space-y-1">
-                    <div className="flex justify-between font-mono text-2xs font-myanmar">
-                      <span className="text-ally font-semibold">
-                        VIP // {mHud.vipPrompt.callsign}{' '}
-                        {mHud.vipPrompt.isRescued
-                          ? `(${tCompact('ESCORTING', 'လိုက်ပါပို့ဆောင်နေသည်', lang)})`
-                          : `(${tCompact('CAPTIVE', 'ဖမ်းဆီးခံ', lang)})`}
-                      </span>
-                      <span className="text-text-primary">{mHud.vipPrompt.hpPct}% HP</span>
-                    </div>
-                    <ProgressBar
-                      value={mHud.vipPrompt.hpPct}
-                      max={100}
-                      variant={mHud.vipPrompt.hpPct > 40 ? 'success' : 'hostile'}
-                      size="sm"
-                    />
-                  </div>
-                )}
-
-                {/* Base Defense Target Integrity Bar */}
-                {mHud.defensePrompt && (
-                  <div className="p-2 rounded-xs bg-surface-muted border border-surface-border text-left space-y-1">
-                    <div className="flex justify-between font-mono text-2xs font-myanmar">
-                      <span className="text-accent font-semibold">
-                        {tText(mHud.defensePrompt.label, mHud.defensePrompt.labelMm, lang)}
-                      </span>
-                      <span className="text-text-primary">{mHud.defensePrompt.hpPct}%</span>
-                    </div>
-                    <ProgressBar
-                      value={mHud.defensePrompt.hpPct}
-                      max={100}
-                      variant={mHud.defensePrompt.hpPct > 40 ? 'ally' : 'hostile'}
-                      size="sm"
-                    />
-                  </div>
-                )}
-              </Card>
-
-              {mHud.notification && (
-                <div className="tactical-glass-strong px-4 py-1.5 rounded-xs border border-accent text-center">
-                  <div className="font-display text-sm uppercase tracking-wider text-accent">
-                    {mHud.notification.title}
-                  </div>
-                  {mHud.notification.subtitle && (
-                    <div className="font-mono text-2xs text-text-secondary">
-                      {mHud.notification.subtitle}
-                    </div>
+          {/* Slim Contextual Bar ONLY when actively capturing / contesting a zone */}
+          {activeCaptureZone && (
+            <div className="bg-bg-primary/70 backdrop-blur-md border border-accent/60 px-3 py-1 rounded-xs w-60 space-y-1">
+              <div className="flex items-center justify-between font-mono text-[10px]">
+                <span className="text-text-primary font-semibold truncate">
+                  {activeCaptureZone.name}
+                </span>
+                <span
+                  className={
+                    activeCaptureZone.isContested
+                      ? 'text-warning font-bold inline-flex items-center gap-1'
+                      : 'text-ally font-bold'
+                  }
+                >
+                  {activeCaptureZone.isContested ? (
+                    <>
+                      <AlertTriangle className="w-3 h-3" /> CONTESTED
+                    </>
+                  ) : (
+                    `${activeCaptureZone.progressPct}%`
                   )}
-                </div>
+                </span>
+              </div>
+              <ProgressBar
+                value={activeCaptureZone.progressPct}
+                max={100}
+                variant={activeCaptureZone.isContested ? 'hostile' : 'ally'}
+                size="sm"
+              />
+            </div>
+          )}
+
+          {/* Slim Transient Notification Banner */}
+          {mHud?.notification && (
+            <div className="bg-bg-primary/70 backdrop-blur-md px-3.5 py-1 rounded-xs border border-accent/60 text-center">
+              <span className="font-display text-xs uppercase tracking-wider text-accent">
+                {mHud.notification.title}
+              </span>
+              {mHud.notification.subtitle && (
+                <span className="font-mono text-[10px] text-text-secondary ml-2">
+                  — {mHud.notification.subtitle}
+                </span>
               )}
             </div>
-          ) : (
-            <Card variant="glass" size="sm" className="min-w-80 text-center">
-              <div className="flex items-center justify-between gap-4 font-display">
-                <div className="text-left">
-                  <div className="text-2xs font-mono text-tatmadaw">
-                    MYANMAR ARMY {hud.playerFaction === 'TATMADAW' ? '(YOU)' : ''}
-                  </div>
-                  <div className="text-2xl font-bold text-tatmadaw">{hud.tatmadawScore}</div>
-                </div>
-                <div className="px-3 border-x border-surface-border">
-                  <div className="text-2xs font-mono text-text-muted uppercase">
-                    {hud.mode.replace('_', ' ')}
-                  </div>
-                  <div className="text-xl font-mono text-text-primary">
-                    {formatClock(hud.matchTimerSec)}
-                  </div>
-                </div>
-                <div className="text-right">
-                  <div className="text-2xs font-mono text-eao">
-                    {hud.playerFaction === 'EAO' ? '(YOU) ' : ''}EAO FORCES
-                  </div>
-                  <div className="text-2xl font-bold text-eao">{hud.eaoScore}</div>
-                </div>
-              </div>
-
-              {hud.mode !== 'PRACTICE_RANGE' && (
-                <div className="mt-1.5 pt-1.5 border-t border-surface-border flex items-center justify-between font-mono text-2xs text-text-secondary gap-3">
-                  <span className="inline-flex items-center gap-1 text-ally">
-                    <Users className="w-3 h-3" /> ALLIES: {hud.alliesAlive}/{hud.alliesTotal} ALIVE
-                  </span>
-                  <span className="text-hostile">
-                    HOSTILES: {hud.enemiesAlive}/{hud.enemiesTotal} ALIVE
-                  </span>
-                </div>
-              )}
-
-              {hud.mode === 'PRACTICE_RANGE' && (
-                <div className="mt-1.5 pt-1.5 border-t border-surface-border flex justify-around font-mono text-2xs text-text-secondary gap-3">
-                  <span>HITS: {hud.rangeTargetsHit}</span>
-                  <span>ACC: {hud.rangeAccuracyPct}%</span>
-                  <span className="text-accent">[0] CYCLE ALL 14 WEAPONS • [X] BOMBER DRONE</span>
-                </div>
-              )}
-
-              {hud.objectives.length > 0 && (
-                <div className="mt-2 pt-1.5 border-t border-surface-border flex items-center justify-center gap-2">
-                  {hud.objectives.map((obj) => (
-                    <Badge
-                      key={obj.id}
-                      variant={
-                        obj.owner === hud.playerFaction
-                          ? 'ally'
-                          : obj.owner === 'NEUTRAL'
-                            ? 'accent'
-                            : 'hostile'
-                      }
-                    >
-                      {obj.label}{' '}
-                      {obj.captureProgress > 0.05 ? `${Math.round(obj.captureProgress * 100)}%` : ''}
-                    </Badge>
-                  ))}
-                </div>
-              )}
-            </Card>
           )}
         </div>
 
-        {/* Right Kill Feed & Performance Readout */}
-        <div className="flex flex-col items-end gap-gap-tight min-w-64">
+        {/* TOP-RIGHT: Minimal FPS / Ping & Compact Kill Feed */}
+        <div className="flex flex-col items-end gap-1 min-w-44">
           {gameEngineSingleton.settings.showFps && (
-            <div className="tactical-glass px-3 py-1 rounded-xs font-mono text-2xs text-text-secondary flex items-center gap-3">
-              <span>FPS: {hud.fps}</span>
+            <div className="bg-bg-primary/55 backdrop-blur-md border border-surface-border px-2.5 py-0.5 rounded-xs font-mono text-[10px] text-text-secondary flex items-center gap-2.5">
+              <span>{hud.fps} FPS</span>
               {hud.isMultiplayerConnected && (
                 <span className="inline-flex items-center gap-1 text-success">
                   <Wifi className="w-3 h-3" /> {hud.pingMs}ms
@@ -551,10 +581,10 @@ export const TacticalHud: React.FC = () => {
             </div>
           )}
 
-          {hud.killFeed.map((kf) => (
+          {hud.killFeed.slice(0, 4).map((kf) => (
             <div
               key={kf.id}
-              className="tactical-glass px-3 py-1 rounded-xs font-mono text-xs flex items-center gap-2"
+              className="bg-bg-primary/55 backdrop-blur-sm px-2.5 py-0.5 rounded-xs font-mono text-[11px] flex items-center gap-1.5"
             >
               <span
                 className={
@@ -567,8 +597,8 @@ export const TacticalHud: React.FC = () => {
               >
                 {kf.killer}
               </span>
-              <span className="text-text-muted">[{kf.weaponName}]</span>
-              {kf.headshot && <CrosshairIcon className="w-3.5 h-3.5 text-hostile" />}
+              <span className="text-text-muted text-[10px]">[{kf.weaponName}]</span>
+              {kf.headshot && <CrosshairIcon className="w-3 h-3 text-hostile" />}
               <span
                 className={kf.victimTeam === hud.playerFaction ? 'text-ally' : 'text-hostile'}
               >
@@ -622,7 +652,7 @@ export const TacticalHud: React.FC = () => {
       {/* Center [E] Rescue Hold Prompt */}
       {mHud?.vipPrompt?.canInteract && (
         <div className="fixed top-[56%] inset-x-0 flex flex-col items-center">
-          <div className="tactical-glass-strong px-5 py-2.5 rounded-sm border border-ally w-72 space-y-1.5 text-center">
+          <div className="bg-bg-primary/80 backdrop-blur-md px-4 py-2 rounded-sm border border-ally w-64 space-y-1.5 text-center">
             <div className="font-mono text-xs text-ally font-bold">
               HOLD [E] TO RESCUE {mHud.vipPrompt.callsign}
             </div>
@@ -633,11 +663,11 @@ export const TacticalHud: React.FC = () => {
 
       {hud.scoreNotification && (
         <div className="fixed top-[62%] inset-x-0 flex flex-col items-center">
-          <div className="font-display text-lg tracking-wider text-accent drop-shadow">
+          <div className="font-display text-base tracking-wider text-accent drop-shadow">
             {hud.scoreNotification.text}
           </div>
           {hud.scoreNotification.bonus && (
-            <div className="font-mono text-xs text-text-primary">
+            <div className="font-mono text-[11px] text-text-primary">
               {hud.scoreNotification.bonus}
             </div>
           )}
@@ -657,58 +687,102 @@ export const TacticalHud: React.FC = () => {
       )}
 
       {scoreboardOpen && (
-        <div className="fixed inset-0 flex items-center justify-center bg-bg-primary/60 p-8">
-          <Card variant="strong" size="lg" className="w-full max-w-2xl">
-            <div className="font-display text-lg uppercase tracking-wider mb-3 text-accent">
-              FOREST WARFARE SQUAD ROSTER // {hud.mapName}
+        <div className="fixed inset-0 flex items-center justify-center bg-bg-primary/65 p-6">
+          <Card
+            variant="strong"
+            size="lg"
+            className="w-full max-w-3xl max-h-[82vh] flex flex-col gap-3 overflow-hidden"
+          >
+            <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 border-b border-surface-border pb-2">
+              <div className="font-display text-lg uppercase tracking-wider text-accent">
+                SQUAD ROSTER // {hud.mapName}
+              </div>
+              <div className="font-mono text-xs flex items-center gap-3 font-bold">
+                <span className="text-tatmadaw">MM {hud.tatmadawScore}</span>
+                <span className="text-text-muted">/ {hud.scoreLimit} /</span>
+                <span className="text-eao">{hud.eaoScore} EAO</span>
+              </div>
             </div>
-            <DataTable
-              columns={scoreboardCols}
-              rows={hud.scoreboard}
-              rowKey={(r) => r.id}
-              highlightRow={(r) => r.isLocal}
-            />
+            <div className="min-h-0 flex-1 overflow-hidden">
+              <DataTable
+                columns={scoreboardCols}
+                rows={hud.scoreboard}
+                rowKey={(r) => r.id}
+                highlightRow={(r) => r.isLocal}
+                maxHeightClass="max-h-[60vh]"
+              />
+            </div>
           </Card>
         </div>
       )}
 
-      {/* Bottom Row: Health & Stamina | Photographic Weapon & Ammo Telemetry */}
-      <div className="absolute bottom-hud-edge inset-x-hud-edge flex items-end justify-between">
-        <Card variant="glass" size="md" className="w-72">
-          <div className="flex items-center justify-between mb-1.5">
-            <span className="inline-flex items-center gap-1.5 font-mono text-xs text-text-secondary font-myanmar">
-              <Shield className="w-4 h-4 text-ally" />{' '}
-              {tCompact('SOLDIER VITALS', 'စစ်သည် ကျန်းမာရေး', lang)}
+      {/* ==================================================================== */}
+      {/* BOTTOM BAR: Slim Vitals (Left) | Aim Lock Hint | Sleek Gun HUD (Right) */}
+      {/* ==================================================================== */}
+      <div className="absolute bottom-3 inset-x-3 flex items-end justify-between gap-3">
+        {/* Compact Low-Profile Vitals Strip */}
+        <div className="bg-bg-primary/60 backdrop-blur-md border border-surface-border rounded-xs px-3 py-2 w-48 space-y-1.5 shadow-panel">
+          <div className="flex items-baseline justify-between">
+            <span className="inline-flex items-center gap-1 font-mono text-[10px] text-text-secondary">
+              <Shield className="w-3.5 h-3.5 text-ally" />
+              <span className={hud.playerFaction === 'TATMADAW' ? 'text-tatmadaw' : 'text-eao'}>
+                {hud.stance}
+              </span>
             </span>
             <span
-              className={`font-display text-2xl font-bold ${
+              className={`font-display text-xl font-bold leading-none ${
                 isLowHp ? 'text-hostile' : 'text-text-primary'
               }`}
             >
-              {hud.health} <span className="text-xs text-text-muted">/ {hud.maxHealth}</span>
+              {hud.health}
+              <span className="text-[10px] text-text-muted ml-0.5">/{hud.maxHealth}</span>
             </span>
           </div>
           <ProgressBar
             value={hud.health}
             max={hud.maxHealth}
             variant={isLowHp ? 'hostile' : 'success'}
+            size="sm"
           />
-          <div className="mt-2.5 flex items-center justify-between text-2xs font-mono text-text-muted mb-1 font-myanmar">
-            <span>{tCompact('SPRINT STAMINA', 'သက်လုံ', lang)}</span>
-            <span>{hud.stamina}%</span>
+          <div className="h-1 w-full bg-surface-muted rounded-xs overflow-hidden">
+            <div
+              className="h-full bg-ally/90 transition-all duration-75"
+              style={{ width: `${Math.max(0, Math.min(100, hud.stamina))}%` }}
+            />
           </div>
-          <ProgressBar value={hud.stamina} max={100} variant="ally" size="sm" />
-        </Card>
+        </div>
 
         {!hud.pointerLocked && hud.screen === 'IN_GAME' && (
-          <div className="tactical-glass px-4 py-2 rounded-xs font-mono text-xs text-accent">
-            CLICK VIEWPORT TO LOCK AIM // [WASD] MOVE [RMB] ADS [R] RELOAD [1-3 / 0] SWITCH GUN
+          <div className="bg-bg-primary/65 backdrop-blur-md border border-accent/45 px-3 py-1 rounded-xs font-mono text-[11px] text-accent">
+            CLICK TO AIM • [O] MISSION • [U] ALLIED • [M] MAP
           </div>
         )}
 
-        <Card variant="glass" size="md" className="w-80">
+        {/* Sleek Compact Gun & Ammo Cluster */}
+        <div className="bg-bg-primary/65 backdrop-blur-md border border-surface-border rounded-xs px-3 py-2 w-64 shadow-panel">
+          <div className="flex items-center justify-between gap-2 mb-1">
+            <div className="min-w-0">
+              <div className="font-display text-sm uppercase tracking-wider text-text-primary truncate leading-tight">
+                {hud.activeWeaponName}
+              </div>
+              <div className="text-[10px] font-mono text-text-muted leading-none mt-0.5">
+                {activeWeaponCfg.caliber}
+              </div>
+            </div>
+            <div className="flex items-center gap-1 shrink-0">
+              {hud.playerFaction === 'EAO' && !hud.isDroneFpActive && (
+                <span className="px-1.5 py-0.5 rounded-xs bg-accent-muted border border-accent/40 font-mono text-[10px] text-accent">
+                  [X] UAV
+                </span>
+              )}
+              <Badge variant="accent" size="sm">
+                {hud.fireMode}
+              </Badge>
+            </div>
+          </div>
+
           {activeWeaponPhoto && (
-            <div className="w-full h-14 mb-1.5 rounded-xs overflow-hidden bg-bg-elevated border border-surface-border flex items-center justify-center">
+            <div className="w-full h-10 mb-1.5 rounded-xs overflow-hidden bg-bg-elevated/60 border border-surface-border flex items-center justify-center">
               <img
                 src={activeWeaponPhoto}
                 alt={hud.activeWeaponName}
@@ -717,54 +791,59 @@ export const TacticalHud: React.FC = () => {
             </div>
           )}
 
-          <div className="flex items-center justify-between mb-1">
-            <div>
-              <div className="text-2xs font-mono text-text-muted">
-                {hud.activeCategory} • {activeWeaponCfg.caliber}
-              </div>
-              <div className="font-display text-lg uppercase tracking-wider text-text-primary">
-                {hud.activeWeaponName}
-              </div>
-            </div>
-            <Badge variant="accent" size="md">
-              {hud.fireMode}
-            </Badge>
-          </div>
-
-          <div className="flex items-baseline justify-between border-t border-surface-border pt-2 mt-1">
-            <div className="font-mono">
+          <div className="flex items-baseline justify-between border-t border-surface-border pt-1.5">
+            <div className="font-mono leading-none">
               <span
-                className={`text-3xl font-bold ${
+                className={`text-2xl font-bold ${
                   hud.ammoInMag <= 5 ? 'text-hostile' : 'text-text-primary'
                 }`}
               >
                 {String(hud.ammoInMag).padStart(2, '0')}
               </span>
-              <span className="text-base text-text-muted ml-2">/ {hud.ammoReserve}</span>
+              <span className="text-xs text-text-muted ml-1.5">/ {hud.ammoReserve}</span>
             </div>
-            <div className="flex flex-wrap justify-end gap-1 font-mono text-2xs">
-              <Badge variant={hud.activeWeaponId === hud.primaryWeaponId ? 'accent' : 'neutral'}>
-                [1] {WEAPON_REGISTRY[hud.primaryWeaponId].name.split(' ')[0]}
-              </Badge>
-              <Badge variant={hud.activeWeaponId === hud.secondaryWeaponId ? 'accent' : 'neutral'}>
-                [2] {WEAPON_REGISTRY[hud.secondaryWeaponId].name.split(' ')[0]}
-              </Badge>
-              <Badge variant={hud.activeWeaponId === hud.heavyWeaponId ? 'accent' : 'neutral'}>
-                [3] {WEAPON_REGISTRY[hud.heavyWeaponId].name.split(' ')[0]}
-              </Badge>
+
+            <div className="flex items-center gap-1 font-mono text-[10px]">
+              <span
+                className={`px-1.5 py-0.5 rounded-xs border ${
+                  hud.activeWeaponId === hud.primaryWeaponId
+                    ? 'bg-accent-muted border-accent text-accent font-bold'
+                    : 'bg-bg-elevated/75 border-surface-border text-text-muted'
+                }`}
+              >
+                1
+              </span>
+              <span
+                className={`px-1.5 py-0.5 rounded-xs border ${
+                  hud.activeWeaponId === hud.secondaryWeaponId
+                    ? 'bg-accent-muted border-accent text-accent font-bold'
+                    : 'bg-bg-elevated/75 border-surface-border text-text-muted'
+                }`}
+              >
+                2
+              </span>
+              <span
+                className={`px-1.5 py-0.5 rounded-xs border ${
+                  hud.activeWeaponId === hud.heavyWeaponId
+                    ? 'bg-accent-muted border-accent text-accent font-bold'
+                    : 'bg-bg-elevated/75 border-surface-border text-text-muted'
+                }`}
+              >
+                3
+              </span>
             </div>
           </div>
 
           {hud.isReloading && (
-            <div className="mt-2">
-              <div className="flex justify-between font-mono text-2xs text-accent mb-1">
-                <span>RELOADING ORDNANCE...</span>
+            <div className="mt-1.5">
+              <div className="flex justify-between font-mono text-[10px] text-accent mb-0.5">
+                <span>RELOADING</span>
                 <span>{Math.round(hud.reloadProgress * 100)}%</span>
               </div>
               <ProgressBar value={hud.reloadProgress * 100} max={100} variant="accent" size="sm" />
             </div>
           )}
-        </Card>
+        </div>
       </div>
     </div>
   );

@@ -9,6 +9,7 @@ export interface StaticBoxBlock {
   readonly surface: PbrSurfaceName | 'glass' | 'water';
   readonly tintHex?: number;
   readonly castShadow?: boolean;
+  readonly invisible?: boolean;
 }
 
 export interface PropPlacement {

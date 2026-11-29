@@ -18,7 +18,7 @@ import { gameEngineSingleton } from '../../engine/GameEngine';
 import { missionUiController } from '../../engine/mission/MissionUIController';
 import { ALL_WEAPON_IDS, WEAPON_REGISTRY } from '../../engine/weapons/WeaponRegistry';
 import { weaponStudioService } from '../../engine/renderer/WeaponStudioRenderer';
-import { LANGUAGE_MODE_OPTIONS, tCompact, tText } from '../../i18n/localization';
+import { LANGUAGE_MODE_OPTIONS, tText } from '../../i18n/localization';
 import { lobbyStore, useHudTelemetry, useLobbyState } from '../../store/useGameStore';
 import { MissionBriefingPanel } from '../missions/MissionBriefingPanel';
 import {
@@ -78,6 +78,13 @@ const FACTIONS: ReadonlyArray<{
 ];
 
 const SOLO_MODES: ReadonlyArray<{ id: GameModeId; title: string; subtitle: string; badge: string }> = [
+  {
+    id: 'TDM',
+    title: '50v50 TEAM DEATHMATCH (FIRST TO 100 KILLS)',
+    subtitle:
+      'Staggered 10-soldier reinforcement waves escalating up to 50 vs 50 across Bago Yoma Valley. Fallen soldiers respawn after 5 seconds — first team to 100 kills wins!',
+    badge: '50v50 • 10v10 WAVES • 5s RESPAWN • 100 KILLS',
+  },
   {
     id: 'SOLO_SKIRMISH',
     title: '20v20 FOREST VALLEY PLATOON WARFARE (PERMADEATH)',
@@ -485,7 +492,7 @@ export const MainMenuHub: React.FC = () => {
   );
   const [previewRole, setPreviewRole] = useState<SoldierRole>('RIFLEMAN');
   const [previewWalking, setPreviewWalking] = useState(false);
-  const [selectedSoloMode, setSelectedSoloMode] = useState<GameModeId>('SOLO_SKIRMISH');
+  const [selectedSoloMode, setSelectedSoloMode] = useState<GameModeId>('TDM');
   const [selectedPrimary, setSelectedPrimary] = useState<WeaponId>(
     gameEngineSingleton.primaryLoadout
   );
@@ -570,66 +577,66 @@ export const MainMenuHub: React.FC = () => {
   };
 
   return (
-    <div className="fixed inset-0 z-30 flex flex-col justify-between p-hud-edge bg-gradient-to-b from-bg-primary/55 via-transparent to-bg-primary/65 overflow-y-auto">
+    <div className="fixed inset-0 z-30 flex flex-col justify-between p-4 bg-gradient-to-b from-bg-primary/50 via-transparent to-bg-primary/60 overflow-y-auto">
       {/* Top Navigation Command Bar */}
-      <header className="tactical-glass rounded-sm px-5 py-3 flex flex-wrap items-center justify-between gap-4">
+      <header className="max-w-[1340px] w-full mx-auto bg-bg-primary/90 backdrop-blur-lg border border-surface-border rounded-sm px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 shadow-panel">
         <div className="flex items-center gap-3">
-          <div className="w-3 h-8 bg-accent rounded-xs" />
+          <div className="w-1.5 h-8 bg-accent rounded-xs" />
           <div>
-            <h1 className="font-display text-2xl tracking-wider uppercase text-text-primary font-myanmar">
-              VANGUARD{' '}
-              <span className="text-accent">
-                // {tText('MYANMAR FOREST WARFARE', 'မြန်မာ့သစ်တော စစ်ဆင်ရေး', lang)}
+            <div className="flex items-baseline gap-2.5">
+              <h1 className="font-display text-xl tracking-widest uppercase text-text-primary leading-none">
+                VANGUARD
+              </h1>
+              <span className="font-mono text-xs text-accent tracking-wide font-myanmar">
+                {lang === 'MM' ? 'မြန်မာ့သစ်တော စစ်ဆင်ရေး' : 'MYANMAR FOREST WARFARE'}
               </span>
-            </h1>
-            <p className="font-mono text-2xs text-text-muted font-myanmar">
-              {tText(
-                'BAGO YOMA 360M RAINFOREST VALLEY // MYANMAR ARMY & EAO • 14 PBR WEAPONS',
-                'ပဲခူးရိုးမ သစ်တောတောင်ကြား // နယ်မြေရှင်းလင်းရေး နှင့် တပ်စိတ်တိုက်ပွဲ',
-                lang
-              )}
+            </div>
+            <p className="font-mono text-[10px] text-text-muted mt-0.5 font-myanmar">
+              {lang === 'MM'
+                ? 'ပဲခူးရိုးမ သစ်တောတောင်ကြား • တပ်စိတ်တိုက်ပွဲ'
+                : 'BAGO YOMA VALLEY • 14 PBR WEAPONS • TACTICAL FPS'}
             </p>
           </div>
         </div>
 
-        <nav className="flex flex-wrap items-center gap-2">
+        <nav className="flex flex-wrap items-center gap-1.5">
           {(
             [
               {
                 id: 'CAMPAIGN',
-                label: tCompact('CAMPAIGN', 'စစ်ဆင်ရေး', lang),
+                label: lang === 'MM' ? 'စစ်ဆင်ရေး' : 'CAMPAIGN',
                 icon: Flag,
               },
               {
                 id: 'DEPLOY',
-                label: tCompact('SKIRMISH', 'တိုက်ပွဲ', lang),
+                label: lang === 'MM' ? 'တိုက်ပွဲ' : 'SKIRMISH',
                 icon: Swords,
               },
               {
                 id: 'ARMORY',
-                label: tCompact('ARMORY', 'လက်နက်တိုက်', lang),
+                label: lang === 'MM' ? 'လက်နက်တိုက်' : 'ARMORY',
                 icon: Crosshair,
               },
               {
                 id: 'MULTIPLAYER',
-                label: tCompact('ONLINE', 'အွန်လိုင်း', lang),
+                label: lang === 'MM' ? 'အွန်လိုင်း' : 'ONLINE',
                 icon: Radio,
               },
               {
                 id: 'LEADERBOARDS',
-                label: tCompact('RANKS', 'အဆင့်ဇယား', lang),
+                label: lang === 'MM' ? 'အဆင့်ဇယား' : 'RANKS',
                 icon: Award,
               },
               {
                 id: 'OPERATOR',
-                label: tCompact('SOLDIER ID', 'စစ်သည်', lang),
+                label: lang === 'MM' ? 'စစ်သည်' : 'PROFILE',
                 icon: UserCheck,
               },
             ] as const
           ).map(({ id, label, icon: Icon }) => (
             <Button
               key={id}
-              variant={activeTab === id ? 'primary' : 'secondary'}
+              variant={activeTab === id ? 'primary' : 'ghost'}
               size="sm"
               onClick={() => setActiveTab(id)}
             >
@@ -637,14 +644,16 @@ export const MainMenuHub: React.FC = () => {
             </Button>
           ))}
 
+          <div className="h-5 w-px bg-surface-border mx-1 hidden sm:block" />
+
           {/* Instant Bilingual Language Selector (EN/မြန်မာ | မြန်မာ | EN) */}
-          <div className="inline-flex items-center rounded-xs border border-surface-border bg-bg-elevated p-0.5">
+          <div className="inline-flex items-center rounded-xs border border-surface-border bg-bg-elevated/95 p-0.5">
             {LANGUAGE_MODE_OPTIONS.map((opt) => (
               <button
                 key={opt.id}
                 type="button"
                 onClick={() => setLanguageQuick(opt.id)}
-                className={`px-2 py-1 text-2xs font-mono font-myanmar rounded-xs transition-colors ${
+                className={`px-2 py-0.5 text-[10px] font-mono font-myanmar rounded-xs transition-colors cursor-pointer ${
                   lang === opt.id
                     ? 'bg-accent text-bg-primary font-bold'
                     : 'text-text-secondary hover:text-text-primary'
@@ -655,9 +664,13 @@ export const MainMenuHub: React.FC = () => {
             ))}
           </div>
 
-          <Button variant="ghost" size="sm" onClick={() => setSettingsOpen(true)}>
-            <Settings className="w-4 h-4" />{' '}
-            <span className="font-myanmar">{tCompact('SETTINGS', 'ချိန်ညှိချက်', lang)}</span>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => setSettingsOpen(true)}
+            title="Settings"
+          >
+            <Settings className="w-4 h-4" />
           </Button>
         </nav>
       </header>
@@ -1412,11 +1425,19 @@ export const MainMenuHub: React.FC = () => {
       </main>
 
       {/* Bottom Controls Hint Bar */}
-      <footer className="tactical-glass rounded-sm px-5 py-2 flex flex-wrap items-center justify-between gap-2 font-mono text-2xs text-text-muted">
-        <span>
-          CONTROLS: [WASD] MOVE • [SHIFT] SPRINT • [C] CROUCH • [RMB] ADS • [R] RELOAD • [F] INSPECT WEAPON • [X] EAO DRONE • [1-3 / 0] WEAPONS
+      <footer className="max-w-[1340px] w-full mx-auto bg-bg-primary/90 backdrop-blur-md border border-surface-border rounded-sm px-4 py-1.5 flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] text-text-secondary">
+        <div className="flex flex-wrap items-center gap-3">
+          <span><strong className="text-text-primary">WASD</strong> Move</span>
+          <span><strong className="text-text-primary">SHIFT</strong> Sprint</span>
+          <span><strong className="text-text-primary">RMB</strong> Aim</span>
+          <span><strong className="text-text-primary">R</strong> Reload</span>
+          <span><strong className="text-text-primary">1–3</strong> Weapons</span>
+          <span><strong className="text-text-primary">X</strong> UAV</span>
+          <span><strong className="text-text-primary">M</strong> Map</span>
+        </div>
+        <span className="text-accent font-semibold">
+          QUALITY: {gameEngineSingleton.settings.graphicsPreset}
         </span>
-        <span className="text-accent">PRESET: {gameEngineSingleton.settings.graphicsPreset}</span>
       </footer>
 
       <SettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} />

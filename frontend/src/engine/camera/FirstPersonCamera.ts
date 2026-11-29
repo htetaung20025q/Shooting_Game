@@ -16,6 +16,9 @@ export class FirstPersonCamera {
 
   private bobPhase = 0;
   public readonly bobOffset = new THREE.Vector3();
+  private readonly upAxis = new THREE.Vector3(0, 1, 0);
+  private readonly bobWorldScratch = new THREE.Vector3();
+  private strideRoll = 0;
   public lastMouseDeltaX = 0;
   public lastMouseDeltaY = 0;
 
@@ -79,19 +82,29 @@ export class FirstPersonCamera {
     this.landingDipVel += (-this.landingDip * 48.0 - this.landingDipVel * 9.5) * dt;
     this.damageRoll = THREE.MathUtils.damp(this.damageRoll, 0, 9.0, dt);
 
-    // 3. Velocity-Driven Figure-8 Head Bobbing
+    // 3. Weighted Human Stride Figure-8 Head Bobbing + Subtle Footstep Roll & Idle Breathing
+    let targetStrideRoll = 0;
     if (grounded && horizontalSpeed > 0.35) {
-      const freq = isSprinting ? 13.2 : 9.4;
-      this.bobPhase += dt * freq * Math.min(1.25, horizontalSpeed / 5.2);
-      const ampScale = isAds ? 0.18 : isSprinting ? 1.35 : 0.78;
+      const freq = isSprinting ? 11.4 : 8.2;
+      this.bobPhase += dt * freq * Math.min(1.22, horizontalSpeed / 5.2);
+      const ampScale = isAds ? 0.14 : isSprinting ? 1.28 : 0.76;
+      const lateralStep = Math.sin(this.bobPhase * 0.5);
+      // Natural heel-strike dip + smooth mid-stance rise
+      const verticalStep = Math.pow(Math.abs(Math.sin(this.bobPhase * 0.5)), 0.78) * 2 - 1;
       this.bobOffset.set(
-        Math.cos(this.bobPhase * 0.5) * 0.022 * ampScale,
-        Math.abs(Math.sin(this.bobPhase)) * 0.032 * ampScale,
+        lateralStep * 0.024 * ampScale,
+        verticalStep * 0.025 * ampScale,
         0
       );
+      targetStrideRoll = -lateralStep * 0.0085 * ampScale;
     } else {
-      this.bobOffset.lerp(new THREE.Vector3(0, 0, 0), Math.min(1, dt * 10));
+      this.bobPhase += dt * 1.45;
+      const idleBreathY = Math.sin(this.bobPhase) * 0.004 * (isAds ? 0.2 : 1.0);
+      this.bobOffset.x = THREE.MathUtils.damp(this.bobOffset.x, 0, 10, dt);
+      this.bobOffset.y = THREE.MathUtils.damp(this.bobOffset.y, idleBreathY, 10, dt);
+      this.bobOffset.z = 0;
     }
+    this.strideRoll = THREE.MathUtils.damp(this.strideRoll, targetStrideRoll, 11.0, dt);
 
     // 4. Smooth ADS & Sprint FOV Transitions
     const targetFov = isAds ? adsFov : isSprinting && horizontalSpeed > 4.5 ? baseFov + 4.5 : baseFov;
@@ -108,13 +121,13 @@ export class FirstPersonCamera {
     );
     const finalYaw = this.yaw + this.recoilYawOffset;
     camera.rotation.order = 'YXZ';
-    camera.rotation.set(finalPitch, finalYaw, this.damageRoll);
+    camera.rotation.set(finalPitch, finalYaw, this.damageRoll + this.strideRoll);
 
-    const localBob = this.bobOffset.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), finalYaw);
+    this.bobWorldScratch.copy(this.bobOffset).applyAxisAngle(this.upAxis, finalYaw);
     camera.position.set(
-      eyeWorldPos.x + localBob.x,
-      eyeWorldPos.y + localBob.y + this.landingDip,
-      eyeWorldPos.z + localBob.z
+      eyeWorldPos.x + this.bobWorldScratch.x,
+      eyeWorldPos.y + this.bobWorldScratch.y + this.landingDip,
+      eyeWorldPos.z + this.bobWorldScratch.z
     );
 
     // Decay per-frame mouse delta for weapon sway

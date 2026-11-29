@@ -395,7 +395,8 @@ export class MissionManager {
       origin: THREE.Vector3,
       dir: THREE.Vector3,
       faction: FactionId,
-      callsign: string
+      callsign: string,
+      weaponId?: 'rpg7_launcher' | 'm79_launcher'
     ) => void
   ): {
     justCompleted: boolean;

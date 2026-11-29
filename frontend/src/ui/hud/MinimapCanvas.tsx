@@ -66,6 +66,25 @@ export const MinimapCanvas: React.FC<MinimapCanvasProps> = ({
   useEffect(() => {
     let rafId = 0;
 
+    // Resolve CSS custom properties once per mount instead of 16x per animation frame
+    const styles = getComputedStyle(document.documentElement);
+    const colBg = styles.getPropertyValue('--surface-strong').trim();
+    const colBorder = styles.getPropertyValue('--surface-border').trim();
+    const colAccent = styles.getPropertyValue('--accent').trim();
+    const colAlly = styles.getPropertyValue('--ally').trim();
+    const colHostile = styles.getPropertyValue('--hostile').trim();
+    const colSuccess = styles.getPropertyValue('--success').trim();
+    const colText = styles.getPropertyValue('--text-primary').trim();
+    const colTatmadaw = styles.getPropertyValue('--faction-tatmadaw').trim();
+    const colEao = styles.getPropertyValue('--faction-eao').trim();
+    const colWater = styles.getPropertyValue('--radar-water').trim();
+    const colForest = styles.getPropertyValue('--radar-forest').trim();
+    const colBridge = styles.getPropertyValue('--radar-bridge').trim();
+    const colRoute = styles.getPropertyValue('--map-route').trim();
+    const colRouteGlow = styles.getPropertyValue('--map-route-glow').trim();
+    const colRouteNext = styles.getPropertyValue('--map-route-next').trim();
+    const colExtract = styles.getPropertyValue('--map-extract').trim();
+
     const renderRadar = (timeMs: number): void => {
       const canvas = canvasRef.current;
       if (!canvas) return;
@@ -80,24 +99,6 @@ export const MinimapCanvas: React.FC<MinimapCanvasProps> = ({
         objectives: objs,
         navigation: nav,
       } = propsRef.current;
-
-      const styles = getComputedStyle(document.documentElement);
-      const colBg = styles.getPropertyValue('--surface-strong').trim();
-      const colBorder = styles.getPropertyValue('--surface-border').trim();
-      const colAccent = styles.getPropertyValue('--accent').trim();
-      const colAlly = styles.getPropertyValue('--ally').trim();
-      const colHostile = styles.getPropertyValue('--hostile').trim();
-      const colSuccess = styles.getPropertyValue('--success').trim();
-      const colText = styles.getPropertyValue('--text-primary').trim();
-      const colTatmadaw = styles.getPropertyValue('--faction-tatmadaw').trim();
-      const colEao = styles.getPropertyValue('--faction-eao').trim();
-      const colWater = styles.getPropertyValue('--radar-water').trim();
-      const colForest = styles.getPropertyValue('--radar-forest').trim();
-      const colBridge = styles.getPropertyValue('--radar-bridge').trim();
-      const colRoute = styles.getPropertyValue('--map-route').trim();
-      const colRouteGlow = styles.getPropertyValue('--map-route-glow').trim();
-      const colRouteNext = styles.getPropertyValue('--map-route-next').trim();
-      const colExtract = styles.getPropertyValue('--map-extract').trim();
 
       const size = canvas.width;
       const half = size * 0.5;
@@ -342,29 +343,27 @@ export const MinimapCanvas: React.FC<MinimapCanvasProps> = ({
   }, []);
 
   return (
-    <div className="tactical-glass rounded-sm p-1.5 space-y-1 w-[184px]">
+    <div className="bg-bg-primary/75 backdrop-blur-md border border-surface-border rounded-sm p-1 w-[164px] shadow-panel">
       <div className="relative">
-        <canvas ref={canvasRef} width={172} height={172} className="block rounded-xs" />
-        <span className="absolute top-1.5 left-2 px-1.5 py-0.5 rounded-xs bg-bg-primary/75 font-mono text-2xs text-accent">
-          TOPO RADAR
+        <canvas ref={canvasRef} width={156} height={156} className="block rounded-xs" />
+        <span className="absolute top-1 left-1.5 px-1 py-0.5 rounded-xs bg-bg-primary/70 font-mono text-[10px] leading-none text-accent/90 tracking-wider">
+          RADAR
         </span>
         {navigation && (
-          <span className="absolute bottom-1.5 right-2 px-1.5 py-0.5 rounded-xs bg-bg-primary/85 border border-accent/50 font-mono text-2xs text-accent font-bold">
+          <span className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded-xs bg-bg-primary/80 border border-accent/40 font-mono text-[10px] leading-none text-accent font-bold">
             ➤ {navigation.distanceMeters}m
           </span>
         )}
+        <button
+          type="button"
+          onClick={onOpenFullMap}
+          title={tCompact('FULL MAP [M]', 'မြေပုံအပြည့် [M]', language)}
+          className="pointer-events-auto absolute bottom-1 left-1 px-1.5 py-0.5 rounded-xs bg-bg-primary/85 hover:bg-accent/20 border border-surface-border hover:border-accent transition-colors inline-flex items-center gap-1 font-mono text-[10px] leading-none text-text-primary cursor-pointer"
+        >
+          <Maximize2 className="w-2.5 h-2.5 text-accent" />
+          <span>[M]</span>
+        </button>
       </div>
-
-      <button
-        type="button"
-        onClick={onOpenFullMap}
-        className="pointer-events-auto w-full py-1 px-2 rounded-xs bg-surface-muted hover:bg-accent-muted border border-surface-border hover:border-accent transition-colors flex items-center justify-between font-mono text-2xs text-text-primary font-myanmar cursor-pointer"
-      >
-        <span className="inline-flex items-center gap-1 text-accent font-semibold">
-          <Maximize2 className="w-3 h-3" /> [M]
-        </span>
-        <span>{tCompact('FULL MAP', 'မြေပုံအပြည့်', language)}</span>
-      </button>
     </div>
   );
 };

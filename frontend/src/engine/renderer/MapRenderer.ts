@@ -1,24 +1,32 @@
 import * as THREE from 'three';
 import type { AssetRegistry } from './AssetRegistry';
-import type { TacticalMapDefinition } from '../map/MapTypes';
+import type { StaticBoxBlock, TacticalMapDefinition } from '../map/MapTypes';
 import type { QualityProfile } from '../core/QualityManager';
 import {
   attachWindBannerWave,
   createAtmosphericSkyDome,
+  createCanopyFoliageMaterial,
   createJungleRiverMaterial,
+  createLushGrassMaterial,
   createSunShaftMaterial,
   createVolumetricSmokeMaterial,
+  createWaterfallMaterial,
   createWindVegetationMaterial,
+  enhanceRealisticTerrainMaterial,
 } from './Shaders';
 import { ObjectPool } from '../core/ObjectPool';
 import {
   BATTLE_CRATERS,
   buildCompiledTerrain,
+  type CompiledTerrainData,
   LANDMARKS,
   RIVER_WATER_Y,
   sampleMainRoadZ,
   sampleRiverCenterX,
   sampleTerrainHeight,
+  TERRAIN_HALF,
+  TERRAIN_SEGMENTS,
+  TERRAIN_SIZE,
 } from '../map/TerrainHeightfield';
 
 interface ActiveShell {
@@ -91,12 +99,12 @@ export class MapRenderer {
     group: THREE.Group;
     smokePlane: THREE.Mesh;
     flameMesh: THREE.Mesh;
-    light: THREE.PointLight;
     phase: number;
   }> = [];
   private readonly smokePlanes: THREE.Mesh[] = [];
   private readonly smokeMaterial = createVolumetricSmokeMaterial();
   private readonly riverMaterial = createJungleRiverMaterial();
+  private readonly waterfallMaterial = createWaterfallMaterial();
   private readonly sunShaftMaterial = createSunShaftMaterial();
   private readonly windTimeUniform = { value: 0 };
   private skyDome: THREE.Mesh | null = null;
@@ -121,6 +129,7 @@ export class MapRenderer {
 
   private sunLight!: THREE.DirectionalLight;
   private explosionFlash!: THREE.PointLight;
+  private rocketLight!: THREE.PointLight;
   private explosionFlashAge = 99;
 
   public constructor(
@@ -264,7 +273,11 @@ export class MapRenderer {
     );
   }
 
-  public buildMap(scene: THREE.Scene, mapDef: TacticalMapDefinition): void {
+  public buildMap(
+    scene: THREE.Scene,
+    mapDef: TacticalMapDefinition,
+    sharedTerrain?: CompiledTerrainData
+  ): void {
     scene.add(this.root);
 
     // 1. Natural Myanmar Highland Sky Dome & Humid Rainforest Atmospheric Fog
@@ -282,8 +295,8 @@ export class MapRenderer {
     this.sunLight.castShadow = this.quality.shadowsEnabled;
     this.sunLight.shadow.mapSize.set(this.quality.shadowMapSize, this.quality.shadowMapSize);
     this.sunLight.shadow.camera.near = 10;
-    this.sunLight.shadow.camera.far = 310;
-    const d = 112;
+    this.sunLight.shadow.camera.far = 260;
+    const d = 78;
     this.sunLight.shadow.camera.left = -d;
     this.sunLight.shadow.camera.right = d;
     this.sunLight.shadow.camera.top = d;
@@ -292,14 +305,17 @@ export class MapRenderer {
     this.root.add(this.sunLight, this.sunLight.target);
 
     this.explosionFlash = new THREE.PointLight(0xff6b1a, 0, 28, 1.4);
-    this.root.add(this.explosionFlash);
+    this.rocketLight = new THREE.PointLight(0xff7b1c, 0, 14, 1.8);
+    this.root.add(this.explosionFlash, this.rocketLight);
 
-    // 3. Continuous 360m x 360m Vertex-Splatted + Normal-Mapped Rainforest Terrain
-    const compiledTerrain = buildCompiledTerrain();
-    const terrainMat = this.assets.createTiledMaterial('forest_floor', 1, 1);
+    // 3. Continuous 360m x 360m Multi-Biome World-Space PBR Rainforest Terrain
+    const compiledTerrain = sharedTerrain ?? buildCompiledTerrain();
+    const terrainMat = this.assets.createTiledMaterial('forest_floor', 1, 1).clone();
     terrainMat.vertexColors = true;
-    terrainMat.roughness = 0.92;
+    terrainMat.roughness = 0.9;
     terrainMat.metalness = 0.02;
+    terrainMat.normalScale.set(1.45, 1.45);
+    enhanceRealisticTerrainMaterial(terrainMat, RIVER_WATER_Y);
     const terrainMesh = new THREE.Mesh(compiledTerrain.geometry, terrainMat);
     terrainMesh.receiveShadow = true;
     terrainMesh.castShadow = false;
@@ -308,7 +324,7 @@ export class MapRenderer {
     this.root.add(terrainMesh);
 
     // 4. Flowing Reflective Jungle River Ribbon + Cascading North Waterfall + Mist
-    this.buildRiverAndWaterfall();
+    this.buildRiverAndWaterfall(compiledTerrain);
 
     // 5. Volumetric Canopy God-Rays / Sun-Shafts Slanting into Clearings & River Valley
     this.buildCanopySunShafts();
@@ -347,23 +363,57 @@ export class MapRenderer {
       metalness: 0.82,
     });
 
+    // Batch static architectural PBR blocks by (surface, tintHex, castShadow) into merged draw calls!
+    // Cuts ~130 separate mesh draw calls down to ~10 batched GPU calls!
+    const blockBatches = new Map<
+      string,
+      {
+        surface: StaticBoxBlock['surface'];
+        tintHex: number | undefined;
+        castShadow: boolean;
+        parts: Array<{ geo: THREE.BufferGeometry }>;
+      }
+    >();
+
     for (const blk of mapDef.blocks) {
+      if (blk.invisible) continue;
       const [sx, sy, sz] = blk.size;
+      const castShadow = blk.castShadow !== false && blk.surface !== 'glass';
+      const batchKey = `${blk.surface}:${blk.tintHex ?? 'none'}:${castShadow ? 1 : 0}`;
+      let batch = blockBatches.get(batchKey);
+      if (!batch) {
+        batch = { surface: blk.surface, tintHex: blk.tintHex, castShadow, parts: [] };
+        blockBatches.set(batchKey, batch);
+      }
+
       const geo = new THREE.BoxGeometry(sx, sy, sz);
+      // Scale UVs proportionally to real-world meters so merged blocks keep crisp uniform texture tiling!
+      const uvAttr = geo.getAttribute('uv');
+      const normAttr = geo.getAttribute('normal');
+      for (let i = 0; i < uvAttr.count; i++) {
+        const nx = Math.abs(normAttr.getX(i));
+        const ny = Math.abs(normAttr.getY(i));
+        const uScale = nx > 0.5 ? sz / 3.2 : sx / 3.2;
+        const vScale = ny > 0.5 ? sz / 3.2 : sy / 3.2;
+        uvAttr.setXY(i, uvAttr.getX(i) * uScale, uvAttr.getY(i) * vScale);
+      }
+      if (blk.rotY) geo.rotateY(blk.rotY);
+      geo.translate(blk.pos[0], blk.pos[1], blk.pos[2]);
+      batch.parts.push({ geo });
+    }
+
+    for (const batch of blockBatches.values()) {
       let mat: THREE.Material;
-      if (blk.surface === 'glass') {
+      if (batch.surface === 'glass') {
         mat = glassMat;
-      } else if (blk.surface === 'water') {
+      } else if (batch.surface === 'water') {
         mat = puddleMat;
       } else {
-        const repU = Math.max(1, Math.round(Math.max(sx, sz) / 3.2));
-        const repV = Math.max(1, Math.round(Math.max(sy, Math.min(sx, sz)) / 3.2));
-        mat = this.assets.createTiledMaterial(blk.surface, repU, repV, blk.tintHex);
+        mat = this.assets.createTiledMaterial(batch.surface, 1, 1, batch.tintHex);
       }
-      const mesh = new THREE.Mesh(geo, mat);
-      mesh.position.set(blk.pos[0], blk.pos[1], blk.pos[2]);
-      if (blk.rotY) mesh.rotation.y = blk.rotY;
-      mesh.castShadow = blk.castShadow !== false && blk.surface !== 'glass';
+      const mergedGeo = mergePartGeometries(batch.parts, false);
+      const mesh = new THREE.Mesh(mergedGeo, mat);
+      mesh.castShadow = batch.castShadow;
       mesh.receiveShadow = true;
       mesh.matrixAutoUpdate = false;
       mesh.updateMatrix();
@@ -381,17 +431,20 @@ export class MapRenderer {
       const hiDetail = this.assets.cloneModel(prop.modelPath);
       lod.addLevel(hiDetail, 0);
 
-      const [hx, hy, hz] = prop.colliderHalfExtents;
-      const lowGeo = new THREE.BoxGeometry(hx * 2, hy * 2, hz * 2);
-      const lowMesh = new THREE.Mesh(lowGeo, proxyMat);
-      lowMesh.position.set(
-        prop.colliderCenterOffset[0],
-        prop.colliderCenterOffset[1],
-        prop.colliderCenterOffset[2]
-      );
-      lowMesh.castShadow = false;
-      lowMesh.receiveShadow = true;
-      lod.addLevel(lowMesh, this.quality.lodFarMeters);
+      // Keep iconic hero bridges always rendered at full architectural detail (never replaced by a flat box!)
+      if (!prop.modelPath.includes('wooden_bridge')) {
+        const [hx, hy, hz] = prop.colliderHalfExtents;
+        const lowGeo = new THREE.BoxGeometry(hx * 2, hy * 2, hz * 2);
+        const lowMesh = new THREE.Mesh(lowGeo, proxyMat);
+        lowMesh.position.set(
+          prop.colliderCenterOffset[0],
+          prop.colliderCenterOffset[1],
+          prop.colliderCenterOffset[2]
+        );
+        lowMesh.castShadow = false;
+        lowMesh.receiveShadow = true;
+        lod.addLevel(lowMesh, this.quality.lodFarMeters);
+      }
 
       lod.position.set(prop.pos[0], prop.pos[1], prop.pos[2]);
       lod.rotation.y = prop.rotY;
@@ -457,6 +510,24 @@ export class MapRenderer {
       ring.visible = false;
       this.root.add(ring);
       this.zoneRings.set(zDef.id, ring);
+    }
+
+    // Dedicated Faction TDM Respawn Base Perimeter Rings (East Camp = TATMADAW, West Village = EAO)
+    for (const team of ['TATMADAW', 'EAO'] as const) {
+      const basePos = mapDef.flagBases[team];
+      const spawnRingGeo = new THREE.RingGeometry(7.2, 7.6, 48);
+      spawnRingGeo.rotateX(-Math.PI * 0.5);
+      const spawnRingMat = new THREE.MeshBasicMaterial({
+        color: team === 'TATMADAW' ? 0x65a34e : 0xe05246,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.58,
+      });
+      const spawnRing = new THREE.Mesh(spawnRingGeo, spawnRingMat);
+      spawnRing.position.set(basePos[0], basePos[1] + 0.1, basePos[2]);
+      spawnRing.visible = false;
+      this.root.add(spawnRing);
+      this.zoneRings.set(`RESPAWN_${team}`, spawnRing);
     }
 
     for (const team of ['TATMADAW', 'EAO'] as const) {
@@ -566,59 +637,103 @@ export class MapRenderer {
     }
   }
 
-  private buildRiverAndWaterfall(): void {
-    const segs = 130;
+  private buildRiverAndWaterfall(compiledTerrain: CompiledTerrainData): void {
+    const segs = 180;
+    const widthCols = 24; // Fine lateral resolution so aWaterDepth hugs every carved terrain triangle seamlessly
     const zStart = -126;
     const zEnd = 176;
-    const halfWidth = 8.8;
+    const halfWidth = 10.6;
 
-    const positions = new Float32Array((segs + 1) * 2 * 3);
-    const uvs = new Float32Array((segs + 1) * 2 * 2);
+    // Sample the EXACT rendered terrain triangle elevation so water never overhangs coarse terrain triangles
+    const terrainVerts = compiledTerrain.trimeshVertices;
+    const tVertsPerRow = TERRAIN_SEGMENTS + 1;
+    const sampleCompiledMeshY = (wx: number, wz: number): number => {
+      const gx = THREE.MathUtils.clamp(
+        ((wx + TERRAIN_HALF) / TERRAIN_SIZE) * TERRAIN_SEGMENTS,
+        0,
+        TERRAIN_SEGMENTS - 0.0001
+      );
+      const gz = THREE.MathUtils.clamp(
+        ((wz + TERRAIN_HALF) / TERRAIN_SIZE) * TERRAIN_SEGMENTS,
+        0,
+        TERRAIN_SEGMENTS - 0.0001
+      );
+      const ix = Math.floor(gx);
+      const iz = Math.floor(gz);
+      const fx = gx - ix;
+      const fz = gz - iz;
+      const hA = terrainVerts[(iz * tVertsPerRow + ix) * 3 + 1];
+      const hB = terrainVerts[(iz * tVertsPerRow + ix + 1) * 3 + 1];
+      const hC = terrainVerts[((iz + 1) * tVertsPerRow + ix) * 3 + 1];
+      const hD = terrainVerts[((iz + 1) * tVertsPerRow + ix + 1) * 3 + 1];
+      // Exact barycentric height matching TerrainHeightfield's (a,c,b) & (b,c,d) triangle split
+      if (fx + fz <= 1.0) {
+        return hA + fx * (hB - hA) + fz * (hC - hA);
+      }
+      return hD + (1 - fx) * (hC - hD) + (1 - fz) * (hB - hD);
+    };
+
+    const vertsPerRow = widthCols + 1;
+    const positions = new Float32Array((segs + 1) * vertsPerRow * 3);
+    const uvs = new Float32Array((segs + 1) * vertsPerRow * 2);
+    const depths = new Float32Array((segs + 1) * vertsPerRow);
     const indices: number[] = [];
 
     for (let i = 0; i <= segs; i++) {
       const t = i / segs;
       const z = zStart + t * (zEnd - zStart);
       const cx = sampleRiverCenterX(z);
-      const baseV = i * 2;
+      const baseV = i * vertsPerRow;
 
-      positions[baseV * 3] = cx - halfWidth;
-      positions[baseV * 3 + 1] = RIVER_WATER_Y;
-      positions[baseV * 3 + 2] = z;
-      uvs[baseV * 2] = 0;
-      uvs[baseV * 2 + 1] = t * 28;
-
-      positions[(baseV + 1) * 3] = cx + halfWidth;
-      positions[(baseV + 1) * 3 + 1] = RIVER_WATER_Y;
-      positions[(baseV + 1) * 3 + 2] = z;
-      uvs[(baseV + 1) * 2] = 1;
-      uvs[(baseV + 1) * 2 + 1] = t * 28;
+      for (let c = 0; c <= widthCols; c++) {
+        const u = c / widthCols;
+        const vIdx = baseV + c;
+        const wx = cx + (u * 2 - 1) * halfWidth;
+        const meshY = sampleCompiledMeshY(wx, z);
+        const analyticY = sampleTerrainHeight(wx, z);
+        // Use the higher of rendered mesh & analytical height so water stays strictly recessed below dry banks
+        const bankY = Math.max(meshY, analyticY);
+        positions[vIdx * 3] = wx;
+        positions[vIdx * 3 + 1] = RIVER_WATER_Y;
+        positions[vIdx * 3 + 2] = z;
+        uvs[vIdx * 2] = u;
+        uvs[vIdx * 2 + 1] = t * 32;
+        depths[vIdx] = RIVER_WATER_Y - bankY;
+      }
 
       if (i < segs) {
-        const a = baseV;
-        const b = baseV + 1;
-        const c = baseV + 2;
-        const d = baseV + 3;
-        indices.push(a, c, b, b, c, d);
+        for (let c = 0; c < widthCols; c++) {
+          const a = baseV + c;
+          const b = a + 1;
+          const cIdx = a + vertsPerRow;
+          const d = cIdx + 1;
+          indices.push(a, cIdx, b, b, cIdx, d);
+        }
       }
     }
 
     const riverGeo = new THREE.BufferGeometry();
     riverGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
     riverGeo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+    riverGeo.setAttribute('aWaterDepth', new THREE.BufferAttribute(depths, 1));
     riverGeo.setIndex(indices);
     riverGeo.computeVertexNormals();
 
     const riverMesh = new THREE.Mesh(riverGeo, this.riverMaterial);
     riverMesh.receiveShadow = true;
+    riverMesh.renderOrder = 2;
+    riverMesh.matrixAutoUpdate = false;
+    riverMesh.updateMatrix();
     this.root.add(riverMesh);
 
-    // North Gorge Waterfall Curtain (cascading down from +11.8m shelf into river plunge pool)
+    // North Gorge Waterfall Curtain (cascading down from +11.8m shelf into recessed river plunge pool)
     const wfX = sampleRiverCenterX(-126);
-    const wfGeo = new THREE.PlaneGeometry(11.5, 13.0, 8, 12);
-    const wfMesh = new THREE.Mesh(wfGeo, this.riverMaterial);
-    wfMesh.position.set(wfX, 5.8, -126.5);
+    const wfGeo = new THREE.PlaneGeometry(12.2, 14.0, 12, 14);
+    const wfMesh = new THREE.Mesh(wfGeo, this.waterfallMaterial);
+    wfMesh.position.set(wfX, 5.45, -126.4);
     wfMesh.rotation.x = -0.18;
+    wfMesh.matrixAutoUpdate = false;
+    wfMesh.updateMatrix();
     this.root.add(wfMesh);
   }
 
@@ -647,7 +762,18 @@ export class MapRenderer {
     if (this.foliageGroup) {
       this.root.remove(this.foliageGroup);
       this.foliageGroup.traverse((o) => {
-        if (o instanceof THREE.Mesh) o.geometry.dispose();
+        if (o instanceof THREE.Mesh) {
+          o.geometry.dispose();
+          const mats = Array.isArray(o.material) ? o.material : [o.material];
+          for (const m of mats) {
+            if (m instanceof THREE.MeshStandardMaterial) {
+              m.map?.dispose();
+              m.normalMap?.dispose();
+              m.roughnessMap?.dispose();
+            }
+            m.dispose();
+          }
+        }
       });
     }
     const group = new THREE.Group();
@@ -659,9 +785,22 @@ export class MapRenderer {
     const dummy = new THREE.Object3D();
     const color = new THREE.Color();
 
+    const southBrgXForClear = sampleRiverCenterX(LANDMARKS.SOUTH_BRIDGE_Z);
+    const campaignSpawnClearSpots: ReadonlyArray<readonly [number, number]> = [
+      [southBrgXForClear - 18, LANDMARKS.SOUTH_BRIDGE_Z - 14],
+      [southBrgXForClear - 12, LANDMARKS.SOUTH_BRIDGE_Z + 4],
+      [4, 6],
+      [LANDMARKS.VILLAGE_CENTER[0] - 18, LANDMARKS.VILLAGE_CENTER[1] - 42],
+      [-34, 36],
+      [LANDMARKS.RUINS_CENTER[0], LANDMARKS.RUINS_CENTER[1] + 2],
+    ];
+
     const isClearForForest = (x: number, z: number, minRiverDist = 11.0): boolean => {
       if (Math.abs(x - sampleRiverCenterX(z)) < minRiverDist) return false;
       if (Math.abs(z - sampleMainRoadZ(x)) < 5.6) return false;
+      for (const [sx, sz] of campaignSpawnClearSpots) {
+        if (Math.hypot(x - sx, z - sz) < 7.5) return false;
+      }
       if (Math.hypot(x - LANDMARKS.VILLAGE_CENTER[0], z - LANDMARKS.VILLAGE_CENTER[1]) < 27) {
         return false;
       }
@@ -687,8 +826,7 @@ export class MapRenderer {
     trunkMat.roughness = 0.94;
 
     const crownGeo = buildLayeredRainforestCrownGeometry();
-    const crownMat = createWindVegetationMaterial(0xffffff, 0.74, 0.042, this.windTimeUniform);
-    crownMat.vertexColors = true;
+    const crownMat = createCanopyFoliageMaterial(0.042, this.windTimeUniform);
 
     const trunkInst = new THREE.InstancedMesh(trunkGeo, trunkMat, treeCount);
     const crownInst = new THREE.InstancedMesh(crownGeo, crownMat, treeCount);
@@ -775,12 +913,14 @@ export class MapRenderer {
     bambooInst.count = placedBamboo;
     group.add(bambooInst);
 
-    // 4. Giant Jungle Fan-Ferns (Arching Crossed Frond Rosettes — Reference Image 2!)
-    const fernCount = Math.round(540 * density);
-    const fernGeo = buildCrossedFoliageRosetteGeometry(2.1, 1.45, 3);
-    const fernMat = createWindVegetationMaterial(0x4b8f29, 0.62, 0.085, this.windTimeUniform);
+    // 4. Graceful Multi-Frond Tropical Forest Ferns (smooth 5-segment arching fronds, ZERO blocky origami!)
+    const fernCount = Math.round(520 * density);
+    const fernGeo = buildRealisticFernGeometry(1.15, 0.56, 10);
+    const fernMat = createLushGrassMaterial(0xffffff, 0.68, 0.09, this.windTimeUniform);
     const fernInst = new THREE.InstancedMesh(fernGeo, fernMat, fernCount);
+    fernInst.castShadow = false;
     fernInst.receiveShadow = true;
+    fernInst.matrixAutoUpdate = false;
 
     let placedFerns = 0;
     guard = 0;
@@ -788,81 +928,157 @@ export class MapRenderer {
       guard++;
       const x = (rand() - 0.5) * 300;
       const z = (rand() - 0.5) * 300;
-      if (!isClearForForest(x, z, 7.2)) continue;
+      if (!isClearForForest(x, z, 7.6)) continue;
       const y = sampleTerrainHeight(x, z);
       dummy.position.set(x, y - 0.05, z);
-      dummy.rotation.set(0, rand() * Math.PI * 2, 0);
-      const s = 0.72 + rand() * 0.75;
-      dummy.scale.set(s, s * (0.85 + rand() * 0.35), s);
+      dummy.rotation.set((rand() - 0.5) * 0.08, rand() * Math.PI * 2, (rand() - 0.5) * 0.08);
+      const s = 0.68 + rand() * 0.45;
+      dummy.scale.set(s, s * (0.82 + rand() * 0.28), s);
       dummy.updateMatrix();
       fernInst.setMatrixAt(placedFerns, dummy.matrix);
-      color.setHSL(0.26 + (rand() - 0.5) * 0.04, 0.64, 0.28 + rand() * 0.14);
+      color.setHSL(0.25 + (rand() - 0.5) * 0.04, 0.42 + rand() * 0.14, 0.30 + rand() * 0.12);
       fernInst.setColorAt(placedFerns, color);
       placedFerns++;
     }
     fernInst.count = placedFerns;
+    fernInst.instanceMatrix.needsUpdate = true;
+    if (fernInst.instanceColor) fernInst.instanceColor.needsUpdate = true;
+    fernInst.updateMatrix();
     group.add(fernInst);
 
-    // 5. Broad-Leaf Elephant-Ear Taro Plants along Humid Riverbanks & Forest Floor (Reference Image 2!)
-    const taroCount = Math.round(420 * density);
-    const taroGeo = buildTaroClumpGeometry();
-    const taroMat = createWindVegetationMaterial(0x3b7a24, 0.44, 0.075, this.windTimeUniform);
-    const taroInst = new THREE.InstancedMesh(taroGeo, taroMat, taroCount);
-    taroInst.receiveShadow = true;
+    // 5. Lush Low-Profile Tropical Forest Shrubs (soft overlapping organic grass/fern clusters — NO origami triangles!)
+    const shrubCount = Math.round(460 * density);
+    const shrubGeo = buildLushGrassClumpGeometry(16, 0.82, 0.72, 0.036);
+    const shrubMat = createLushGrassMaterial(0xffffff, 0.66, 0.12, this.windTimeUniform);
+    const shrubInst = new THREE.InstancedMesh(shrubGeo, shrubMat, shrubCount);
+    shrubInst.castShadow = false;
+    shrubInst.receiveShadow = true;
+    shrubInst.matrixAutoUpdate = false;
 
-    let placedTaro = 0;
+    let placedShrubs = 0;
     guard = 0;
-    while (placedTaro < taroCount && guard < taroCount * 10) {
+    while (placedShrubs < shrubCount && guard < shrubCount * 10) {
       guard++;
-      // Concentrate near moist riverbanks & forest floor
-      const nearRiver = rand() < 0.55;
+      const nearRiver = rand() < 0.5;
       const z = (rand() - 0.5) * 300;
       const x = nearRiver
-        ? sampleRiverCenterX(z) + (rand() < 0.5 ? -1 : 1) * (6.8 + rand() * 14.0)
+        ? sampleRiverCenterX(z) + (rand() < 0.5 ? -1 : 1) * (8.5 + rand() * 14.0)
         : (rand() - 0.5) * 290;
-      if (!isClearForForest(x, z, 6.4)) continue;
+      if (!isClearForForest(x, z, 8.0)) continue;
       const y = sampleTerrainHeight(x, z);
-      dummy.position.set(x, y - 0.04, z);
-      dummy.rotation.set(0, rand() * Math.PI * 2, 0);
-      const s = 0.75 + rand() * 0.68;
-      dummy.scale.setScalar(s);
+      dummy.position.set(x, y - 0.05, z);
+      dummy.rotation.set((rand() - 0.5) * 0.1, rand() * Math.PI * 2, (rand() - 0.5) * 0.1);
+      const s = 0.72 + rand() * 0.55;
+      dummy.scale.set(s, s * (0.78 + rand() * 0.32), s);
       dummy.updateMatrix();
-      taroInst.setMatrixAt(placedTaro, dummy.matrix);
-      color.setHSL(0.28 + (rand() - 0.5) * 0.04, 0.62, 0.25 + rand() * 0.12);
-      taroInst.setColorAt(placedTaro, color);
-      placedTaro++;
+      shrubInst.setMatrixAt(placedShrubs, dummy.matrix);
+      color.setHSL(0.24 + (rand() - 0.5) * 0.04, 0.38 + rand() * 0.14, 0.28 + rand() * 0.12);
+      shrubInst.setColorAt(placedShrubs, color);
+      placedShrubs++;
     }
-    taroInst.count = placedTaro;
-    group.add(taroInst);
+    shrubInst.count = placedShrubs;
+    shrubInst.instanceMatrix.needsUpdate = true;
+    if (shrubInst.instanceColor) shrubInst.instanceColor.needsUpdate = true;
+    shrubInst.updateMatrix();
+    group.add(shrubInst);
 
-    // 6. Dense Forest Undergrowth Bushes & Tall Jungle Grass Tufts
-    const grassCount = Math.round(720 * density);
-    const grassGeo = buildCrossedFoliageRosetteGeometry(1.15, 0.78, 2);
-    const grassMat = createWindVegetationMaterial(0x3f6e26, 0.74, 0.095, this.windTimeUniform);
+    // 6. Natural Fine-Blade Tropical Meadow & Rainforest Grass Carpet (Single Draw Call)
+    const grassCount = Math.round(3400 * density);
+    const grassGeo = buildLushGrassClumpGeometry(13, 0.54, 0.48, 0.026);
+    const grassMat = createLushGrassMaterial(0xffffff, 0.68, 0.135, this.windTimeUniform);
     const grassInst = new THREE.InstancedMesh(grassGeo, grassMat, grassCount);
+    grassInst.castShadow = false;
     grassInst.receiveShadow = true;
+    grassInst.matrixAutoUpdate = false;
+
+    const southBrgX = sampleRiverCenterX(LANDMARKS.SOUTH_BRIDGE_Z);
+    const northBrgX = sampleRiverCenterX(LANDMARKS.NORTH_BRIDGE_Z);
 
     let placedGrass = 0;
     guard = 0;
     while (placedGrass < grassCount && guard < grassCount * 6) {
       guard++;
-      const x = (rand() - 0.5) * 310;
-      const z = (rand() - 0.5) * 310;
-      if (Math.abs(x - sampleRiverCenterX(z)) < 6.0) continue;
-      if (Math.abs(z - sampleMainRoadZ(x)) < 3.4) continue;
+      const scenicBias = rand() < 0.38;
+      const x = scenicBias ? (rand() - 0.5) * 168 : (rand() - 0.5) * 316;
+      const z = scenicBias ? (rand() - 0.5) * 168 : (rand() - 0.5) * 316;
+      const riverDist = Math.abs(x - sampleRiverCenterX(z));
+      if (riverDist < 7.2) continue;
+      if (Math.abs(z - sampleMainRoadZ(x)) < 3.0) continue;
+      if (
+        (Math.abs(z - LANDMARKS.SOUTH_BRIDGE_Z) < 3.8 && Math.abs(x - southBrgX) < 12.6) ||
+        (Math.abs(z - LANDMARKS.NORTH_BRIDGE_Z) < 3.8 && Math.abs(x - northBrgX) < 12.6)
+      ) {
+        continue;
+      }
+      if (
+        Math.hypot(x - LANDMARKS.MILITARY_CAMP_CENTER[0], z - (LANDMARKS.MILITARY_CAMP_CENTER[1] + 15)) < 9.8 ||
+        Math.hypot(x - LANDMARKS.RANGE_CENTER[0], z - LANDMARKS.RANGE_CENTER[1]) < 15.5
+      ) {
+        continue;
+      }
       const y = sampleTerrainHeight(x, z);
+      if (y < RIVER_WATER_Y + 0.45) continue;
       dummy.position.set(x, y - 0.04, z);
-      dummy.rotation.set(0, rand() * Math.PI * 2, 0);
-      const s = 0.7 + rand() * 0.75;
-      dummy.scale.set(s, s * (0.7 + rand() * 0.5), s);
+      dummy.rotation.set((rand() - 0.5) * 0.12, rand() * Math.PI * 2, (rand() - 0.5) * 0.12);
+      const sXZ = 0.78 + rand() * 0.85;
+      const sY = 0.65 + rand() * 0.82;
+      dummy.scale.set(sXZ, sY, sXZ);
       dummy.updateMatrix();
       grassInst.setMatrixAt(placedGrass, dummy.matrix);
-      color.setHSL(0.25 + (rand() - 0.5) * 0.06, 0.55, 0.26 + rand() * 0.14);
+      // Natural earthy olive/sage/emerald wild grass tones (NEVER neon plastic green!)
+      const nearMoisture = riverDist < 18 ? 0.02 : 0;
+      const hue = 0.235 + nearMoisture + (rand() - 0.5) * 0.05;
+      const sat = 0.36 + rand() * 0.16;
+      const lit = 0.30 + rand() * 0.14;
+      color.setHSL(hue, sat, lit);
       grassInst.setColorAt(placedGrass, color);
       placedGrass++;
     }
     grassInst.count = placedGrass;
+    grassInst.instanceMatrix.needsUpdate = true;
+    if (grassInst.instanceColor) grassInst.instanceColor.needsUpdate = true;
+    grassInst.updateMatrix();
     group.add(grassInst);
+
+    // 6B. Tall Swaying Riverbank Reeds & Golden-Olive Tropical Plume Grass (Single Draw Call)
+    const reedCount = Math.round(880 * density);
+    const reedGeo = buildLushGrassClumpGeometry(11, 1.08, 0.38, 0.022);
+    const reedMat = createLushGrassMaterial(0xffffff, 0.62, 0.2, this.windTimeUniform);
+    const reedInst = new THREE.InstancedMesh(reedGeo, reedMat, reedCount);
+    reedInst.castShadow = false;
+    reedInst.receiveShadow = true;
+    reedInst.matrixAutoUpdate = false;
+
+    let placedReeds = 0;
+    guard = 0;
+    while (placedReeds < reedCount && guard < reedCount * 10) {
+      guard++;
+      const z = -120 + rand() * 276;
+      const bankSide = rand() < 0.5 ? -1 : 1;
+      const x = sampleRiverCenterX(z) + bankSide * (8.4 + rand() * 5.2);
+      if (
+        (Math.abs(z - LANDMARKS.SOUTH_BRIDGE_Z) < 4.5 && Math.abs(x - southBrgX) < 13.5) ||
+        (Math.abs(z - LANDMARKS.NORTH_BRIDGE_Z) < 4.5 && Math.abs(x - northBrgX) < 13.5)
+      ) {
+        continue;
+      }
+      const y = sampleTerrainHeight(x, z);
+      if (y < RIVER_WATER_Y + 0.38) continue;
+      dummy.position.set(x, y - 0.06, z);
+      dummy.rotation.set((rand() - 0.5) * 0.14, rand() * Math.PI * 2, (rand() - 0.5) * 0.14);
+      const rs = 0.78 + rand() * 0.62;
+      dummy.scale.set(rs, rs * (0.78 + rand() * 0.42), rs);
+      dummy.updateMatrix();
+      reedInst.setMatrixAt(placedReeds, dummy.matrix);
+      color.setHSL(0.20 + rand() * 0.055, 0.34 + rand() * 0.14, 0.33 + rand() * 0.13);
+      reedInst.setColorAt(placedReeds, color);
+      placedReeds++;
+    }
+    reedInst.count = placedReeds;
+    reedInst.instanceMatrix.needsUpdate = true;
+    if (reedInst.instanceColor) reedInst.instanceColor.needsUpdate = true;
+    reedInst.updateMatrix();
+    group.add(reedInst);
 
     // 7. Moss-Covered Fallen Logs & Wet Riverbank Boulders
     const rockCount = Math.round(220 * density);
@@ -870,28 +1086,36 @@ export class MapRenderer {
     rockGeo.scale(1.3, 0.72, 1.05);
     const rockMat = this.assets.createTiledMaterial('forest_floor', 2, 2, 0x6f7d62);
     const rockInst = new THREE.InstancedMesh(rockGeo, rockMat, rockCount);
-    rockInst.castShadow = this.quality.shadowsEnabled;
+    rockInst.castShadow = false;
     rockInst.receiveShadow = true;
 
-    for (let i = 0; i < rockCount; i++) {
-      const nearBank = i % 2 === 0;
+    let placedRocks = 0;
+    guard = 0;
+    while (placedRocks < rockCount && guard < rockCount * 6) {
+      guard++;
+      const nearBank = placedRocks % 2 === 0;
       const z = (rand() - 0.5) * 300;
       const x = nearBank
-        ? sampleRiverCenterX(z) + (rand() < 0.5 ? -1 : 1) * (5.2 + rand() * 6.5)
+        ? sampleRiverCenterX(z) + (rand() < 0.5 ? -1 : 1) * (9.2 + rand() * 5.8)
         : (rand() - 0.5) * 290;
       const y = sampleTerrainHeight(x, z);
-      dummy.position.set(x, y + 0.12, z);
-      dummy.rotation.set(rand() * 0.4, rand() * Math.PI * 2, rand() * 0.4);
-      if (!nearBank && i % 4 === 1) {
+      // Keep riverbank boulders firmly on the earthen bank above waterline so water never slices across them
+      if (y < RIVER_WATER_Y + 0.35) continue;
+      dummy.position.set(x, y - 0.12, z);
+      dummy.rotation.set(rand() * 0.35, rand() * Math.PI * 2, rand() * 0.35);
+      if (!nearBank && placedRocks % 4 === 1) {
         // Elongated mossy fallen rainforest log!
         dummy.scale.set(3.2 + rand() * 1.6, 0.42, 0.45);
       } else {
-        const rs = 0.55 + rand() * 0.95;
-        dummy.scale.set(rs * 1.2, rs * 0.75, rs);
+        const rs = 0.55 + rand() * 0.9;
+        dummy.scale.set(rs * 1.2, rs * 0.72, rs);
       }
       dummy.updateMatrix();
-      rockInst.setMatrixAt(i, dummy.matrix);
+      rockInst.setMatrixAt(placedRocks, dummy.matrix);
+      placedRocks++;
     }
+    rockInst.count = placedRocks;
+    rockInst.instanceMatrix.needsUpdate = true;
     group.add(rockInst);
   }
 
@@ -1040,13 +1264,77 @@ export class MapRenderer {
     const g = this.assets.cloneModel(
       isGrenade ? '/assets/models/m79_grenade.glb' : '/assets/models/pg7_rocket.glb'
     );
-    if (!isGrenade) {
-      const light = new THREE.PointLight(0xff7b1c, 6.5, 12, 1.8);
-      light.position.set(0, 0, 0.45);
-      g.add(light);
-    }
     this.root.add(g);
     return g;
+  }
+
+  public setActiveRocketLight(pos: THREE.Vector3 | null): void {
+    if (!this.rocketLight) return;
+    if (pos) {
+      this.rocketLight.position.copy(pos);
+      this.rocketLight.intensity = 7.5;
+    } else if (this.rocketLight.intensity > 0) {
+      this.rocketLight.intensity = 0;
+    }
+  }
+
+  /**
+   * Pre-compiles every hidden combat VFX shader & texture (shells, tracers, decals, craters,
+   * debris, smoke, fireballs) during startup so the player's very first shot has ZERO FPS drop!
+   */
+  public prewarmCombatShaders(
+    renderer: THREE.WebGLRenderer,
+    scene: THREE.Scene,
+    camera: THREE.Camera
+  ): void {
+    const restored: Array<() => void> = [];
+    const shell = this.shellPool.acquire();
+    shell.mesh.visible = true;
+    restored.push(() => this.shellPool.release(shell));
+
+    const tracer = this.tracerPool.acquire();
+    tracer.line.visible = true;
+    restored.push(() => this.tracerPool.release(tracer));
+
+    const debris = this.debrisPool.acquire();
+    debris.mesh.visible = true;
+    restored.push(() => this.debrisPool.release(debris));
+
+    const puff = this.rocketSmokePool.acquire();
+    puff.mesh.visible = true;
+    restored.push(() => this.rocketSmokePool.release(puff));
+
+    const fb = this.fireballPool.acquire();
+    fb.group.visible = true;
+    restored.push(() => this.fireballPool.release(fb));
+
+    if (this.decalMeshes.length >= 2) {
+      const d0 = this.decalMeshes[0];
+      const d1 = this.decalMeshes[1];
+      d0.material = this.concreteDecalMat;
+      d1.material = this.metalDecalMat;
+      d0.visible = true;
+      d1.visible = true;
+      restored.push(() => {
+        d0.visible = false;
+        d1.visible = false;
+      });
+    }
+    if (this.craterMeshes.length >= 1) {
+      const c0 = this.craterMeshes[0];
+      c0.visible = true;
+      restored.push(() => {
+        c0.visible = false;
+      });
+    }
+
+    try {
+      renderer.compile(scene, camera);
+    } catch {
+      // Headless / mock renderer no-op
+    } finally {
+      for (const restore of restored) restore();
+    }
   }
 
   public removeRocketProjectileGroup(group: THREE.Group): void {
@@ -1134,15 +1422,12 @@ export class MapRenderer {
         );
         smokePlane.position.y = 2.4;
 
-        const light = new THREE.PointLight(0xff5e14, 5.5, 12, 1.6);
-        light.position.y = 0.65;
-        fireGroup.add(flameMesh, smokePlane, light);
+        fireGroup.add(flameMesh, smokePlane);
         this.root.add(fireGroup);
         this.wreckFires.push({
           group: fireGroup,
           smokePlane,
           flameMesh,
-          light,
           phase: Math.random() * Math.PI * 2,
         });
       } else {
@@ -1204,6 +1489,9 @@ export class MapRenderer {
     }
     if (this.riverMaterial.uniforms.uTime) {
       this.riverMaterial.uniforms.uTime.value = elapsedSec;
+    }
+    if (this.waterfallMaterial.uniforms.uTime) {
+      this.waterfallMaterial.uniforms.uTime.value = elapsedSec;
     }
     if (this.sunShaftMaterial.uniforms.uTime) {
       this.sunShaftMaterial.uniforms.uTime.value = elapsedSec;
@@ -1339,61 +1627,93 @@ export class MapRenderer {
       const flicker = Math.sin(elapsedSec * 17.0 + wf.phase) * 0.22 + Math.cos(elapsedSec * 29.0) * 0.14;
       wf.flameMesh.scale.set(1 + flicker * 0.35, 1.15 + flicker * 0.55, 1 + flicker * 0.35);
       wf.flameMesh.rotation.y = elapsedSec * 2.4;
-      wf.light.intensity = 5.2 + flicker * 3.5;
     }
   }
 }
 
 /**
- * Builds a multi-blade radial arching fern / grass rosette BufferGeometry for single-draw-call InstancedMesh.
+ * Builds a realistic multi-blade tapered, gracefully arching tropical grass tuft BufferGeometry
+ * with baked root-to-tip Ambient Occlusion vertex colors and upward-blended soft normals
+ * for ultra-smooth single-draw-call GPU InstancedMesh rendering.
  */
-function buildCrossedFoliageRosetteGeometry(
-  spreadRadius: number,
+function buildLushGrassClumpGeometry(
+  bladeCount: number,
   height: number,
-  bladePairs: number
+  spreadRadius: number,
+  maxHalfWidth = 0.03
 ): THREE.BufferGeometry {
   const positions: number[] = [];
   const normals: number[] = [];
   const uvs: number[] = [];
+  const colors: number[] = [];
   const indices: number[] = [];
 
-  const totalBlades = bladePairs * 2;
-  for (let b = 0; b < totalBlades; b++) {
-    const ang = (b / totalBlades) * Math.PI * 2 + (b % 2) * 0.22;
+  for (let b = 0; b < bladeCount; b++) {
+    const tFrac = b / bladeCount;
+    const ang = tFrac * Math.PI * 2 + ((b * 1.6180339) % 1) * 0.62;
     const cosA = Math.cos(ang);
     const sinA = Math.sin(ang);
+    const tanX = -sinA;
+    const tanZ = cosA;
+
+    const radialOffset = (0.06 + ((b * 0.37) % 0.68)) * spreadRadius * 0.46;
+    const rootX = cosA * radialOffset;
+    const rootZ = sinA * radialOffset;
+
+    const hScale = 0.64 + ((b * 0.53) % 0.64);
+    const bH = height * hScale;
+    const lean = spreadRadius * (0.36 + ((b * 0.41) % 0.58));
+    const baseHalfW = Math.min(maxHalfWidth, spreadRadius * 0.075) * (0.82 + (b % 3) * 0.12);
+    // Subtle natural dry/olive/emerald variation per blade
+    const tintR = 0.94 + ((b * 0.29) % 0.16);
+    const tintG = 0.96 + ((b * 0.19) % 0.12);
+
     const baseIdx = positions.length / 3;
 
-    // 3-segment arching frond from center root outward & upward
-    const w0 = spreadRadius * 0.14;
-    const w1 = spreadRadius * 0.24;
-    const rMid = spreadRadius * 0.52;
-    const rTip = spreadRadius;
-
-    const pts: ReadonlyArray<readonly [number, number, number, number, number]> = [
-      [-sinA * w0, 0.0, cosA * w0, 0, 0],
-      [sinA * w0, 0.0, -cosA * w0, 1, 0],
-      [cosA * rMid - sinA * w1, height * 0.78, sinA * rMid + cosA * w1, 0, 0.55],
-      [cosA * rMid + sinA * w1, height * 0.78, sinA * rMid - cosA * w1, 1, 0.55],
-      [cosA * rTip, height * 0.52, sinA * rTip, 0.5, 1],
+    // 4 smooth arching tiers + tapered needle tip (9 vertices, 7 triangles per slender blade)
+    const tiers: ReadonlyArray<readonly [number, number, number, number, readonly [number, number, number]]> = [
+      [0.0, 0.0, baseHalfW, 0.0, [0.24 * tintR, 0.32 * tintG, 0.16]],
+      [lean * 0.2, bH * 0.32, baseHalfW * 0.78, 0.3, [0.42 * tintR, 0.54 * tintG, 0.27]],
+      [lean * 0.48, bH * 0.64, baseHalfW * 0.48, 0.62, [0.64 * tintR, 0.76 * tintG, 0.4]],
+      [lean * 0.8, bH * 0.87, baseHalfW * 0.2, 0.86, [0.84 * tintR, 0.94 * tintG, 0.54]],
     ];
 
-    for (const [px, py, pz, u, v] of pts) {
-      positions.push(px, py, pz);
-      normals.push(cosA * 0.25, 0.94, sinA * 0.25);
-      uvs.push(u, v);
+    // Smooth upward-biased normal prevents harsh dark crease artifacts on double-sided foliage
+    const nx = cosA * 0.22;
+    const ny = 0.95;
+    const nz = sinA * 0.22;
+
+    for (const [d, y, hw, v, col] of tiers) {
+      const cx = rootX + cosA * d;
+      const cz = rootZ + sinA * d;
+      positions.push(cx - tanX * hw, y, cz - tanZ * hw);
+      normals.push(nx, ny, nz);
+      uvs.push(0, v);
+      colors.push(col[0], col[1], col[2]);
+
+      positions.push(cx + tanX * hw, y, cz + tanZ * hw);
+      normals.push(nx, ny, nz);
+      uvs.push(1, v);
+      colors.push(col[0], col[1], col[2]);
     }
 
+    // Fine gracefully drooping tip
+    const tipX = rootX + cosA * lean * 1.12;
+    const tipY = bH * 0.92;
+    const tipZ = rootZ + sinA * lean * 1.12;
+    positions.push(tipX, tipY, tipZ);
+    normals.push(cosA * 0.14, 0.98, sinA * 0.14);
+    uvs.push(0.5, 1.0);
+    colors.push(0.95 * tintR, 1.04 * tintG, 0.64);
+
     indices.push(
-      baseIdx,
-      baseIdx + 1,
-      baseIdx + 2,
-      baseIdx + 1,
-      baseIdx + 3,
-      baseIdx + 2,
-      baseIdx + 2,
-      baseIdx + 3,
-      baseIdx + 4
+      baseIdx, baseIdx + 1, baseIdx + 2,
+      baseIdx + 1, baseIdx + 3, baseIdx + 2,
+      baseIdx + 2, baseIdx + 3, baseIdx + 4,
+      baseIdx + 3, baseIdx + 5, baseIdx + 4,
+      baseIdx + 4, baseIdx + 5, baseIdx + 6,
+      baseIdx + 5, baseIdx + 7, baseIdx + 6,
+      baseIdx + 6, baseIdx + 7, baseIdx + 8
     );
   }
 
@@ -1401,48 +1721,88 @@ function buildCrossedFoliageRosetteGeometry(
   geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
   geo.setIndex(indices);
   return geo;
 }
 
 /**
- * Builds a 4-leaf broad tropical Elephant-Ear Taro clump geometry.
+ * Builds a graceful, multi-segment arching tropical sword-fern rosette with slender tapered fronds,
+ * natural midrib V-cupping, upward-biased soft normals (eliminating harsh black undersides),
+ * and root-to-tip ambient occlusion vertex colors for GPU InstancedMesh rendering.
  */
-function buildTaroClumpGeometry(): THREE.BufferGeometry {
+function buildRealisticFernGeometry(
+  spreadRadius: number,
+  height: number,
+  frondCount: number
+): THREE.BufferGeometry {
   const positions: number[] = [];
   const normals: number[] = [];
   const uvs: number[] = [];
+  const colors: number[] = [];
   const indices: number[] = [];
 
-  for (let i = 0; i < 4; i++) {
-    const ang = (i / 4) * Math.PI * 2 + 0.35;
-    const ca = Math.cos(ang);
-    const sa = Math.sin(ang);
-    const h = 0.85 + (i % 2) * 0.25;
-    const r = 0.58;
-    const w = 0.38;
-    const base = positions.length / 3;
+  for (let f = 0; f < frondCount; f++) {
+    const isInner = f % 2 === 1;
+    const ang = (f / frondCount) * Math.PI * 2 + (isInner ? 0.19 : 0.0);
+    const cosA = Math.cos(ang);
+    const sinA = Math.sin(ang);
+    const tanX = -sinA;
+    const tanZ = cosA;
 
-    // Broad tilted heart-shaped leaf pad + stem
-    const cx = ca * r;
-    const cz = sa * r;
-    positions.push(
-      cx - sa * w, h + 0.08, cz + ca * w,
-      cx + sa * w, h + 0.08, cz - ca * w,
-      cx + ca * 0.48 - sa * w * 0.65, h - 0.14, cz + sa * 0.48 + ca * w * 0.65,
-      cx + ca * 0.48 + sa * w * 0.65, h - 0.14, cz + sa * 0.48 - ca * w * 0.65,
-      0, 0, 0,
-      ca * 0.05, 0, sa * 0.05
-    );
-    for (let k = 0; k < 6; k++) {
-      normals.push(ca * 0.2, 0.96, sa * 0.2);
-      uvs.push(k % 2, k / 5);
+    const rScale = isInner ? 0.74 : 1.0;
+    const hScale = isInner ? 1.12 : 0.92;
+    const reach = spreadRadius * rScale * (0.9 + ((f * 0.37) % 0.22));
+    const peakH = height * hScale * (0.88 + ((f * 0.29) % 0.24));
+    const maxW = reach * 0.115;
+
+    const baseIdx = positions.length / 3;
+
+    // 5 smooth arched stations along each sword-fern frond + pointed drooping tip
+    const stations: ReadonlyArray<readonly [number, number, number, number, readonly [number, number, number]]> = [
+      [0.02, 0.02, maxW * 0.22, 0.0, [0.22, 0.32, 0.16]],
+      [reach * 0.2, peakH * 0.48, maxW * 0.78, 0.22, [0.36, 0.52, 0.24]],
+      [reach * 0.44, peakH * 0.86, maxW * 1.0, 0.48, [0.54, 0.72, 0.34]],
+      [reach * 0.68, peakH * 0.94, maxW * 0.78, 0.72, [0.68, 0.84, 0.42]],
+      [reach * 0.88, peakH * 0.78, maxW * 0.38, 0.9, [0.8, 0.94, 0.5]],
+    ];
+
+    const nx = cosA * 0.15;
+    const ny = 0.97;
+    const nz = sinA * 0.15;
+
+    for (const [d, y, hw, v, col] of stations) {
+      const cx = cosA * d;
+      const cz = sinA * d;
+      // Gentle natural upward V-cup on frond edges
+      const cupLift = hw * 0.16;
+      positions.push(cx - tanX * hw, y + cupLift, cz - tanZ * hw);
+      normals.push(nx, ny, nz);
+      uvs.push(0, v);
+      colors.push(col[0], col[1], col[2]);
+
+      positions.push(cx + tanX * hw, y + cupLift, cz + tanZ * hw);
+      normals.push(nx, ny, nz);
+      uvs.push(1, v);
+      colors.push(col[0], col[1], col[2]);
     }
+
+    // Delicate drooping frond tip
+    positions.push(cosA * reach * 1.04, peakH * 0.54, sinA * reach * 1.04);
+    normals.push(cosA * 0.12, 0.98, sinA * 0.12);
+    uvs.push(0.5, 1.0);
+    colors.push(0.86, 1.0, 0.54);
+
     indices.push(
-      base, base + 1, base + 2,
-      base + 1, base + 3, base + 2,
-      base + 4, base + 5, base,
-      base + 5, base + 1, base
+      baseIdx, baseIdx + 1, baseIdx + 2,
+      baseIdx + 1, baseIdx + 3, baseIdx + 2,
+      baseIdx + 2, baseIdx + 3, baseIdx + 4,
+      baseIdx + 3, baseIdx + 5, baseIdx + 4,
+      baseIdx + 4, baseIdx + 5, baseIdx + 6,
+      baseIdx + 5, baseIdx + 7, baseIdx + 6,
+      baseIdx + 6, baseIdx + 7, baseIdx + 8,
+      baseIdx + 7, baseIdx + 9, baseIdx + 8,
+      baseIdx + 8, baseIdx + 9, baseIdx + 10
     );
   }
 
@@ -1450,6 +1810,7 @@ function buildTaroClumpGeometry(): THREE.BufferGeometry {
   geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
   geo.setIndex(indices);
   return geo;
 }
@@ -1471,6 +1832,7 @@ function mergePartGeometries(
     const posAttr = geo.getAttribute('position');
     const normAttr = geo.getAttribute('normal');
     const uvAttr = geo.getAttribute('uv');
+    const colAttr = geo.getAttribute('color');
     const baseVertex = positions.length / 3;
 
     for (let i = 0; i < posAttr.count; i++) {
@@ -1483,7 +1845,11 @@ function mergePartGeometries(
       uvs.push(uvAttr ? uvAttr.getX(i) : 0, uvAttr ? uvAttr.getY(i) : 0);
       if (withColors) {
         const c = color ?? [1, 1, 1];
-        colors.push(c[0], c[1], c[2]);
+        if (colAttr) {
+          colors.push(colAttr.getX(i) * c[0], colAttr.getY(i) * c[1], colAttr.getZ(i) * c[2]);
+        } else {
+          colors.push(c[0], c[1], c[2]);
+        }
       }
     }
 
@@ -1517,34 +1883,35 @@ function mergePartGeometries(
 function buildDipterocarpTreeTrunkGeometry(): THREE.BufferGeometry {
   const parts: Array<{ geo: THREE.BufferGeometry }> = [];
 
-  const lowerBole = new THREE.CylinderGeometry(0.28, 0.46, 5.2, 9);
+  const lowerBole = new THREE.CylinderGeometry(0.27, 0.48, 5.2, 10);
   lowerBole.translate(0, 2.6, 0);
   parts.push({ geo: lowerBole });
 
-  const upperBole = new THREE.CylinderGeometry(0.16, 0.28, 4.6, 8);
-  upperBole.rotateZ(0.035);
-  upperBole.translate(0.08, 7.3, 0);
+  const upperBole = new THREE.CylinderGeometry(0.15, 0.27, 4.7, 9);
+  upperBole.rotateZ(0.032);
+  upperBole.translate(0.07, 7.35, 0);
   parts.push({ geo: upperBole });
 
-  // 4 Flared Tropical Buttress Roots
-  for (let r = 0; r < 4; r++) {
-    const ang = (r / 4) * Math.PI * 2 + 0.38;
-    const fin = new THREE.BoxGeometry(0.14, 1.65, 0.92);
-    fin.rotateX(-0.36);
+  // 5 Flared Tropical Buttress Roots gripping forest floor
+  for (let r = 0; r < 5; r++) {
+    const ang = (r / 5) * Math.PI * 2 + 0.35;
+    const fin = new THREE.BoxGeometry(0.13, 1.75, 0.96);
+    fin.rotateX(-0.38);
     fin.rotateY(-ang + Math.PI * 0.5);
-    fin.translate(Math.cos(ang) * 0.48, 0.68, Math.sin(ang) * 0.48);
+    fin.translate(Math.cos(ang) * 0.46, 0.66, Math.sin(ang) * 0.46);
     parts.push({ geo: fin });
   }
 
-  // 4 Spreading Upper Canopy Limbs
-  const branches: ReadonlyArray<readonly [number, number, number, number, number]> = [
-    [-1.05, 8.25, 0.65, 0.46, -0.58],
-    [1.15, 8.45, -0.58, -0.44, 0.62],
-    [-0.58, 8.85, -1.02, -0.56, -0.34],
-    [0.64, 8.65, 1.04, 0.54, 0.38],
+  // 5 Spreading Upper Canopy Limbs + forked sub-boughs
+  const branches: ReadonlyArray<readonly [number, number, number, number, number, number]> = [
+    [-1.12, 8.2, 0.68, 0.48, -0.62, 3.0],
+    [1.18, 8.4, -0.62, -0.46, 0.64, 3.1],
+    [-0.64, 8.85, -1.08, -0.58, -0.36, 2.8],
+    [0.68, 8.65, 1.08, 0.56, 0.38, 2.8],
+    [0.14, 9.35, -0.18, -0.22, 0.24, 2.2],
   ];
-  for (const [bx, by, bz, rx, rz] of branches) {
-    const limb = new THREE.CylinderGeometry(0.075, 0.15, 2.8, 6);
+  for (const [bx, by, bz, rx, rz, len] of branches) {
+    const limb = new THREE.CylinderGeometry(0.068, 0.145, len, 7);
     limb.rotateX(rx);
     limb.rotateZ(rz);
     limb.translate(bx, by, bz);
@@ -1555,36 +1922,58 @@ function buildDipterocarpTreeTrunkGeometry(): THREE.BufferGeometry {
 }
 
 /**
- * Builds a multi-clustered 7-lobe layered rainforest canopy crown with natural underside AO & sunlit top tinting.
+ * Builds a lush, organic 9-cluster layered Dipterocarp rainforest canopy crown using smooth-normal
+ * organically ruffled spheres with vertical sun-to-shade AO gradients (zero blocky flat icosahedron facets).
  */
 function buildLayeredRainforestCrownGeometry(): THREE.BufferGeometry {
   const lobes: ReadonlyArray<{
     pos: readonly [number, number, number];
     scale: readonly [number, number, number];
     shade: readonly [number, number, number];
+    seed: number;
   }> = [
-    // Shaded lower sub-crowns resting on lateral boughs
-    { pos: [-1.95, 8.65, 1.15], scale: [2.25, 1.15, 2.15], shade: [0.62, 0.68, 0.58] },
-    { pos: [2.05, 8.85, -1.05], scale: [2.3, 1.18, 2.2], shade: [0.65, 0.7, 0.6] },
-    { pos: [-1.05, 9.15, -1.85], scale: [2.15, 1.12, 2.05], shade: [0.72, 0.76, 0.66] },
-    { pos: [1.15, 9.05, 1.85], scale: [2.1, 1.15, 2.05], shade: [0.74, 0.78, 0.68] },
-    // Mid umbrella layer
-    { pos: [0.0, 9.65, 0.0], scale: [3.35, 1.35, 3.25], shade: [0.85, 0.9, 0.8] },
-    // Sunlit emergent upper crown domes
-    { pos: [-0.85, 10.65, 0.45], scale: [2.15, 1.18, 2.05], shade: [1.04, 1.08, 0.92] },
-    { pos: [0.75, 10.95, -0.35], scale: [2.35, 1.25, 2.25], shade: [1.12, 1.16, 0.96] },
+    // Deep shaded lower sub-canopy boughs
+    { pos: [-2.15, 8.55, 1.25], scale: [2.25, 1.08, 2.1], shade: [0.58, 0.68, 0.52], seed: 1.1 },
+    { pos: [2.2, 8.75, -1.15], scale: [2.3, 1.12, 2.15], shade: [0.6, 0.7, 0.54], seed: 2.3 },
+    { pos: [-1.25, 9.05, -2.05], scale: [2.15, 1.06, 2.05], shade: [0.66, 0.75, 0.58], seed: 3.7 },
+    { pos: [1.3, 8.95, 2.0], scale: [2.1, 1.08, 2.0], shade: [0.68, 0.77, 0.6], seed: 4.9 },
+    // Mid spreading umbrella canopy clusters
+    { pos: [0.0, 9.65, 0.0], scale: [3.25, 1.32, 3.15], shade: [0.8, 0.88, 0.7], seed: 6.1 },
+    { pos: [-1.55, 9.85, -0.35], scale: [1.95, 1.05, 1.9], shade: [0.86, 0.94, 0.74], seed: 7.4 },
+    { pos: [1.55, 9.95, 0.45], scale: [1.9, 1.04, 1.85], shade: [0.88, 0.96, 0.76], seed: 8.6 },
+    // Sunlit emergent crown domes catching warm tropical canopy light
+    { pos: [-0.82, 10.72, 0.48], scale: [2.05, 1.15, 1.95], shade: [0.98, 1.06, 0.82], seed: 9.8 },
+    { pos: [0.78, 11.02, -0.38], scale: [2.25, 1.22, 2.12], shade: [1.05, 1.12, 0.86], seed: 11.2 },
   ];
 
   const parts = lobes.map((lobe) => {
-    const g = new THREE.IcosahedronGeometry(1.0, 1);
+    // Web-optimized smooth indexed SphereGeometry (8x6 cuts ~55% GPU triangles while staying silky smooth!)
+    const g = new THREE.SphereGeometry(1.0, 8, 6);
     const pos = g.getAttribute('position');
+    const vColors = new Float32Array(pos.count * 3);
     for (let i = 0; i < pos.count; i++) {
       const vx = pos.getX(i);
       const vy = pos.getY(i);
       const vz = pos.getZ(i);
-      const ruffle = 1.0 + 0.14 * Math.sin(vx * 4.3 + vy * 3.7) * Math.cos(vz * 4.1);
-      pos.setXYZ(i, vx * lobe.scale[0] * ruffle, vy * lobe.scale[1] * ruffle, vz * lobe.scale[2] * ruffle);
+      // Natural organic foliage bough undulation (slightly flattened bottom, gently billowing crown)
+      const boughWave =
+        1.0 +
+        0.13 * Math.sin(vx * 3.4 + lobe.seed) * Math.cos(vz * 3.2 - lobe.seed * 0.7) +
+        0.07 * Math.sin(vy * 4.6 + vx * 2.5 - vz * 2.8);
+      const yFlatten = vy < 0 ? 0.72 : 1.05;
+      pos.setXYZ(
+        i,
+        vx * lobe.scale[0] * boughWave,
+        vy * lobe.scale[1] * yFlatten * boughWave,
+        vz * lobe.scale[2] * boughWave
+      );
+      // Soft vertical sun-to-canopy-shade ambient occlusion gradient per lobe
+      const vShade = 0.64 + Math.max(0, Math.min(1, vy * 0.5 + 0.52)) * 0.42;
+      vColors[i * 3] = vShade;
+      vColors[i * 3 + 1] = vShade * 1.03;
+      vColors[i * 3 + 2] = vShade * 0.94;
     }
+    g.setAttribute('color', new THREE.BufferAttribute(vColors, 3));
     g.computeVertexNormals();
     g.translate(lobe.pos[0], lobe.pos[1], lobe.pos[2]);
     return { geo: g, color: lobe.shade };

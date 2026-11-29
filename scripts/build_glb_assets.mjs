@@ -409,6 +409,189 @@ class MeshPartBuilder {
   }
 
   /**
+   * Single-Mesh Seamless Smooth-Sculpted Anatomical Human Head & Neck (facing -Z).
+   * Uses continuous analytical facial sculpting (chin, tapered jawline, cheekbones, orbital eye hollows,
+   * nose bridge & tip, subtle lips, forehead, cranium) with smooth finite-difference vertex normals —
+   * zero intersecting sphere seams or bumpy artifacts!
+   */
+  addSmoothSculptedHead(radialSegs = 36, verticalSegs = 28) {
+    // Key anatomical profile stations from base of neck (v=0) to top of crown (v=1)
+    const profile = [
+      { v: 0.00, y: -0.034, cz: 0.016, rx: 0.064, rz: 0.062 }, // Base of neck / collar blend
+      { v: 0.12, y:  0.004, cz: 0.014, rx: 0.054, rz: 0.056 }, // Mid neck column
+      { v: 0.23, y:  0.036, cz: 0.004, rx: 0.054, rz: 0.062 }, // Upper throat / sub-jaw hollow
+      { v: 0.31, y:  0.058, cz: -0.010, rx: 0.062, rz: 0.076 }, // Chin & lower jaw transition
+      { v: 0.42, y:  0.086, cz: -0.008, rx: 0.075, rz: 0.086 }, // Lower face / mandible & mouth
+      { v: 0.55, y:  0.122, cz: -0.003, rx: 0.084, rz: 0.094 }, // Mid-face / cheekbones
+      { v: 0.67, y:  0.156, cz:  0.002, rx: 0.085, rz: 0.098 }, // Brow & temples
+      { v: 0.79, y:  0.192, cz:  0.008, rx: 0.081, rz: 0.096 }, // Upper forehead / parietal
+      { v: 0.90, y:  0.222, cz:  0.012, rx: 0.062, rz: 0.074 }, // Upper cranium dome
+      { v: 0.97, y:  0.239, cz:  0.013, rx: 0.028, rz: 0.034 }, // Crown near-apex
+      { v: 1.00, y:  0.244, cz:  0.013, rx: 0.004, rz: 0.005 }, // Crown apex
+    ];
+
+    const sampleProfile = (v) => {
+      if (v <= 0) return profile[0];
+      if (v >= 1) return profile[profile.length - 1];
+      let idx = 0;
+      while (idx < profile.length - 2 && profile[idx + 1].v < v) idx++;
+      const a = profile[idx];
+      const b = profile[idx + 1];
+      const tRaw = (v - a.v) / Math.max(1e-5, b.v - a.v);
+      // Smooth Hermite interpolation eliminates sharp horizontal creases between rings
+      const t = tRaw * tRaw * (3 - 2 * tRaw);
+      return {
+        y: a.y + (b.y - a.y) * t,
+        cz: a.cz + (b.cz - a.cz) * t,
+        rx: a.rx + (b.rx - a.rx) * t,
+        rz: a.rz + (b.rz - a.rz) * t,
+      };
+    };
+
+    const gauss = (val, center, sigma) => {
+      const d = (val - center) / sigma;
+      return Math.exp(-0.5 * d * d);
+    };
+
+    const evalPoint = (u, v) => {
+      // theta = 0 is +X, theta = -PI/2 (or 3*PI/2) is -Z (front of face!)
+      const theta = u * Math.PI * 2;
+      const ct = Math.cos(theta);
+      const st = Math.sin(theta);
+      const p = sampleProfile(v);
+
+      // Frontness mask (1 directly on face -Z, smoothly drops to 0 at sides/back)
+      const front = Math.max(0, -st);
+      const frontSoft = Math.pow(front, 1.35);
+
+      // Taper lower jaw smoothly toward the front chin so face isn't cylindrical
+      const jawZone = gauss(p.y, 0.078, 0.034);
+      const jawTaper = 1.0 - 0.16 * jawZone * Math.pow(Math.abs(ct), 1.4) * (0.4 + 0.6 * front);
+
+      let x = ct * p.rx * jawTaper;
+      let y = p.y;
+      let z = p.cz + st * p.rz;
+
+      if (front > 0.01) {
+        // 1. Subtle gentle chin projection + smooth under-jaw throat curve
+        const chin = gauss(x, 0, 0.028) * gauss(y, 0.062, 0.015) * frontSoft;
+        const underChin = gauss(x, 0, 0.036) * gauss(y, 0.044, 0.011) * frontSoft;
+        z -= chin * 0.0085;
+        z += underChin * 0.0075;
+
+        // 2. Smooth subtle upper & lower lip contour with faint parting line
+        const lipWidth = gauss(x, 0, 0.021);
+        const upperLip = lipWidth * gauss(y, 0.088, 0.0065) * frontSoft;
+        const mouthLine = gauss(x, 0, 0.020) * gauss(y, 0.0825, 0.0032) * frontSoft;
+        const lowerLip = gauss(x, 0, 0.018) * gauss(y, 0.0775, 0.006) * frontSoft;
+        z -= (upperLip * 0.0046 + lowerLip * 0.0042 - mouthLine * 0.0028);
+
+        // 3. Sculpted natural nose bridge, ridge & gentle tip (no harsh boxy beak)
+        const noseBridge =
+          gauss(x, 0, 0.0105 + Math.max(0, 0.135 - y) * 0.12) *
+          gauss(y, 0.124, 0.019) *
+          frontSoft;
+        const noseTip = gauss(x, 0, 0.0125) * gauss(y, 0.111, 0.009) * frontSoft;
+        const nostrilAlar =
+          (gauss(x, -0.012, 0.0065) + gauss(x, 0.012, 0.0065)) *
+          gauss(y, 0.109, 0.0065) *
+          frontSoft;
+        z -= noseBridge * 0.0135 + noseTip * 0.0075 + nostrilAlar * 0.0035;
+
+        // 4. Gentle recessed orbital eye sockets so eyes sit naturally inside the skull
+        const eyeOrbit =
+          (gauss(x, -0.031, 0.016) + gauss(x, 0.031, 0.016)) *
+          gauss(y, 0.139, 0.011) *
+          frontSoft;
+        z += eyeOrbit * 0.0072;
+
+        // 5. Soft brow arch & natural zygomatic cheekbones
+        const browArch = gauss(x, 0, 0.056) * gauss(y, 0.156, 0.0095) * frontSoft;
+        const cheekBone =
+          (gauss(x, -0.044, 0.022) + gauss(x, 0.044, 0.022)) *
+          gauss(y, 0.118, 0.018) *
+          frontSoft;
+        z -= browArch * 0.0048 + cheekBone * 0.0042;
+      }
+
+      // Subtle cranial occipital rounding at the back of the head (+Z)
+      const back = Math.max(0, st);
+      z += back * gauss(y, 0.155, 0.042) * 0.006;
+
+      return [x, y, z];
+    };
+
+    const gridPts = [];
+    for (let iv = 0; iv <= verticalSegs; iv++) {
+      const v = iv / verticalSegs;
+      const row = [];
+      for (let iu = 0; iu <= radialSegs; iu++) {
+        const u = iu / radialSegs;
+        row.push(evalPoint(u, v));
+      }
+      gridPts.push(row);
+    }
+
+    const vertGrid = [];
+    for (let iv = 0; iv <= verticalSegs; iv++) {
+      const v = iv / verticalSegs;
+      const row = [];
+      const ivPrev = Math.max(0, iv - 1);
+      const ivNext = Math.min(verticalSegs, iv + 1);
+      for (let iu = 0; iu <= radialSegs; iu++) {
+        const u = iu / radialSegs;
+        const iuPrev = (iu - 1 + radialSegs) % radialSegs;
+        const iuNext = (iu + 1) % radialSegs;
+
+        const pt = gridPts[iv][iu];
+        const pL = gridPts[iv][iuPrev];
+        const pR = gridPts[iv][iuNext];
+        const pD = gridPts[ivPrev][iu];
+        const pU = gridPts[ivNext][iu];
+
+        // Tangent vectors along increasing u (tu) and increasing v (tv)
+        const tux = pR[0] - pL[0], tuy = pR[1] - pL[1], tuz = pR[2] - pL[2];
+        const tvx = pU[0] - pD[0], tvy = pU[1] - pD[1], tvz = pU[2] - pD[2];
+
+        // Outward smooth surface normal = tv x tu (oriented outward from head center)
+        let nx = tvy * tuz - tvz * tuy;
+        let ny = tvz * tux - tvx * tuz;
+        let nz = tvx * tuy - tvy * tux;
+        if (iv === verticalSegs) {
+          nx = 0; ny = 1; nz = 0;
+        } else {
+          // Ensure normal points outward from head centerline (0, pt[1], 0.005)
+          const ox = pt[0];
+          const oy = iv > verticalSegs * 0.75 ? pt[1] - 0.14 : 0;
+          const oz = pt[2] - 0.005;
+          if (nx * ox + ny * oy + nz * oz < 0) {
+            nx = -nx; ny = -ny; nz = -nz;
+          }
+        }
+        row.push(this.pushVertex(pt[0], pt[1], pt[2], nx, ny, nz, u * 1.5, v * 1.5));
+      }
+      vertGrid.push(row);
+    }
+
+    for (let iv = 0; iv < verticalSegs; iv++) {
+      for (let iu = 0; iu < radialSegs; iu++) {
+        const a = vertGrid[iv][iu];
+        const b = vertGrid[iv][iu + 1];
+        const c = vertGrid[iv + 1][iu + 1];
+        const d = vertGrid[iv + 1][iu];
+        this.pushAlignedTriangle(a, d, c);
+        this.pushAlignedTriangle(a, c, b);
+      }
+    }
+
+    // Bottom neck cap
+    const baseCenter = this.pushVertex(0, -0.034, 0.016, 0, -1, 0, 0.5, 0.5);
+    for (let iu = 0; iu < radialSegs; iu++) {
+      this.pushAlignedTriangle(baseCenter, vertGrid[0][iu], vertGrid[0][iu + 1]);
+    }
+  }
+
+  /**
    * Smooth Organic Lofted Forearm/Barrel along Z-axis!
    */
   addLoftedZ(sections, radialSegs = 14, capEnds = true) {
@@ -448,6 +631,87 @@ class MeshPartBuilder {
         for (let j = 0; j < radialSegs; j++) {
           this.pushAlignedTriangle(cIdx, ring[j], ring[j + 1]);
         }
+      }
+    }
+  }
+
+  /**
+   * Smooth 3D Tube/Forearm/Finger Loft with perpendicular cross-sections along any 3D curve!
+   */
+  addLoftedPath(sections, radialSegs = 14, capEnds = true) {
+    if (sections.length < 2) return;
+    const rings = [];
+    const tangents = [];
+    for (let s = 0; s < sections.length; s++) {
+      const prev = sections[Math.max(0, s - 1)];
+      const next = sections[Math.min(sections.length - 1, s + 1)];
+      let tx = next.x - prev.x;
+      let ty = next.y - prev.y;
+      let tz = next.z - prev.z;
+      const tLen = Math.hypot(tx, ty, tz) || 1;
+      tx /= tLen; ty /= tLen; tz /= tLen;
+      tangents.push([tx, ty, tz]);
+
+      // Build stable orthonormal basis (right, up) perpendicular to tangent
+      const refY = Math.abs(ty) > 0.92 ? [1, 0, 0] : [0, 1, 0];
+      // right = refY x tangent
+      let rx = refY[1] * tz - refY[2] * ty;
+      let ry = refY[2] * tx - refY[0] * tz;
+      let rz = refY[0] * ty - refY[1] * tx;
+      const rLen = Math.hypot(rx, ry, rz) || 1;
+      rx /= rLen; ry /= rLen; rz /= rLen;
+      // up = tangent x right
+      let ux = ty * rz - tz * ry;
+      let uy = tz * rx - tx * rz;
+      let uz = tx * ry - ty * rx;
+
+      const roll = sections[s].roll || 0;
+      if (roll !== 0) {
+        const cr = Math.cos(roll), sr = Math.sin(roll);
+        const nrx = rx * cr + ux * sr, nry = ry * cr + uy * sr, nrz = rz * cr + uz * sr;
+        const nux = -rx * sr + ux * cr, nuy = -ry * sr + uy * cr, nuz = -rz * sr + uz * cr;
+        rx = nrx; ry = nry; rz = nrz;
+        ux = nux; uy = nuy; uz = nuz;
+      }
+
+      const sec = sections[s];
+      const v = s / (sections.length - 1);
+      const row = [];
+      for (let j = 0; j <= radialSegs; j++) {
+        const u = j / radialSegs;
+        const theta = u * Math.PI * 2;
+        const ct = Math.cos(theta);
+        const st = Math.sin(theta);
+        const px = sec.x + rx * (ct * sec.rx) + ux * (st * sec.ry);
+        const py = sec.y + ry * (ct * sec.rx) + uy * (st * sec.ry);
+        const pz = sec.z + rz * (ct * sec.rx) + uz * (st * sec.ry);
+        const nx = rx * (ct / Math.max(0.005, sec.rx)) + ux * (st / Math.max(0.005, sec.ry));
+        const ny = ry * (ct / Math.max(0.005, sec.rx)) + uy * (st / Math.max(0.005, sec.ry));
+        const nz = rz * (ct / Math.max(0.005, sec.rx)) + uz * (st / Math.max(0.005, sec.ry));
+        row.push(this.pushVertex(px, py, pz, nx, ny, nz, u * 2.0, v * 2.0));
+      }
+      rings.push(row);
+    }
+
+    for (let s = 0; s < sections.length - 1; s++) {
+      for (let j = 0; j < radialSegs; j++) {
+        const a = rings[s][j], b = rings[s][j + 1];
+        const c = rings[s + 1][j + 1], d = rings[s + 1][j];
+        this.pushAlignedTriangle(a, d, c);
+        this.pushAlignedTriangle(a, c, b);
+      }
+    }
+
+    if (capEnds) {
+      const startT = tangents[0];
+      const endT = tangents[tangents.length - 1];
+      const s0 = sections[0];
+      const s1 = sections[sections.length - 1];
+      const c0 = this.pushVertex(s0.x, s0.y, s0.z, -startT[0], -startT[1], -startT[2], 0.5, 0.5);
+      const c1 = this.pushVertex(s1.x, s1.y, s1.z, endT[0], endT[1], endT[2], 0.5, 0.5);
+      for (let j = 0; j < radialSegs; j++) {
+        this.pushAlignedTriangle(c0, rings[0][j], rings[0][j + 1]);
+        this.pushAlignedTriangle(c1, rings[rings.length - 1][j], rings[rings.length - 1][j + 1]);
       }
     }
   }
@@ -1535,94 +1799,70 @@ function buildM79GrenadeLauncher() {
 }
 
 // ============================================================================
-// 4. Organic Smooth-Normal 3D Human Soldiers (Myanmar Army & EAO)
+// 4. Anatomically Proportioned Realistic 3D Infantry Soldiers (Myanmar Army & EAO)
 //    + Articulated First-Person Human Arms & Hands Rig
 // ============================================================================
-function buildHumanHeadParts(headSkin, headHair, headEye, headSclera, headWarPaint) {
-  // Muscular sternocleidomastoid neck lofted smoothly into clenched jaw & 3D human cranium
-  headSkin.addLoftedLimb([
-    { x: 0, y: -0.025, z: 0.015, rx: 0.068, rz: 0.068 },
-    { x: 0, y: 0.028, z: 0.01, rx: 0.058, rz: 0.059 },
-    { x: 0, y: 0.068, z: -0.012, rx: 0.08, rz: 0.092 },
-    { x: 0, y: 0.115, z: -0.008, rx: 0.096, rz: 0.108 },
-    { x: 0, y: 0.165, z: 0.0, rx: 0.098, rz: 0.11 },
-    { x: 0, y: 0.215, z: 0.008, rx: 0.078, rz: 0.088 },
-    { x: 0, y: 0.246, z: 0.012, rx: 0.036, rz: 0.04 },
-  ], 20, true);
+function buildHumanHeadParts(headSkin, headHair, headEye, headSclera, _headWarPaint) {
+  // Web-optimized single seamless smooth-sculpted anatomical human head & neck (22x16 continuous smooth normals — 65% fewer triangles!)
+  headSkin.addSmoothSculptedHead(22, 16);
 
-  // Intense Real War-Face Anatomy: Heavy furrowed brow scowl, recessed eye sockets, sharp jaw & cheekbones
-  headSkin.addChamferBox(-0.032, 0.157, -0.098, 0.046, 0.014, 0.024, 0.004, 0.08, 0.12, -0.18); // Scowling brow L
-  headSkin.addChamferBox(0.032, 0.157, -0.098, 0.046, 0.014, 0.024, 0.004, 0.08, -0.12, 0.18);  // Scowling brow R
-  headSkin.addEllipsoid(0, 0.065, -0.086, 0.04, 0.027, 0.032, 8, 12);   // Strong clenched chin
-  headSkin.addEllipsoid(-0.058, 0.084, -0.052, 0.028, 0.026, 0.034, 8, 12); // Masseter jaw muscle L
-  headSkin.addEllipsoid(0.058, 0.084, -0.052, 0.028, 0.026, 0.034, 8, 12);  // Masseter jaw muscle R
-  headSkin.addEllipsoid(-0.056, 0.116, -0.08, 0.035, 0.028, 0.028, 8, 12);  // High cheekbone L
-  headSkin.addEllipsoid(0.056, 0.116, -0.08, 0.035, 0.028, 0.028, 8, 12);   // High cheekbone R
-  headSkin.addChamferBox(0, 0.128, -0.109, 0.022, 0.045, 0.029, 0.008, -0.22, 0, 0); // Sharp nose bridge
-  headSkin.addEllipsoid(0, 0.109, -0.119, 0.019, 0.014, 0.016, 8, 12);  // Nose tip & flared nostrils
-  headSkin.addChamferBox(0, 0.088, -0.103, 0.038, 0.011, 0.016, 0.004); // Grimacing set mouth/lips
-  headSkin.addEllipsoid(-0.098, 0.128, 0.004, 0.018, 0.032, 0.022, 8, 12); // Human Ear L
-  headSkin.addEllipsoid(0.098, 0.128, 0.004, 0.018, 0.032, 0.022, 8, 12);  // Human Ear R
+  // Subtle tucked human ears blended naturally at temple sides
+  headSkin.addEllipsoid(-0.083, 0.128, 0.009, 0.0095, 0.023, 0.014, 7, 10);
+  headSkin.addEllipsoid(0.083, 0.128, 0.009, 0.0095, 0.023, 0.014, 7, 10);
 
-  // Tactical Combat Camo War-Paint Stripes (Cheekbone slashes, nose anti-glare & jaw grit!)
-  if (headWarPaint) {
-    headWarPaint.addChamferBox(-0.054, 0.118, -0.096, 0.044, 0.009, 0.012, 0.002, 0.12, 0.42, -0.22);
-    headWarPaint.addChamferBox(-0.052, 0.103, -0.094, 0.04, 0.008, 0.012, 0.002, 0.12, 0.42, -0.22);
-    headWarPaint.addChamferBox(0.054, 0.118, -0.096, 0.044, 0.009, 0.012, 0.002, 0.12, -0.42, 0.22);
-    headWarPaint.addChamferBox(0.052, 0.103, -0.094, 0.04, 0.008, 0.012, 0.002, 0.12, -0.42, 0.22);
-    headWarPaint.addChamferBox(0, 0.126, -0.118, 0.024, 0.012, 0.008, 0.002, -0.2, 0, 0); // Nose anti-glare stripe
-    headWarPaint.addEllipsoid(0, 0.068, -0.088, 0.041, 0.022, 0.028, 8, 12, -1, 0.3);     // Combat stubble / jaw grit
-  }
+  // Clean natural eyes nestled flush inside the sculpted orbital hollows (zero bulging balls)
+  headSclera.addEllipsoid(-0.031, 0.139, -0.0842, 0.0112, 0.0048, 0.0055, 6, 8);
+  headSclera.addEllipsoid(0.031, 0.139, -0.0842, 0.0112, 0.0048, 0.0055, 6, 8);
+  headEye.addEllipsoid(-0.031, 0.139, -0.0886, 0.005, 0.0048, 0.0024, 6, 8);
+  headEye.addEllipsoid(0.031, 0.139, -0.0886, 0.005, 0.0048, 0.0024, 6, 8);
 
-  // Intense Piercing Eyes + Angled Furrowed Eyebrows + Hairline
-  headSclera.addEllipsoid(-0.035, 0.143, -0.099, 0.015, 0.0085, 0.009, 8, 12);
-  headSclera.addEllipsoid(0.035, 0.143, -0.099, 0.015, 0.0085, 0.009, 8, 12);
-  headEye.addEllipsoid(-0.035, 0.143, -0.105, 0.008, 0.008, 0.005, 8, 10);
-  headEye.addEllipsoid(0.035, 0.143, -0.105, 0.008, 0.008, 0.005, 8, 10);
-  headHair.addChamferBox(-0.034, 0.159, -0.106, 0.038, 0.008, 0.012, 0.002, 0, 0.08, -0.19);
-  headHair.addChamferBox(0.034, 0.159, -0.106, 0.038, 0.008, 0.012, 0.002, 0, -0.08, 0.19);
-  headHair.addEllipsoid(0, 0.158, 0.018, 0.101, 0.104, 0.108, 12, 18, 0.02, 1.0);
+  // Slim natural contoured eyebrows hugging the sculpted brow arch
+  headHair.addEllipsoid(-0.031, 0.1535, -0.0915, 0.0175, 0.003, 0.0042, 6, 8);
+  headHair.addEllipsoid(0.031, 0.1535, -0.0915, 0.0175, 0.003, 0.0042, 6, 8);
+
+  // Clean short military-cropped dark hair conforming seamlessly to upper/back cranium
+  headHair.addEllipsoid(0, 0.166, 0.014, 0.0865, 0.082, 0.095, 10, 14, 0.1, 1.0);
+  headHair.addEllipsoid(0, 0.132, 0.024, 0.083, 0.056, 0.082, 8, 12, -0.18, 0.62);
 }
 
 /**
- * Multi-Joint 11-Bone Rigged 3D Human Character Builder with 4 Distinct Role Variations per Faction!
- * Roles: 'RIFLEMAN' | 'HEAVY' | 'SQUAD_LEADER' | 'SUPPORT'
+ * Multi-Joint 11-Bone Rigged 3D Real-Proportion Human Infantry Builder with 5 Distinct Tactical Roles!
+ * Roles: 'RIFLEMAN' | 'HEAVY' | 'SQUAD_LEADER' | 'SUPPORT' | 'AIR_FORCE'
  * Hierarchy:
  *   Pelvis (y=0.94)
- *     ├─ Torso (+ Role Backpack, Tactical Vest, Belt, Pouches)
- *     │   ├─ Head (Southeast Asian face + Role Helmet/Cap/Boonie + Comms/Glasses)
- *     │   ├─ LeftArm (Shoulder) -> LeftForeArm (Elbow + Gloved Hand)
- *     │   └─ RightArm (Shoulder) -> RightForeArm (Elbow + Gloved Hand + Role Weapon)
- *     ├─ LeftLeg (Hip) -> LeftShin (Knee + Calf + Boot)
- *     └─ RightLeg (Hip) -> RightShin (Knee + Calf + Boot)
+ *     ├─ Torso (+ Contoured Plate Carrier, MOLLE Mag Pouches, Radio, Battle Belt, Assault Pack)
+ *     │   ├─ Head (Realistic human anatomy + MICH/FAST/Boonie/Patrol Cap + Tactical Eye-Pro/Comms)
+ *     │   ├─ LeftArm (Deltoid + Bloused Sleeve + Small Subdued Patch) -> LeftForeArm (Gloved Support Hand)
+ *     │   └─ RightArm (Deltoid + Bloused Sleeve) -> RightForeArm (Gloved Grip Hand + Detailed Role Weapon)
+ *     ├─ LeftLeg (Athletic Thigh + Cargo Pocket) -> LeftShin (Contoured Kneepad + Bloused Calf + Jungle Boot)
+ *     └─ RightLeg (Athletic Thigh + Drop Holster) -> RightShin (Contoured Kneepad + Bloused Calf + Jungle Boot)
  */
 function buildHumanSoldierRole(faction, role, outFile) {
   const isTatmadaw = faction === 'TATMADAW';
   const s = new GlbSceneBuilder();
 
-  // Slight Southeast Asian natural skin tone variation across roles
   const skinShift = role === 'SQUAD_LEADER' ? -0.025 : role === 'SUPPORT' ? 0.02 : 0;
   const skinMat = s.addMaterial(
     'HumanSkin',
-    [0.7 + skinShift, 0.51 + skinShift * 0.8, 0.37 + skinShift * 0.6, 1.0],
-    0.03,
-    0.58
+    [0.68 + skinShift, 0.49 + skinShift * 0.8, 0.36 + skinShift * 0.6, 1.0],
+    0.02,
+    0.66
   );
   const isAirForce = !isTatmadaw && role === 'AIR_FORCE';
-  const darkHairMat = s.addMaterial('HairAndEyes', [0.07, 0.06, 0.06, 1.0], 0.08, 0.78);
-  const eyeWhiteMat = s.addMaterial('EyeSclera', [0.92, 0.91, 0.89, 1.0], 0.05, 0.32);
+  const darkHairMat = s.addMaterial('HairAndEyes', [0.06, 0.055, 0.055, 1.0], 0.04, 0.86);
+  const eyeWhiteMat = s.addMaterial('EyeSclera', [0.84, 0.82, 0.79, 1.0], 0.02, 0.42);
   const warPaintMat = s.addMaterial(
     'CombatWarPaint',
-    isTatmadaw ? [0.12, 0.17, 0.1, 1.0] : [0.09, 0.12, 0.09, 1.0],
-    0.04,
-    0.88
+    [0.24, 0.18, 0.14, 1.0],
+    0.02,
+    0.9
   );
-  const fpvVisorMat = s.addMaterial(
-    'FPVDroneVisor',
-    [0.08, 0.32, 0.44, 1.0],
-    0.75,
-    0.15,
-    [0.06, 0.42, 0.58]
+  const goggleLensMat = s.addMaterial(
+    isAirForce ? 'FPVDroneVisor' : 'BallisticLens',
+    isAirForce ? [0.07, 0.22, 0.3, 1.0] : [0.05, 0.06, 0.07, 1.0],
+    0.72,
+    0.16,
+    isAirForce ? [0.03, 0.2, 0.28] : undefined
   );
   const uniformMat = s.addMaterial(
     isAirForce
@@ -1630,62 +1870,62 @@ function buildHumanSoldierRole(faction, role, outFile) {
       : isTatmadaw
         ? 'TatmadawCamoUniform'
         : 'EAOCamoUniform',
-    isAirForce ? [0.16, 0.23, 0.31, 1.0] : [0.88, 0.9, 0.86, 1.0],
-    0.06,
-    0.8
+    isAirForce ? [0.18, 0.23, 0.28, 1.0] : [0.86, 0.88, 0.84, 1.0],
+    0.02,
+    0.88
   );
   const vestMat = s.addMaterial(
     isTatmadaw ? 'OliveWebbingRig' : 'EAOTacticalRig',
     isTatmadaw
-      ? [0.19, 0.28, 0.15, 1.0]
+      ? [0.18, 0.24, 0.14, 1.0]
       : isAirForce
-        ? [0.14, 0.18, 0.22, 1.0]
+        ? [0.15, 0.18, 0.21, 1.0]
         : role === 'RIFLEMAN' || role === 'SUPPORT'
-          ? [0.42, 0.36, 0.25, 1.0]
-          : [0.18, 0.2, 0.17, 1.0],
-    0.08,
-    0.74
+          ? [0.36, 0.31, 0.22, 1.0]
+          : [0.17, 0.19, 0.16, 1.0],
+    0.04,
+    0.84
   );
   const packMat = s.addMaterial(
     'TacticalBackpack',
-    isTatmadaw ? [0.17, 0.25, 0.14, 1.0] : isAirForce ? [0.18, 0.24, 0.28, 1.0] : [0.34, 0.3, 0.21, 1.0],
-    0.06,
-    0.82
+    isTatmadaw ? [0.16, 0.21, 0.13, 1.0] : isAirForce ? [0.17, 0.21, 0.24, 1.0] : [0.3, 0.26, 0.19, 1.0],
+    0.03,
+    0.88
   );
   const gloveMat = s.addMaterial(
     'TacticalGloves',
-    isTatmadaw ? [0.16, 0.2, 0.14, 1.0] : isAirForce ? [0.15, 0.18, 0.22, 1.0] : [0.52, 0.44, 0.32, 1.0],
-    0.05,
-    0.76
+    isTatmadaw ? [0.14, 0.17, 0.12, 1.0] : isAirForce ? [0.14, 0.16, 0.19, 1.0] : [0.38, 0.33, 0.25, 1.0],
+    0.04,
+    0.84
   );
   const headgearMat = s.addMaterial(
     isTatmadaw ? 'PASGTOliveHelmet' : isAirForce ? 'EAOAirFlightHelmet' : 'JungleBoonieHat',
     isTatmadaw
-      ? [0.2, 0.29, 0.16, 1.0]
+      ? [0.2, 0.26, 0.15, 1.0]
       : isAirForce
-        ? [0.17, 0.25, 0.34, 1.0]
+        ? [0.16, 0.21, 0.27, 1.0]
         : role === 'SUPPORT'
-          ? [0.54, 0.48, 0.36, 1.0]
-          : [0.85, 0.88, 0.84, 1.0],
-    isTatmadaw || role === 'SUPPORT' || isAirForce ? 0.28 : 0.04,
-    0.52
+          ? [0.42, 0.38, 0.29, 1.0]
+          : [0.82, 0.84, 0.8, 1.0],
+    isTatmadaw || role === 'SUPPORT' || isAirForce ? 0.14 : 0.02,
+    isTatmadaw || role === 'SUPPORT' || isAirForce ? 0.68 : 0.88
   );
   const badgeMat = s.addMaterial(
     isTatmadaw ? 'MyanmarFlagPatch' : 'EaoFlagPatch',
-    [1.0, 1.0, 1.0, 1.0],
-    0.08,
-    0.58
+    [0.72, 0.72, 0.68, 1.0],
+    0.02,
+    0.9
   );
-  const bootMat = s.addMaterial('JungleBoots', [0.11, 0.11, 0.115, 1.0], 0.18, 0.6);
-  const gunSteelMat = s.addMaterial('RifleSteel', [0.12, 0.13, 0.15, 1.0], 0.88, 0.34);
+  const bootMat = s.addMaterial('JungleBoots', [0.1, 0.095, 0.09, 1.0], 0.14, 0.68);
+  const gunSteelMat = s.addMaterial('RifleSteel', [0.12, 0.13, 0.145, 1.0], 0.86, 0.36);
   const rifleFurnitureMat = s.addMaterial(
     'RifleHandguard',
-    isTatmadaw ? [0.25, 0.2, 0.14, 1.0] : [0.42, 0.19, 0.1, 1.0],
-    0.1,
-    0.64
+    isTatmadaw ? [0.22, 0.18, 0.13, 1.0] : [0.36, 0.18, 0.1, 1.0],
+    0.08,
+    0.68
   );
 
-  // 1. Head + Real War-Face Paint + Role-Specific Headgear (including EAO-Exclusive Air Force Flight/FPV Helmet!)
+  // 1. Anatomically Sculpted Head + Realistic Military Headgear & Tactical Eyewear/Comms
   const hSkin = new MeshPartBuilder();
   const hHair = new MeshPartBuilder();
   const hEye = new MeshPartBuilder();
@@ -1698,61 +1938,111 @@ function buildHumanSoldierRole(faction, role, outFile) {
 
   if (isTatmadaw) {
     if (role === 'SQUAD_LEADER') {
-      // Tactical Patrol Cap + Comms Headset & Boom Mic
-      hHat.addCylinder(0, 0.195, 0.005, 0.102, 0.1, 0.065, 18, 'y');
-      hHat.addChamferBox(0, 0.172, -0.115, 0.135, 0.012, 0.068, 0.004, 0.15, 0, 0);
-      hGear.addCylinder(-0.106, 0.13, 0.004, 0.028, 0.028, 0.026, 12, 'x');
-      hGear.addCylinder(0.106, 0.13, 0.004, 0.028, 0.028, 0.026, 12, 'x');
-      hGear.addChamferBox(-0.065, 0.095, -0.075, 0.008, 0.008, 0.09, 0.002, 0.15, -0.45, 0);
+      // Contoured Military Field Patrol Cap + ComTac Tactical Headset & Boom Mic
+      hHat.addLoftedLimb([
+        { x: 0, y: 0.165, z: 0.008, rx: 0.094, rz: 0.106 },
+        { x: 0, y: 0.195, z: 0.008, rx: 0.095, rz: 0.105 },
+        { x: 0, y: 0.232, z: 0.01, rx: 0.086, rz: 0.095 },
+        { x: 0, y: 0.244, z: 0.01, rx: 0.056, rz: 0.062 },
+      ], 18, true);
+      // Naturally curved visor brim
+      hHat.addChamferBox(0, 0.172, -0.116, 0.126, 0.009, 0.068, 0.003, 0.16, 0, 0);
+      hGear.addCylinder(-0.096, 0.132, 0.008, 0.025, 0.025, 0.022, 12, 'x');
+      hGear.addCylinder(0.096, 0.132, 0.008, 0.025, 0.025, 0.022, 12, 'x');
+      hGear.addChamferBox(-0.058, 0.092, -0.072, 0.006, 0.006, 0.088, 0.002, 0.16, -0.46, 0);
+      // Wraparound dark tactical eye-pro glasses
+      hVisor.addChamferBox(0, 0.141, -0.099, 0.114, 0.021, 0.014, 0.004);
     } else {
-      // PASGT Military Helmet + Chinstrap (+ Ballistic Goggles on Heavy!)
-      hHat.addEllipsoid(0, 0.178, 0.008, 0.118, 0.098, 0.126, 14, 20, -0.1, 1.0);
-      hHat.addChamferBox(0, 0.168, -0.112, 0.18, 0.02, 0.035, 0.006, -0.2, 0, 0);
-      hGear.addChamferBox(-0.088, 0.096, -0.025, 0.009, 0.095, 0.013, 0.002, 0.25, 0, -0.18);
-      hGear.addChamferBox(0.088, 0.096, -0.025, 0.009, 0.095, 0.013, 0.002, 0.25, 0, 0.18);
+      // Realistic Multi-Ring MICH / PASGT Ballistic Combat Helmet + Scrim Band + NVG Shroud + Y-Chinstrap
+      hHat.addLoftedLimb([
+        { x: 0, y: 0.132, z: 0.024, rx: 0.108, rz: 0.116 }, // Rear nape & ear flare
+        { x: 0, y: 0.166, z: 0.008, rx: 0.11, rz: 0.122 },  // Main helmet rim
+        { x: 0, y: 0.205, z: 0.01, rx: 0.102, rz: 0.112 },  // Dome curve
+        { x: 0, y: 0.242, z: 0.012, rx: 0.076, rz: 0.084 },
+        { x: 0, y: 0.26, z: 0.012, rx: 0.032, rz: 0.036 },
+      ], 20, true);
+      // Slight sculpted brow peak
+      hHat.addChamferBox(0, 0.17, -0.108, 0.155, 0.014, 0.028, 0.005, -0.18, 0, 0);
+      // Matte dark elastic helmet band + low-profile NVG shroud on brow (NO bright forehead flag!)
+      hGear.addCylinder(0, 0.182, 0.01, 0.111, 0.109, 0.018, 20, 'y');
+      hGear.addChamferBox(0, 0.194, -0.116, 0.034, 0.034, 0.014, 0.003);
+      // Realistic Y-chinstrap hugging the jaw
+      hGear.addChamferBox(-0.082, 0.104, -0.02, 0.008, 0.088, 0.011, 0.002, 0.24, 0, -0.16);
+      hGear.addChamferBox(0.082, 0.104, -0.02, 0.008, 0.088, 0.011, 0.002, 0.24, 0, 0.16);
+      // Ballistic goggles resting on helmet brow (HEAVY/SUPPORT) or tactical eye-pro on face
       if (role === 'HEAVY') {
-        hGear.addChamferBox(0, 0.195, -0.115, 0.155, 0.038, 0.032, 0.008);
+        hGear.addChamferBox(0, 0.202, -0.114, 0.14, 0.036, 0.028, 0.008);
+        hVisor.addChamferBox(0, 0.202, -0.128, 0.124, 0.024, 0.008, 0.003);
+      } else {
+        hVisor.addChamferBox(0, 0.141, -0.098, 0.112, 0.02, 0.012, 0.004);
       }
     }
   } else {
     if (isAirForce) {
-      // EAO-ONLY Air Force / UAV Bomber Specialist Flight Helmet + Illuminated FPV Drone Goggles + Dual Antennas!
-      hHat.addEllipsoid(0, 0.18, 0.008, 0.118, 0.098, 0.125, 14, 20, -0.12, 1.0);
-      hGear.addChamferBox(0, 0.146, -0.114, 0.152, 0.044, 0.042, 0.008); // FPV Goggle Housing
-      hVisor.addChamferBox(0, 0.146, -0.136, 0.138, 0.03, 0.008, 0.003);  // Glowing Cyan FPV Telemetry Visor
-      hGear.addCylinder(-0.055, 0.23, -0.11, 0.004, 0.003, 0.11, 8, 'y'); // Left FPV Patch/Cloverleaf Antenna
-      hGear.addCylinder(0.055, 0.23, -0.11, 0.004, 0.003, 0.11, 8, 'y');  // Right FPV Antenna
-      hGear.addCylinder(-0.11, 0.13, 0.004, 0.032, 0.032, 0.028, 12, 'x'); // Flight Ear-Cups
-      hGear.addCylinder(0.11, 0.13, 0.004, 0.032, 0.032, 0.028, 12, 'x');
-      hGear.addCylinder(0, 0.068, -0.105, 0.038, 0.032, 0.045, 12, 'z');  // Aviator Oxygen/Comms Mask
+      // EAO Tactical UAV Specialist Bump Helmet + Compact FPV Goggles + Dual Micro-Antennas
+      hHat.addLoftedLimb([
+        { x: 0, y: 0.152, z: 0.014, rx: 0.106, rz: 0.116 },
+        { x: 0, y: 0.192, z: 0.01, rx: 0.102, rz: 0.112 },
+        { x: 0, y: 0.236, z: 0.012, rx: 0.076, rz: 0.084 },
+        { x: 0, y: 0.256, z: 0.012, rx: 0.03, rz: 0.034 },
+      ], 20, true);
+      hGear.addChamferBox(0, 0.142, -0.104, 0.136, 0.038, 0.036, 0.008);
+      hVisor.addChamferBox(0, 0.142, -0.122, 0.12, 0.025, 0.008, 0.003);
+      hGear.addCylinder(-0.048, 0.225, -0.098, 0.0035, 0.0025, 0.1, 8, 'y');
+      hGear.addCylinder(0.048, 0.225, -0.098, 0.0035, 0.0025, 0.1, 8, 'y');
+      hGear.addCylinder(-0.098, 0.132, 0.008, 0.026, 0.026, 0.024, 12, 'x');
+      hGear.addCylinder(0.098, 0.132, 0.008, 0.026, 0.026, 0.024, 12, 'x');
+      // Lower-face tactical half-mask / neck gaiter
+      hGear.addLoftedLimb([
+        { x: 0, y: 0.015, z: 0.006, rx: 0.068, rz: 0.068 },
+        { x: 0, y: 0.065, z: -0.012, rx: 0.078, rz: 0.088 },
+        { x: 0, y: 0.102, z: -0.016, rx: 0.078, rz: 0.09 },
+      ], 16, true);
     } else if (role === 'SQUAD_LEADER') {
-      // Curved-Brim Camo Cap + Over-Ear Peltor Headset + Boom Mic + Neck Gaiter
-      hHat.addEllipsoid(0, 0.185, 0.006, 0.103, 0.082, 0.108, 12, 18, -0.05, 1.0);
-      hHat.addChamferBox(0, 0.166, -0.122, 0.132, 0.01, 0.075, 0.004, 0.18, 0, 0);
-      hGear.addCylinder(-0.108, 0.13, 0.004, 0.03, 0.03, 0.028, 12, 'x');
-      hGear.addCylinder(0.108, 0.13, 0.004, 0.03, 0.03, 0.028, 12, 'x');
-      hGear.addChamferBox(-0.06, 0.092, -0.08, 0.007, 0.007, 0.095, 0.002, 0.15, -0.45, 0);
-      hGear.addCylinder(0, 0.032, 0.005, 0.078, 0.068, 0.048, 16, 'y');
+      // Tactical Low-Profile Field Cap + Over-Ear Comms Headset + Shemagh Neck Gaiter
+      hHat.addLoftedLimb([
+        { x: 0, y: 0.162, z: 0.008, rx: 0.093, rz: 0.104 },
+        { x: 0, y: 0.198, z: 0.01, rx: 0.091, rz: 0.101 },
+        { x: 0, y: 0.236, z: 0.012, rx: 0.064, rz: 0.072 },
+      ], 18, true);
+      hHat.addChamferBox(0, 0.168, -0.116, 0.124, 0.009, 0.068, 0.003, 0.18, 0, 0);
+      hGear.addCylinder(-0.098, 0.132, 0.008, 0.026, 0.026, 0.024, 12, 'x');
+      hGear.addCylinder(0.098, 0.132, 0.008, 0.026, 0.026, 0.024, 12, 'x');
+      hGear.addChamferBox(-0.056, 0.09, -0.074, 0.006, 0.006, 0.088, 0.002, 0.15, -0.45, 0);
+      hGear.addCylinder(0, 0.026, 0.006, 0.072, 0.064, 0.048, 16, 'y');
+      hVisor.addChamferBox(0, 0.141, -0.098, 0.112, 0.02, 0.012, 0.004);
     } else if (role === 'SUPPORT') {
-      // High-Cut FAST Bump Helmet + NVG Mount + Tactical Sunglasses + Ear-Pro
-      hHat.addEllipsoid(0, 0.182, 0.006, 0.112, 0.088, 0.12, 12, 18, 0.02, 1.0);
-      hGear.addChamferBox(0, 0.205, -0.116, 0.038, 0.032, 0.028, 0.004);
-      hGear.addChamferBox(0, 0.144, -0.102, 0.132, 0.026, 0.022, 0.006);
-      hGear.addCylinder(-0.106, 0.13, 0.004, 0.028, 0.028, 0.026, 12, 'x');
-      hGear.addCylinder(0.106, 0.13, 0.004, 0.028, 0.028, 0.026, 12, 'x');
+      // High-Cut FAST Ballistic Helmet + Side ARC Rails + NVG Shroud + Tactical Eye-Pro + Ear-Pro
+      hHat.addLoftedLimb([
+        { x: 0, y: 0.158, z: 0.012, rx: 0.104, rz: 0.115 },
+        { x: 0, y: 0.196, z: 0.01, rx: 0.101, rz: 0.111 },
+        { x: 0, y: 0.238, z: 0.012, rx: 0.074, rz: 0.082 },
+        { x: 0, y: 0.256, z: 0.012, rx: 0.03, rz: 0.034 },
+      ], 20, true);
+      hGear.addChamferBox(0, 0.198, -0.112, 0.034, 0.03, 0.018, 0.003);
+      hGear.addChamferBox(-0.103, 0.172, -0.005, 0.01, 0.024, 0.095, 0.002); // Side ARC rail L
+      hGear.addChamferBox(0.103, 0.172, -0.005, 0.01, 0.024, 0.095, 0.002);  // Side ARC rail R
+      hVisor.addChamferBox(0, 0.141, -0.098, 0.116, 0.022, 0.014, 0.004);
+      hGear.addCylinder(-0.098, 0.132, 0.008, 0.026, 0.026, 0.024, 12, 'x');
+      hGear.addCylinder(0.098, 0.132, 0.008, 0.026, 0.026, 0.024, 12, 'x');
     } else {
-      // Wide-Brim Jungle Boonie Hat + Neck Scarf
-      hHat.addCylinder(0, 0.184, 0.004, 0.178, 0.168, 0.016, 22, 'y');
-      hHat.addCylinder(0, 0.22, 0.004, 0.104, 0.094, 0.068, 18, 'y');
-      hGear.addCylinder(0, 0.032, 0.005, 0.074, 0.065, 0.038, 16, 'y');
+      // Sculpted Sloped-Brim Jungle Boonie Hat (organic conical sloped brim, NOT a flat pancake!) + Neck Scarf
+      hHat.addLoftedLimb([
+        { x: 0, y: 0.155, z: 0.008, rx: 0.152, rz: 0.162 }, // Drooping soft outer brim edge
+        { x: 0, y: 0.176, z: 0.008, rx: 0.122, rz: 0.132 }, // Mid sloped brim
+        { x: 0, y: 0.184, z: 0.008, rx: 0.096, rz: 0.106 }, // Crown base crease
+        { x: 0, y: 0.236, z: 0.01, rx: 0.091, rz: 0.101 },  // Soft crown walls
+        { x: 0, y: 0.246, z: 0.01, rx: 0.068, rz: 0.076 },  // Flat recessed boonie top
+      ], 22, true);
+      // Foliage webbing loop band around crown
+      hGear.addCylinder(0, 0.2, 0.009, 0.098, 0.096, 0.018, 18, 'y');
+      // Draped tactical scarf/shemagh around neck
+      hGear.addLoftedLimb([
+        { x: 0, y: 0.008, z: 0.008, rx: 0.078, rz: 0.076 },
+        { x: 0, y: 0.036, z: 0.004, rx: 0.072, rz: 0.07 },
+        { x: 0, y: 0.058, z: 0.0, rx: 0.064, rz: 0.064 },
+      ], 16, true);
     }
-  }
-
-  const hFlag = new MeshPartBuilder();
-  if (isTatmadaw) {
-    // Crisp front Myanmar Flag insignia flash on PASGT helmet / officer patrol cap!
-    hGear.addChamferBox(0, 0.196, -0.122, 0.048, 0.032, 0.006, 0.001);
-    hFlag.addFlagPatchCard(0, 0.196, -0.126, '-z', 0.044, 0.028);
   }
 
   const headPrims = [
@@ -1764,52 +2054,57 @@ function buildHumanSoldierRole(faction, role, outFile) {
     { part: hHat, material: headgearMat },
     { part: hGear, material: bootMat },
   ];
-  if (isTatmadaw) headPrims.push({ part: hFlag, material: badgeMat });
-  if (isAirForce) headPrims.push({ part: hVisor, material: fpvVisorMat });
+  if (hVisor.positions.length > 0) headPrims.push({ part: hVisor, material: goggleLensMat });
 
-  const headIdx = s.addNode('Head', headPrims, { translation: [0, 0.5, 0], isRoot: false });
+  const headIdx = s.addNode('Head', headPrims, { translation: [0, 0.505, 0], isRoot: false });
 
-  // 2. Two-Segment Articulated Muscular 3D Human Arms: UpperArm (Deltoid + Rolled Sleeve + Faction Flag Brassard) -> ForeArm
+  // 2. Two-Segment Anatomically Contoured Infantry Arms (Natural Deltoid -> Bicep -> Sleeve -> Gloved Hand)
   const makeArticulatedArm = (side, withWeapon) => {
     const upperSleeve = new MeshPartBuilder();
     const patch = new MeshPartBuilder();
     const velcroBacking = new MeshPartBuilder();
-    // Rounded 3D deltoid shoulder cap + bicep sleeve + rolled ripstop cuff ring!
-    upperSleeve.addEllipsoid(0, 0.015, 0, 0.076, 0.078, 0.078, 10, 14);
+    // Rounded deltoid cap blending naturally into tailored combat shirt bicep sleeve
+    upperSleeve.addEllipsoid(0, 0.012, 0, 0.068, 0.07, 0.07, 10, 14);
     upperSleeve.addLoftedLimb([
-      { x: 0, y: 0.02, z: 0, rx: 0.072, rz: 0.074 },
-      { x: side * 0.008, y: -0.08, z: 0, rx: 0.068, rz: 0.07 },
-      { x: side * 0.005, y: -0.2, z: 0, rx: 0.062, rz: 0.064 },
-      { x: 0, y: -0.24, z: 0, rx: 0.068, rz: 0.07 },  // Rolled sleeve cuff flare!
-      { x: 0, y: -0.265, z: 0, rx: 0.056, rz: 0.058 },
+      { x: 0, y: 0.018, z: 0, rx: 0.066, rz: 0.068 },
+      { x: side * 0.006, y: -0.075, z: 0.002, rx: 0.063, rz: 0.065 },
+      { x: side * 0.004, y: -0.185, z: 0.004, rx: 0.056, rz: 0.058 },
+      { x: 0, y: -0.235, z: 0.002, rx: 0.06, rz: 0.062 }, // Natural sleeve cuff crease above elbow
+      { x: 0, y: -0.268, z: 0, rx: 0.05, rz: 0.052 },
     ], 16, true);
 
-    // Raised Velcro brassard + UV-mapped Flag Patch on BOTH shoulders (Myanmar Flag for TATMADAW, EAO Flag for EAO)
-    velcroBacking.addChamferBox(side * 0.071, -0.085, 0, 0.008, 0.048, 0.068, 0.002);
-    patch.addFlagPatchCard(side * 0.0765, -0.085, 0, side < 0 ? '-x' : '+x', 0.064, 0.044);
+    // Single small, flush, low-vis stitched tactical patch on LEFT shoulder only (no oversized billboards!)
+    if (side < 0) {
+      velcroBacking.addChamferBox(-0.064, -0.088, 0, 0.004, 0.032, 0.048, 0.001);
+      patch.addFlagPatchCard(-0.067, -0.088, 0, '-x', 0.044, 0.028);
+    }
 
-    // ForeArm node (Pivot at Elbow: y = -0.26, muscular forearm tapering to wrist + 5-finger tactical glove)
+    // ForeArm node (Pivot at Elbow: y = -0.265, muscular forearm tapering naturally to gloved hand)
     const foreSkin = new MeshPartBuilder();
+    const foreSleeve = new MeshPartBuilder();
     const foreGlove = new MeshPartBuilder();
     const foreGear = new MeshPartBuilder();
-    foreSkin.addEllipsoid(0, 0, 0, 0.052, 0.052, 0.052, 8, 12); // Smooth elbow joint ball
+
+    // Rolled combat-shirt elbow fold transitioning into weathered forearm skin
+    foreSleeve.addEllipsoid(0, 0, 0, 0.05, 0.05, 0.05, 8, 12);
     foreSkin.addLoftedZ([
-      { x: 0, y: 0, z: 0.01, rx: 0.052, ry: 0.054 },
-      { x: 0, y: -0.002, z: -0.07, rx: 0.055, ry: 0.056 }, // Brachioradialis forearm muscle belly
-      { x: 0, y: -0.004, z: -0.16, rx: 0.042, ry: 0.04 },
-      { x: 0, y: -0.004, z: -0.205, rx: 0.038, ry: 0.034 }, // Wrist
+      { x: 0, y: 0, z: 0.0, rx: 0.048, ry: 0.05 },
+      { x: 0, y: -0.002, z: -0.065, rx: 0.051, ry: 0.052 },
+      { x: 0, y: -0.004, z: -0.155, rx: 0.039, ry: 0.037 },
+      { x: 0, y: -0.004, z: -0.205, rx: 0.034, ry: 0.031 },
     ], 14, true);
 
     if (side < 0) {
-      foreGear.addCylinder(0, -0.004, -0.185, 0.042, 0.042, 0.022, 14, 'z'); // Tactical field watch
+      foreGear.addCylinder(0, -0.004, -0.185, 0.038, 0.038, 0.02, 14, 'z'); // Matte tactical wrist watch
     }
 
-    // Sculpted combat glove palm, hard knuckle guard, finger block & opposable thumb
-    foreGlove.addChamferBox(0, -0.004, -0.235, 0.054, 0.046, 0.078, 0.014);
-    foreGear.addChamferBox(0, 0.018, -0.235, 0.048, 0.012, 0.024, 0.004); // Hard knuckle armor
-    foreGlove.addChamferBox(-side * 0.028, 0.008, -0.228, 0.02, 0.022, 0.044, 0.008, 0, side * 0.35, 0); // Thumb
+    // Contoured tactical glove palm, knuckle armor & wrapped grip fingers
+    foreGlove.addChamferBox(0, -0.004, -0.236, 0.048, 0.042, 0.074, 0.013);
+    foreGear.addChamferBox(0, 0.016, -0.232, 0.044, 0.01, 0.022, 0.003);
+    foreGlove.addChamferBox(-side * 0.024, 0.008, -0.228, 0.018, 0.019, 0.04, 0.007, 0, side * 0.35, 0);
 
     const forePrims = [
+      { part: foreSleeve, material: uniformMat },
       { part: foreSkin, material: skinMat },
       { part: foreGlove, material: gloveMat },
       { part: foreGear, material: bootMat },
@@ -1819,21 +2114,42 @@ function buildHumanSoldierRole(faction, role, outFile) {
       const wSteel = new MeshPartBuilder();
       const wFurn = new MeshPartBuilder();
       if (role === 'HEAVY') {
-        // Carry RPG-7 Launcher + PG-7V Warhead!
-        wSteel.addCylinder(-0.04, 0.04, -0.32, 0.024, 0.024, 0.68, 14, 'z');
-        wFurn.addCylinder(-0.04, 0.04, -0.72, 0.056, 0.012, 0.22, 14, 'z');
+        // Authentic RPG-7 Launch Tube + Wood Heatshield + Rear Venturi Cone + Twin Grips + PGO-7 Optic + PG-7V Warhead
+        wSteel.addCylinder(-0.045, 0.055, -0.22, 0.022, 0.022, 0.86, 14, 'z');
+        wFurn.addCylinder(-0.045, 0.055, -0.16, 0.029, 0.029, 0.34, 14, 'z'); // Wood heatshield sleeve
+        wSteel.addCylinder(-0.045, 0.055, 0.25, 0.022, 0.04, 0.14, 14, 'z');  // Flared rear exhaust cone
+        wFurn.addChamferBox(-0.045, -0.01, -0.24, 0.026, 0.095, 0.034, 0.005, 0.22, 0, 0); // Front grip
+        wFurn.addChamferBox(-0.045, -0.005, -0.04, 0.026, 0.088, 0.034, 0.005, 0.22, 0, 0); // Rear grip
+        wSteel.addChamferBox(-0.075, 0.1, -0.24, 0.026, 0.036, 0.09, 0.005); // PGO-7 optical sight
+        wFurn.addCylinder(-0.045, 0.055, -0.73, 0.052, 0.011, 0.24, 14, 'z'); // PG-7V nose cone
+        wSteel.addCylinder(-0.045, 0.055, -0.62, 0.018, 0.052, 0.12, 14, 'z'); // Warhead shoulder
       } else if (role === 'SUPPORT') {
-        // Carry PKM / M249 Squad Machine Gun with Box Mag!
-        wSteel.addChamferBox(-0.04, 0.02, -0.34, 0.048, 0.065, 0.56, 0.006);
-        wSteel.addCylinder(-0.04, 0.03, -0.74, 0.013, 0.013, 0.28, 12, 'z');
-        wFurn.addChamferBox(-0.04, -0.07, -0.36, 0.095, 0.11, 0.12, 0.008);
+        // Authentic PKM / M249 Squad Automatic Weapon (Receiver, Feed Cover, Ammo Box, Heatshield Barrel, Stock, Bipod)
+        wSteel.addChamferBox(-0.042, 0.024, -0.34, 0.052, 0.068, 0.54, 0.006);
+        wSteel.addChamferBox(-0.042, 0.062, -0.36, 0.044, 0.018, 0.32, 0.004); // Feed tray top cover
+        wSteel.addCylinder(-0.042, 0.034, -0.76, 0.013, 0.012, 0.34, 12, 'z'); // Fluted heavy barrel
+        wSteel.addCylinder(-0.042, 0.034, -0.94, 0.017, 0.015, 0.055, 10, 'z'); // Flash hider
+        wSteel.addCylinder(-0.042, 0.004, -0.68, 0.01, 0.01, 0.26, 8, 'z');     // Gas tube + folded bipod
+        wFurn.addChamferBox(-0.042, -0.068, -0.38, 0.105, 0.115, 0.13, 0.008);  // 100-rd belt box
+        wFurn.addChamferBox(-0.042, 0.002, -0.02, 0.038, 0.085, 0.2, 0.008);    // Skeletonized stock
+        wFurn.addChamferBox(-0.042, -0.038, -0.18, 0.028, 0.088, 0.036, 0.005, 0.28, 0, 0); // Pistol grip
       } else {
-        // Carry MA-1 / AKM / HK416 Rifle
-        wSteel.addChamferBox(-0.04, 0.02, -0.32, 0.038, 0.058, 0.44, 0.005);
-        wFurn.addChamferBox(-0.04, 0.02, -0.46, 0.042, 0.048, 0.18, 0.006);
-        wFurn.addChamferBox(-0.04, 0.0, -0.08, 0.036, 0.082, 0.16, 0.006);
-        wSteel.addCylinder(-0.04, 0.028, -0.66, 0.011, 0.011, 0.26, 12, 'z');
-        wFurn.addCurvedMagazine(-0.04, -0.01, -0.34, 0.024, 0.056, 0.15, 0.28);
+        // Detailed Modern Infantry Assault Rifle (MA-1 / AKM / Tactical Carbine)
+        // Buttstock tucked cleanly toward shoulder
+        wFurn.addChamferBox(-0.042, 0.004, -0.04, 0.034, 0.088, 0.21, 0.007);
+        // Upper & lower machined receiver + top Picatinny rail + compact red-dot/ACOG optic
+        wSteel.addChamferBox(-0.042, 0.026, -0.29, 0.038, 0.062, 0.34, 0.005);
+        wSteel.addChamferBox(-0.042, 0.064, -0.27, 0.028, 0.026, 0.088, 0.004); // Combat optic
+        // Angled ergonomic pistol grip
+        wFurn.addChamferBox(-0.042, -0.034, -0.18, 0.026, 0.085, 0.034, 0.005, 0.3, 0, 0);
+        // Sculpted forend handguard + front sight post + gas block
+        wFurn.addChamferBox(-0.042, 0.028, -0.52, 0.042, 0.048, 0.22, 0.006);
+        wSteel.addChamferBox(-0.042, 0.064, -0.63, 0.012, 0.034, 0.026, 0.002); // Front sight triangle
+        // Rifle barrel + muzzle brake / flash suppressor
+        wSteel.addCylinder(-0.042, 0.032, -0.71, 0.01, 0.01, 0.28, 12, 'z');
+        wSteel.addCylinder(-0.042, 0.032, -0.86, 0.014, 0.012, 0.048, 10, 'z');
+        // Curved 30-round rifle magazine
+        wFurn.addCurvedMagazine(-0.042, -0.012, -0.35, 0.024, 0.056, 0.16, 0.28);
       }
       forePrims.push(
         { part: wSteel, material: gunSteelMat },
@@ -1842,18 +2158,20 @@ function buildHumanSoldierRole(faction, role, outFile) {
     }
 
     const foreIdx = s.addNode(side > 0 ? 'RightForeArm' : 'LeftForeArm', forePrims, {
-      translation: [0, -0.26, 0],
+      translation: [0, -0.265, 0],
       isRoot: false,
     });
 
-    const upperPrims = [
-      { part: upperSleeve, material: uniformMat },
-      { part: velcroBacking, material: bootMat },
-      { part: patch, material: badgeMat },
-    ];
+    const upperPrims = [{ part: upperSleeve, material: uniformMat }];
+    if (side < 0) {
+      upperPrims.push(
+        { part: velcroBacking, material: bootMat },
+        { part: patch, material: badgeMat }
+      );
+    }
 
     return s.addNode(side > 0 ? 'RightArm' : 'LeftArm', upperPrims, {
-      translation: [side * 0.205, 0.42, 0],
+      translation: [side * 0.195, 0.43, 0],
       children: [foreIdx],
       isRoot: false,
     });
@@ -1861,23 +2179,24 @@ function buildHumanSoldierRole(faction, role, outFile) {
   const leftArmIdx = makeArticulatedArm(-1, false);
   const rightArmIdx = makeArticulatedArm(1, true);
 
-  // 3. Two-Segment Articulated 3D Human Legs: Muscular Thigh (Cargo Pocket + Drop Holster) -> Shin (3D Kneepad + Bloused Calf + Treaded Boot)
+  // 3. Anatomically Proportioned Infantry Legs (Athletic Thigh -> Contoured Knee -> Bloused Calf -> Jungle Combat Boot)
   const makeArticulatedLeg = (side) => {
     const thigh = new MeshPartBuilder();
     const thighGear = new MeshPartBuilder();
-    thigh.addEllipsoid(0, 0.01, 0, 0.098, 0.092, 0.1, 8, 12); // Hip joint volume
+    thigh.addEllipsoid(0, 0.01, 0, 0.092, 0.088, 0.094, 8, 12);
     thigh.addLoftedLimb([
-      { x: 0, y: 0.02, z: 0, rx: 0.102, rz: 0.106 },
-      { x: 0, y: -0.14, z: -0.004, rx: 0.098, rz: 0.104 },
-      { x: 0, y: -0.29, z: -0.006, rx: 0.088, rz: 0.092 },
-      { x: 0, y: -0.43, z: -0.008, rx: 0.076, rz: 0.08 },
+      { x: 0, y: 0.02, z: 0, rx: 0.096, rz: 0.102 },
+      { x: 0, y: -0.14, z: -0.005, rx: 0.092, rz: 0.098 },
+      { x: 0, y: -0.29, z: -0.006, rx: 0.082, rz: 0.086 },
+      { x: 0, y: -0.43, z: -0.006, rx: 0.072, rz: 0.076 },
     ], 16, true);
-    // Bellowed 3D cargo pocket on outer thigh
-    thigh.addChamferBox(side * 0.086, -0.22, 0, 0.038, 0.155, 0.125, 0.01);
+    // Low-profile bellows cargo pocket on outer thigh
+    thigh.addChamferBox(side * 0.082, -0.22, 0.004, 0.026, 0.145, 0.115, 0.008);
     if (side > 0) {
-      // Tactical drop-leg sidearm holster & thigh strap on right leg!
-      thighGear.addChamferBox(0.098, -0.18, -0.01, 0.046, 0.15, 0.095, 0.01);
-      thighGear.addCylinder(0, -0.18, 0, 0.102, 0.101, 0.028, 14, 'y');
+      // Tactical drop-leg pistol holster + dual thigh retention straps
+      thighGear.addChamferBox(0.094, -0.18, -0.008, 0.038, 0.145, 0.088, 0.008);
+      thighGear.addCylinder(0, -0.15, 0, 0.096, 0.095, 0.02, 14, 'y');
+      thighGear.addCylinder(0, -0.22, 0, 0.091, 0.09, 0.02, 14, 'y');
     }
 
     const shinPants = new MeshPartBuilder();
@@ -1885,24 +2204,24 @@ function buildHumanSoldierRole(faction, role, outFile) {
     const shinPad = new MeshPartBuilder();
 
     shinPants.addLoftedLimb([
-      { x: 0, y: 0.02, z: 0, rx: 0.076, rz: 0.078 },
-      { x: 0, y: -0.14, z: 0.008, rx: 0.082, rz: 0.086 }, // Muscular gastrocnemius calf curve
-      { x: 0, y: -0.29, z: 0.002, rx: 0.072, rz: 0.074 }, // Bloused trouser cuff over boot top
-      { x: 0, y: -0.34, z: 0, rx: 0.06, rz: 0.062 },
+      { x: 0, y: 0.02, z: 0, rx: 0.072, rz: 0.075 },
+      { x: 0, y: -0.14, z: 0.01, rx: 0.078, rz: 0.082 },  // Natural calf gastrocnemius curve
+      { x: 0, y: -0.28, z: 0.002, rx: 0.068, rz: 0.07 },  // Bloused trouser cuff over boot collar
+      { x: 0, y: -0.33, z: 0, rx: 0.056, rz: 0.058 },
     ], 16, true);
 
-    // Molded 3D Hard-Shell Tactical Kneepad + Retention Strap
-    shinPad.addEllipsoid(0, -0.01, -0.074, 0.058, 0.064, 0.034, 10, 14);
-    shinPad.addCylinder(0, -0.01, 0, 0.079, 0.078, 0.032, 14, 'y');
+    // Sleek contoured hard-shell tactical knee cap (flush profile, NOT a protruding ball)
+    shinPad.addChamferBox(0, -0.012, -0.07, 0.078, 0.098, 0.026, 0.01);
+    shinPad.addCylinder(0, -0.012, 0, 0.075, 0.074, 0.024, 14, 'y');
 
-    // Chunky 3D Jungle Combat Boot (Ankle shaft, instep vamp, rounded toe box & thick lugged sole)
+    // Realistic Sculpted Laced Jungle Combat Boot (Ankle shaft, sloped instep, contoured toe box & lugged sole)
     shinBoots.addLoftedLimb([
-      { x: 0, y: -0.32, z: 0, rx: 0.062, rz: 0.064 },
-      { x: 0, y: -0.43, z: -0.01, rx: 0.058, rz: 0.07 },
-      { x: 0, y: -0.495, z: -0.02, rx: 0.062, rz: 0.076 },
+      { x: 0, y: -0.31, z: 0, rx: 0.058, rz: 0.062 },
+      { x: 0, y: -0.42, z: -0.012, rx: 0.054, rz: 0.068 },
+      { x: 0, y: -0.492, z: -0.022, rx: 0.056, rz: 0.076 },
     ], 14, true);
-    shinBoots.addChamferBox(0, -0.468, -0.055, 0.102, 0.074, 0.238, 0.026);
-    shinBoots.addChamferBox(0, -0.496, -0.055, 0.108, 0.024, 0.248, 0.008); // Heavy rubber tread sole
+    shinBoots.addChamferBox(0, -0.464, -0.058, 0.096, 0.066, 0.242, 0.024);
+    shinBoots.addChamferBox(0, -0.496, -0.058, 0.102, 0.024, 0.252, 0.007); // Lugged rubber sole
 
     const shinIdx = s.addNode(
       side > 0 ? 'RightShin' : 'LeftShin',
@@ -1920,68 +2239,74 @@ function buildHumanSoldierRole(faction, role, outFile) {
     return s.addNode(
       side > 0 ? 'RightLeg' : 'LeftLeg',
       thighPrims,
-      { translation: [side * 0.108, 0, 0], children: [shinIdx], isRoot: false }
+      { translation: [side * 0.104, 0, 0], children: [shinIdx], isRoot: false }
     );
   };
   const leftLegIdx = makeArticulatedLeg(-1);
   const rightLegIdx = makeArticulatedLeg(1);
 
-  // 4. Torso + Tactical Vest + Role-Specific Backpack (Assault Pack / RPG Quiver / Radio / Frame Pack)
+  // 4. Athletic Torso + Sculpted JPC Plate Carrier + MOLLE Pouches + Battle Belt + Tactical Assault Pack
   const tunic = new MeshPartBuilder();
   const rig = new MeshPartBuilder();
   const pack = new MeshPartBuilder();
   const torsoSkin = new MeshPartBuilder();
 
-  const shoulderWidth = role === 'HEAVY' ? 0.22 : 0.202;
+  const shoulderWidth = role === 'HEAVY' ? 0.214 : 0.198;
   tunic.addLoftedLimb([
-    { x: 0, y: -0.02, z: 0, rx: 0.154, rz: 0.104 },
-    { x: 0, y: 0.12, z: 0, rx: 0.162, rz: 0.112 },
-    { x: 0, y: 0.28, z: -0.005, rx: 0.184, rz: 0.126 },
-    { x: 0, y: 0.43, z: 0, rx: shoulderWidth, rz: 0.122 },
-    { x: 0, y: 0.5, z: 0.005, rx: 0.122, rz: 0.088 },
+    { x: 0, y: -0.02, z: 0, rx: 0.146, rz: 0.098 },   // Athletic narrow waist
+    { x: 0, y: 0.13, z: 0, rx: 0.156, rz: 0.108 },    // Lower ribcage
+    { x: 0, y: 0.29, z: -0.005, rx: 0.18, rz: 0.122 }, // Chest lats
+    { x: 0, y: 0.43, z: 0, rx: shoulderWidth, rz: 0.118 }, // Broad shoulders
+    { x: 0, y: 0.505, z: 0.006, rx: 0.108, rz: 0.082 },    // Trapezius / collar
   ], 18, true);
 
-  torsoSkin.addCylinder(0, 0.49, -0.02, 0.06, 0.068, 0.055, 14, 'y');
-  // 3D Ballistic Plate Carrier + Padded Shoulder Straps + Cummerbund + 4 Mag Pouches + Chest Admin/Radio
-  rig.addChamferBox(0, 0.27, -0.105, 0.26, 0.31, 0.055, 0.014); // Front SAPI plate bag
-  rig.addChamferBox(0, 0.28, 0.095, 0.25, 0.31, 0.05, 0.014);   // Rear SAPI plate bag
-  rig.addChamferBox(-0.11, 0.445, -0.01, 0.062, 0.036, 0.22, 0.01); // Padded shoulder strap L
-  rig.addChamferBox(0.11, 0.445, -0.01, 0.062, 0.036, 0.22, 0.01);  // Padded shoulder strap R
-  rig.addCylinder(0, 0.16, 0, 0.188, 0.182, 0.11, 18, 'y');         // Cummerbund wrap
+  // Stand-up combat shirt collar
+  tunic.addCylinder(0, 0.495, 0.004, 0.076, 0.072, 0.044, 16, 'y');
+  torsoSkin.addCylinder(0, 0.5, -0.012, 0.056, 0.062, 0.048, 14, 'y');
 
-  for (const xOff of [-0.098, -0.033, 0.033, 0.098]) {
-    rig.addChamferBox(xOff, 0.185, -0.148, 0.056, 0.13, 0.048, 0.008);
-    pack.addChamferBox(xOff, 0.265, -0.148, 0.046, 0.045, 0.026, 0.004); // Exposed rifle mag top!
+  // Sculpted Modern Plate Carrier (Cut-Corner SAPI Plate Front & Back + Padded Shoulder Pads + MOLLE Cummerbund)
+  rig.addChamferBox(0, 0.275, -0.106, 0.248, 0.305, 0.05, 0.016); // Front SAPI plate
+  rig.addChamferBox(0, 0.285, 0.096, 0.242, 0.305, 0.048, 0.016); // Rear SAPI plate
+  rig.addChamferBox(-0.108, 0.448, -0.008, 0.058, 0.032, 0.21, 0.009); // Shoulder pad L
+  rig.addChamferBox(0.108, 0.448, -0.008, 0.058, 0.032, 0.21, 0.009);  // Shoulder pad R
+  // Segmented side cummerbund plates (looks like real tactical rigging, not a smooth tube)
+  rig.addChamferBox(-0.168, 0.165, -0.005, 0.034, 0.115, 0.21, 0.008);
+  rig.addChamferBox(0.168, 0.165, -0.005, 0.034, 0.115, 0.21, 0.008);
+
+  // 4 Triple/Quad Rifle Magazine Pouches with Exposed Mag Tops
+  for (const xOff of [-0.092, -0.031, 0.031, 0.092]) {
+    rig.addChamferBox(xOff, 0.185, -0.146, 0.052, 0.128, 0.046, 0.007);
+    pack.addChamferBox(xOff, 0.264, -0.146, 0.042, 0.044, 0.024, 0.004);
   }
-  rig.addChamferBox(-0.085, 0.34, -0.138, 0.06, 0.085, 0.038, 0.006); // Chest PTT Radio pouch
-  rig.addChamferBox(0.055, 0.34, -0.136, 0.095, 0.068, 0.028, 0.006); // Chest admin patch panel
-  const chestFlag = new MeshPartBuilder();
-  chestFlag.addFlagPatchCard(0.055, 0.34, -0.1515, '-z', 0.064, 0.042); // Front chest flag identification patch!
-  rig.addCylinder(0, 0.025, 0, 0.174, 0.17, 0.064, 18, 'y');          // Heavy battle belt
-  rig.addChamferBox(-0.168, 0.025, 0.02, 0.055, 0.11, 0.085, 0.01);   // Dump/IFAK belt pouch L
+  // Chest tactical PTT radio, admin pouch & tourniquet (NO oversized chest flag billboard!)
+  rig.addChamferBox(-0.084, 0.345, -0.138, 0.054, 0.088, 0.036, 0.006);
+  rig.addChamferBox(0.046, 0.345, -0.135, 0.104, 0.068, 0.026, 0.006);
+  pack.addCylinder(-0.094, 0.44, -0.132, 0.004, 0.0025, 0.15, 6, 'y'); // Short flexible radio whip
 
-  // Role-Distinctive Backpacks!
+  // Heavy MOLLE Battle Belt + IFAK Medkit + Dump Pouch + Side Canteen
+  rig.addCylinder(0, 0.024, 0, 0.164, 0.16, 0.062, 18, 'y');
+  rig.addChamferBox(-0.162, 0.024, 0.02, 0.048, 0.105, 0.082, 0.009); // Dump pouch L
+  pack.addChamferBox(0.0, 0.024, 0.125, 0.13, 0.092, 0.058, 0.01);    // Rear IFAK trauma kit
+
+  // Role-Distinctive Realistic Combat Packs
   if (isAirForce) {
-    // EAO Air-Wing Drone & Aerial Mortar-Bomb Carrier Pack + Chest FPV Tablet!
-    pack.addChamferBox(0, 0.28, 0.18, 0.29, 0.36, 0.16, 0.026);
-    // Folded Quadcopter Arms + Twin 60mm Aerial Drop-Bombs strapped to pack!
-    rig.addCylinder(-0.12, 0.52, 0.18, 0.036, 0.014, 0.24, 12, 'y');
-    rig.addCylinder(0.12, 0.52, 0.18, 0.036, 0.014, 0.24, 12, 'y');
-    rig.addCylinder(0, 0.62, 0.16, 0.005, 0.003, 0.42, 8, 'y'); // Long-range UAV telemetry mast
-    rig.addChamferBox(0, 0.31, -0.165, 0.15, 0.1, 0.025, 0.006, -0.35, 0, 0); // Chest fold-out FPV Drone Tablet
+    pack.addChamferBox(0, 0.28, 0.178, 0.28, 0.36, 0.155, 0.024);
+    rig.addCylinder(-0.11, 0.52, 0.175, 0.034, 0.014, 0.24, 12, 'y');
+    rig.addCylinder(0.11, 0.52, 0.175, 0.034, 0.014, 0.24, 12, 'y');
+    rig.addCylinder(0, 0.62, 0.16, 0.0045, 0.003, 0.42, 8, 'y');
+    rig.addChamferBox(0, 0.31, -0.162, 0.145, 0.096, 0.022, 0.006, -0.35, 0, 0);
   } else if (role === 'HEAVY') {
-    pack.addChamferBox(0, 0.27, 0.175, 0.28, 0.34, 0.15, 0.028);
-    // Spare RPG Warheads protruding out top of backpack!
-    pack.addCylinder(-0.065, 0.52, 0.175, 0.032, 0.012, 0.22, 10, 'y');
-    pack.addCylinder(0.065, 0.52, 0.175, 0.032, 0.012, 0.22, 10, 'y');
+    pack.addChamferBox(0, 0.27, 0.172, 0.27, 0.34, 0.145, 0.024);
+    pack.addCylinder(-0.06, 0.52, 0.172, 0.03, 0.011, 0.22, 10, 'y');
+    pack.addCylinder(0.06, 0.52, 0.172, 0.03, 0.011, 0.22, 10, 'y');
   } else if (role === 'SUPPORT') {
-    pack.addChamferBox(0, 0.29, 0.185, 0.31, 0.42, 0.17, 0.032);
-    pack.addCylinder(0, 0.06, 0.175, 0.065, 0.065, 0.32, 12, 'x');
+    pack.addChamferBox(0, 0.29, 0.18, 0.3, 0.4, 0.165, 0.028);
+    pack.addCylinder(0, 0.06, 0.17, 0.06, 0.06, 0.3, 12, 'x');
   } else if (role === 'SQUAD_LEADER') {
-    pack.addChamferBox(0, 0.27, 0.16, 0.24, 0.3, 0.12, 0.024);
-    rig.addCylinder(0.095, 0.58, 0.16, 0.004, 0.002, 0.36, 6, 'y');
+    pack.addChamferBox(0, 0.27, 0.158, 0.23, 0.3, 0.115, 0.022);
+    rig.addCylinder(0.092, 0.58, 0.158, 0.0038, 0.002, 0.36, 6, 'y');
   } else {
-    pack.addChamferBox(0, 0.27, 0.165, 0.25, 0.31, 0.135, 0.028);
+    pack.addChamferBox(0, 0.27, 0.162, 0.24, 0.31, 0.13, 0.024);
   }
 
   const torsoPrims = [
@@ -1990,7 +2315,6 @@ function buildHumanSoldierRole(faction, role, outFile) {
     { part: rig, material: vestMat },
     { part: pack, material: packMat },
   ];
-  if (!isAirForce) torsoPrims.push({ part: chestFlag, material: badgeMat });
 
   const torsoIdx = s.addNode(
     'Torso',
@@ -2000,9 +2324,9 @@ function buildHumanSoldierRole(faction, role, outFile) {
 
   const pelvisPart = new MeshPartBuilder();
   pelvisPart.addLoftedLimb([
-    { x: 0, y: -0.11, z: 0, rx: 0.156, rz: 0.104 },
-    { x: 0, y: -0.03, z: 0, rx: 0.162, rz: 0.11 },
-    { x: 0, y: 0.03, z: 0, rx: 0.154, rz: 0.105 },
+    { x: 0, y: -0.105, z: 0, rx: 0.148, rz: 0.098 },
+    { x: 0, y: -0.03, z: 0, rx: 0.154, rz: 0.104 },
+    { x: 0, y: 0.03, z: 0, rx: 0.146, rz: 0.1 },
   ], 16, true);
 
   s.addNode('Pelvis', [{ part: pelvisPart, material: uniformMat }], {
@@ -2015,61 +2339,223 @@ function buildHumanSoldierRole(faction, role, outFile) {
 
 function buildFirstPersonHumanArms() {
   const s = new GlbSceneBuilder();
-  const skinMat = s.addMaterial('FPSkinMaterial', [0.71, 0.51, 0.37, 1.0], 0.03, 0.56);
-  const sleeveMat = s.addMaterial('FPSleeveFabric', [0.88, 0.9, 0.86, 1.0], 0.04, 0.84);
-  const gloveMat = s.addMaterial('FPGloveMaterial', [0.11, 0.115, 0.12, 1.0], 0.18, 0.65);
-  const watchMat = s.addMaterial('TacticalWatch', [0.06, 0.07, 0.08, 1.0], 0.75, 0.25);
+  // Distinct AAA Two-Handed First-Person Tactical Combat Gloves:
+  // - LeftArm: Support hand cradling rifle handguard/forend + rugged wrist watch + sleeve sweeping cleanly to bottom-left (-X)
+  // - RightArm: Trigger/pistol-grip hand wrapping pistol grip + trigger finger + sleeve sweeping cleanly to bottom-right (+X)
+  const skinMat = s.addMaterial('FPSkinMaterial', [0.7, 0.52, 0.38, 1.0], 0.02, 0.62);
+  const sleeveMat = s.addMaterial('FPSleeveFabric', [0.88, 0.9, 0.86, 1.0], 0.03, 0.86);
+  const gloveFabricMat = s.addMaterial('FPGloveMaterial', [0.2, 0.21, 0.22, 1.0], 0.08, 0.78);
+  const gloveLeatherMat = s.addMaterial('FPGloveLeather', [0.1, 0.105, 0.115, 1.0], 0.14, 0.56);
+  const knuckleShellMat = s.addMaterial('FPKnuckleShell', [0.28, 0.3, 0.33, 1.0], 0.44, 0.26);
+  const watchMetalMat = s.addMaterial('TacticalWatch', [0.22, 0.23, 0.21, 1.0], 0.68, 0.32);
+  const watchDialMat = s.addMaterial('TacticalWatchDial', [0.05, 0.065, 0.07, 1.0], 0.18, 0.12);
 
-  const makeFPArm = (side, name) => {
+  // =========================================================================
+  // 1. LEFT ARM — Compact Support Hand cradling handguard from underneath/left (-X)
+  // =========================================================================
+  {
     const skin = new MeshPartBuilder();
     const sleeve = new MeshPartBuilder();
-    const glove = new MeshPartBuilder();
-    const watch = new MeshPartBuilder();
+    const gloveFabric = new MeshPartBuilder();
+    const gloveLeather = new MeshPartBuilder();
+    const knuckleShell = new MeshPartBuilder();
+    const watchMetal = new MeshPartBuilder();
+    const watchDial = new MeshPartBuilder();
 
-    // Sculpted Half-Finger Tactical Combat Glove Palm + Hard Knuckle Guard + 5 Articulated Fingers at (0,0,0)
-    glove.addChamferBox(0, -0.002, 0.018, 0.05, 0.028, 0.068, 0.01);
-    watch.addChamferBox(0, 0.014, 0.006, 0.044, 0.008, 0.02, 0.003); // Carbon knuckle protector
-    for (let i = 0; i < 4; i++) {
-      const fx = -0.017 + i * 0.0113;
-      glove.addChamferBox(fx, 0.001, -0.018, 0.01, 0.013, 0.022, 0.003, 0.18, 0, 0);
-      skin.addChamferBox(fx, 0.008, -0.036, 0.0095, 0.0115, 0.024, 0.004, 0.58, 0, 0);
-      skin.addChamferBox(fx, 0.019, -0.048, 0.0088, 0.0105, 0.018, 0.0035, 0.96, 0, 0);
-    }
-    // Opposable Human Thumb wrapping side of grip/handguard cleanly without clipping receiver
-    glove.addChamferBox(-side * 0.026, 0.01, 0.002, 0.014, 0.014, 0.028, 0.004, 0.14, side * 0.36, 0);
-    skin.addChamferBox(-side * 0.02, 0.019, -0.024, 0.0115, 0.0115, 0.024, 0.004, 0.28, side * 0.2, 0);
+    // Compact anatomical support palm (~7.8 cm knuckle-to-cuff, zero stretched gauntlet)
+    gloveFabric.addLoftedPath([
+      { x: -0.002, y: -0.005, z: -0.020, rx: 0.0145, ry: 0.030, roll: 0.55 }, // Finger-root knuckle ridge
+      { x: -0.004, y: -0.005, z: 0.002, rx: 0.017, ry: 0.032, roll: 0.50 },   // Broad metacarpal hand body
+      { x: -0.008, y: -0.008, z: 0.026, rx: 0.018, ry: 0.0285, roll: 0.42 },  // Mid-palm heel taper
+      { x: -0.014, y: -0.011, z: 0.046, rx: 0.0205, ry: 0.0255, roll: 0.32 }, // Wrist cuff transition
+      { x: -0.021, y: -0.015, z: 0.062, rx: 0.0225, ry: 0.027, roll: 0.25 },  // Neoprene glove cuff collar
+    ], 18, true);
 
-    // Continuous Organic Lofted Human Forearm + Rolled Ripstop Camo Sleeve (zero boxy seams!)
-    skin.addLoftedZ([
-      { x: 0, y: -0.003, z: 0.044, rx: 0.025, ry: 0.019 },
-      { x: side * 0.008, y: -0.008, z: 0.095, rx: 0.028, ry: 0.025 },
-      { x: side * 0.02, y: -0.016, z: 0.165, rx: 0.033, ry: 0.031 },
-      { x: side * 0.028, y: -0.022, z: 0.205, rx: 0.031, ry: 0.03 },
-    ], 14, true);
+    // Reinforced dark suede palm grip pad facing the handguard (+X/+Y)
+    gloveLeather.addEllipsoid(0.009, 0.003, -0.001, 0.011, 0.024, 0.026, 8, 12);
 
-    if (side < 0) {
-      watch.addCylinder(-0.004, -0.006, 0.062, 0.028, 0.028, 0.02, 14, 'z');
-    }
+    // Velcro wrist cinch strap wrapping neatly around the compact glove cuff
+    gloveLeather.addLoftedPath([
+      { x: -0.016, y: -0.012, z: 0.049, rx: 0.0235, ry: 0.028, roll: 0.30 },
+      { x: -0.021, y: -0.015, z: 0.061, rx: 0.0242, ry: 0.0288, roll: 0.26 },
+    ], 16, true);
 
-    sleeve.addLoftedZ([
-      { x: side * 0.027, y: -0.022, z: 0.195, rx: 0.036, ry: 0.035 }, // Rolled cuff ring
-      { x: side * 0.034, y: -0.027, z: 0.23, rx: 0.038, ry: 0.037 },
-      { x: side * 0.056, y: -0.044, z: 0.34, rx: 0.041, ry: 0.04 },
-      { x: side * 0.078, y: -0.062, z: 0.46, rx: 0.044, ry: 0.043 },
-    ], 14, true);
-
-    const prims = [
-      { part: skin, material: skinMat },
-      { part: glove, material: gloveMat },
-      { part: sleeve, material: sleeveMat },
-      { part: watch, material: watchMat },
+    // Sleek integrated molded Carbon/Polymer Hard-Knuckle Armor Shell on outer-left dorsal arch
+    knuckleShell.addEllipsoid(-0.015, 0.001, -0.012, 0.008, 0.027, 0.014, 10, 14);
+    const leftKnuckleContours = [
+      [-0.016, 0.013, -0.016, 0.0066, 0.0076, 0.009],  // Index MCP
+      [-0.018, 0.003, -0.018, 0.0070, 0.0080, 0.0095], // Middle MCP
+      [-0.017, -0.008, -0.015, 0.0065, 0.0074, 0.0088], // Ring MCP
+      [-0.014, -0.017, -0.010, 0.0060, 0.0068, 0.0080], // Pinky MCP
     ];
+    for (const [kx, ky, kz, krx, kry, krz] of leftKnuckleContours) {
+      knuckleShell.addEllipsoid(kx, ky, kz, krx, kry, krz, 8, 12);
+    }
 
-    s.addNode(name, prims);
-  };
+    // 4 Compact Articulated Fingers wrapping tightly UNDER (-Y) and UP around (+X) the rifle handguard
+    const leftFingers = [
+      // [yRoot, zRoot, lenScale]
+      [0.013, -0.018, 0.94],  // Index
+      [0.002, -0.020, 1.00],  // Middle
+      [-0.009, -0.018, 0.92], // Ring
+      [-0.018, -0.013, 0.78], // Pinky
+    ];
+    for (const [fy, fz, fLen] of leftFingers) {
+      const r = 0.0062 * Math.sqrt(fLen);
+      gloveFabric.addLoftedPath([
+        { x: -0.005, y: fy, z: fz, rx: r, ry: r * 0.95 },
+        { x: 0.007, y: fy - 0.006, z: fz - 0.013 * fLen, rx: r * 0.94, ry: r * 0.9 },
+        { x: 0.025, y: fy - 0.005, z: fz - 0.017 * fLen, rx: r * 0.86, ry: r * 0.84 },
+        { x: 0.037, y: fy + 0.008, z: fz - 0.015 * fLen, rx: r * 0.78, ry: r * 0.76 },
+      ], 10, true);
+      gloveLeather.addEllipsoid(0.039, fy + 0.011, fz - 0.014 * fLen, r * 0.8, r * 0.82, r * 0.8, 6, 8);
+    }
 
-  makeFPArm(-1, 'LeftArm');
-  makeFPArm(1, 'RightArm');
+    // Compact Opposable Left Thumb resting naturally along the upper-left side of the handguard
+    gloveFabric.addEllipsoid(-0.001, 0.015, 0.005, 0.013, 0.014, 0.019, 8, 12);
+    gloveFabric.addLoftedPath([
+      { x: 0.001, y: 0.019, z: 0.0, rx: 0.0086, ry: 0.0082 },
+      { x: 0.004, y: 0.025, z: -0.016, rx: 0.0078, ry: 0.0074 },
+      { x: 0.008, y: 0.027, z: -0.033, rx: 0.0068, ry: 0.0065 },
+    ], 10, true);
+    gloveLeather.addEllipsoid(0.010, 0.027, -0.037, 0.0065, 0.0062, 0.007, 6, 8);
+
+    // Short Compact Wrist Band + Rugged Tactical Field Watch tucked cleanly right before the sleeve cuff
+    skin.addLoftedPath([
+      { x: -0.020, y: -0.015, z: 0.058, rx: 0.0215, ry: 0.0245 },
+      { x: -0.030, y: -0.020, z: 0.074, rx: 0.023, ry: 0.026 },
+      { x: -0.039, y: -0.025, z: 0.088, rx: 0.0245, ry: 0.0275 },
+    ], 14, true);
+    gloveLeather.addLoftedPath([
+      { x: -0.024, y: -0.017, z: 0.064, rx: 0.0245, ry: 0.0275 },
+      { x: -0.033, y: -0.022, z: 0.077, rx: 0.0252, ry: 0.0282 },
+    ], 16, true);
+    watchMetal.addCylinder(-0.036, 0.0, 0.070, 0.0145, 0.0155, 0.0075, 14, 'y');
+    watchDial.addCylinder(-0.036, 0.0038, 0.070, 0.0115, 0.0115, 0.0022, 14, 'y');
+    watchMetal.addCylinder(-0.036, 0.0, 0.056, 0.0024, 0.0024, 0.004, 8, 'z');
+
+    // Muscular Pleated BDU Camo Left Sleeve starting right at the wrist (z=0.079) and sweeping to bottom-left (-X)
+    sleeve.addLoftedPath([
+      { x: -0.035, y: -0.023, z: 0.079, rx: 0.035, ry: 0.034 }, // Crisp cuff opening right behind watch
+      { x: -0.052, y: -0.032, z: 0.104, rx: 0.040, ry: 0.039 }, // Rolled cuff fold bulge
+      { x: -0.074, y: -0.044, z: 0.136, rx: 0.038, ry: 0.037 }, // Natural fabric cinch
+      { x: -0.128, y: -0.072, z: 0.208, rx: 0.043, ry: 0.042 }, // Mid-forearm draped fabric
+      { x: -0.198, y: -0.110, z: 0.298, rx: 0.047, ry: 0.046 }, // Upper forearm
+      { x: -0.268, y: -0.148, z: 0.388, rx: 0.050, ry: 0.049 }, // Left elbow offscreen bottom-left
+    ], 16, true);
+
+    s.addNode('LeftArm', [
+      { part: skin, material: skinMat },
+      { part: gloveFabric, material: gloveFabricMat },
+      { part: gloveLeather, material: gloveLeatherMat },
+      { part: knuckleShell, material: knuckleShellMat },
+      { part: sleeve, material: sleeveMat },
+      { part: watchMetal, material: watchMetalMat },
+      { part: watchDial, material: watchDialMat },
+    ]);
+  }
+
+  // =========================================================================
+  // 2. RIGHT ARM — Compact Trigger & Pistol-Grip Hand gripping from the right (+X)
+  // =========================================================================
+  {
+    const skin = new MeshPartBuilder();
+    const sleeve = new MeshPartBuilder();
+    const gloveFabric = new MeshPartBuilder();
+    const gloveLeather = new MeshPartBuilder();
+    const knuckleShell = new MeshPartBuilder();
+
+    // Compact pistol-grip right hand (~7.4 cm knuckle-to-cuff) wrapping right side (+X) & backstrap (+Z)
+    gloveFabric.addLoftedPath([
+      { x: 0.007, y: -0.003, z: -0.016, rx: 0.015, ry: 0.0295, roll: -0.22 }, // Front knuckle edge
+      { x: 0.008, y: -0.002, z: 0.005, rx: 0.017, ry: 0.0315, roll: -0.18 },  // Right metacarpal side
+      { x: 0.009, y: -0.004, z: 0.026, rx: 0.0185, ry: 0.028, roll: -0.14 },  // Palm heel against backstrap
+      { x: 0.016, y: -0.008, z: 0.045, rx: 0.021, ry: 0.0255, roll: -0.10 },  // Wrist transition
+      { x: 0.024, y: -0.012, z: 0.060, rx: 0.023, ry: 0.027, roll: -0.06 },   // Neoprene glove cuff collar
+    ], 18, true);
+
+    // Reinforced leather palm & backstrap saddle hugging the pistol grip
+    gloveLeather.addEllipsoid(-0.004, -0.003, 0.003, 0.011, 0.026, 0.020, 8, 12);
+
+    // Velcro wrist cinch strap wrapping neatly around the compact right glove cuff
+    gloveLeather.addLoftedPath([
+      { x: 0.018, y: -0.009, z: 0.048, rx: 0.024, ry: 0.028, roll: -0.08 },
+      { x: 0.024, y: -0.012, z: 0.060, rx: 0.0248, ry: 0.0288, roll: -0.06 },
+    ], 16, true);
+
+    // Sleek molded Carbon/Polymer Hard-Knuckle Armor Shell on outer-right dorsal knuckles
+    knuckleShell.addEllipsoid(0.018, -0.002, -0.010, 0.008, 0.027, 0.0135, 10, 14);
+    const rightKnuckleContours = [
+      [0.020, 0.014, -0.014, 0.0066, 0.0076, 0.009],   // Index MCP
+      [0.022, 0.002, -0.016, 0.0070, 0.0080, 0.0095],  // Middle MCP
+      [0.021, -0.010, -0.013, 0.0065, 0.0074, 0.0088], // Ring MCP
+      [0.018, -0.020, -0.009, 0.0060, 0.0068, 0.0080], // Pinky MCP
+    ];
+    for (const [kx, ky, kz, krx, kry, krz] of rightKnuckleContours) {
+      knuckleShell.addEllipsoid(kx, ky, kz, krx, kry, krz, 8, 12);
+    }
+
+    // Compact Index (Trigger) Finger reaching forward onto the Trigger
+    gloveFabric.addLoftedPath([
+      { x: 0.013, y: 0.016, z: -0.013, rx: 0.0064, ry: 0.0062 },
+      { x: 0.009, y: 0.020, z: -0.029, rx: 0.0058, ry: 0.0056 },
+      { x: -0.005, y: 0.022, z: -0.038, rx: 0.0054, ry: 0.0052 },
+      { x: -0.016, y: 0.022, z: -0.036, rx: 0.005, ry: 0.005 },
+    ], 10, true);
+    gloveLeather.addEllipsoid(-0.017, 0.022, -0.035, 0.0054, 0.0054, 0.0055, 6, 8);
+
+    // Compact Middle, Ring & Pinky Fingers wrapping tightly around the front of the pistol grip
+    const rightGripFingers = [
+      [0.002, -0.015, 1.00],  // Middle
+      [-0.010, -0.013, 0.92], // Ring
+      [-0.021, -0.009, 0.78], // Pinky
+    ];
+    for (const [fy, fz, fLen] of rightGripFingers) {
+      const r = 0.0062 * Math.sqrt(fLen);
+      gloveFabric.addLoftedPath([
+        { x: 0.013, y: fy, z: fz, rx: r, ry: r * 0.95 },
+        { x: 0.005, y: fy - 0.001, z: fz - 0.014 * fLen, rx: r * 0.92, ry: r * 0.9 },
+        { x: -0.016, y: fy - 0.001, z: fz - 0.015 * fLen, rx: r * 0.85, ry: r * 0.83 },
+        { x: -0.029, y: fy + 0.001, z: fz - 0.005 * fLen, rx: r * 0.78, ry: r * 0.76 },
+      ], 10, true);
+      gloveLeather.addEllipsoid(-0.030, fy + 0.001, fz - 0.004 * fLen, r * 0.8, r * 0.8, r * 0.8, 6, 8);
+    }
+
+    // Compact Opposable Right Thumb locking firmly on the left side of the pistol grip web
+    gloveFabric.addEllipsoid(0.001, 0.019, 0.012, 0.014, 0.013, 0.017, 8, 12);
+    gloveFabric.addLoftedPath([
+      { x: -0.004, y: 0.024, z: 0.009, rx: 0.0085, ry: 0.008 },
+      { x: -0.021, y: 0.024, z: 0.001, rx: 0.0076, ry: 0.0074 },
+      { x: -0.028, y: 0.020, z: -0.012, rx: 0.0068, ry: 0.0065 },
+    ], 10, true);
+    gloveLeather.addEllipsoid(-0.029, 0.019, -0.015, 0.0065, 0.0062, 0.007, 6, 8);
+
+    // Short Compact Right Wrist Band transitioning directly into the BDU cuff
+    skin.addLoftedPath([
+      { x: 0.023, y: -0.012, z: 0.056, rx: 0.0215, ry: 0.0245 },
+      { x: 0.033, y: -0.017, z: 0.072, rx: 0.023, ry: 0.026 },
+      { x: 0.042, y: -0.022, z: 0.084, rx: 0.0245, ry: 0.0275 },
+    ], 14, true);
+
+    // Muscular Pleated BDU Camo Right Sleeve starting right at the wrist (z=0.074) and sweeping to bottom-right (+X)
+    sleeve.addLoftedPath([
+      { x: 0.036, y: -0.019, z: 0.074, rx: 0.035, ry: 0.034 }, // Crisp cuff opening
+      { x: 0.054, y: -0.028, z: 0.098, rx: 0.040, ry: 0.039 }, // Rolled cuff crease bulge
+      { x: 0.076, y: -0.039, z: 0.130, rx: 0.038, ry: 0.037 }, // Natural fabric cinch
+      { x: 0.126, y: -0.065, z: 0.200, rx: 0.043, ry: 0.042 }, // Mid-forearm draped fabric
+      { x: 0.192, y: -0.100, z: 0.290, rx: 0.047, ry: 0.046 }, // Upper forearm
+      { x: 0.258, y: -0.136, z: 0.380, rx: 0.050, ry: 0.049 }, // Right elbow offscreen bottom-right
+    ], 16, true);
+
+    s.addNode('RightArm', [
+      { part: skin, material: skinMat },
+      { part: gloveFabric, material: gloveFabricMat },
+      { part: gloveLeather, material: gloveLeatherMat },
+      { part: knuckleShell, material: knuckleShellMat },
+      { part: sleeve, material: sleeveMat },
+    ]);
+  }
+
   s.writeGlb(path.join(MODELS_DIR, 'fp_human_arms.glb'));
 }
 
@@ -2312,18 +2798,21 @@ function buildProps() {
       vines.addCylinder(bx * 1.45, by - 0.85, bz * 1.45, 0.022, 0.015, 2.1, 6, 'y');
     }
 
-    // Multi-tiered sub-crown foliage clusters (deep shaded underside -> mid foliage -> sunlit upper crown)
-    cDeep.addEllipsoid(0, 5.35, 0, 2.85, 1.25, 2.75, 10, 14);
-    cDeep.addEllipsoid(-1.75, 4.95, 0.95, 1.85, 1.05, 1.75, 9, 12);
-    cDeep.addEllipsoid(1.8, 5.1, -0.85, 1.9, 1.08, 1.8, 9, 12);
+    // Web-optimized lush multi-tiered rainforest canopy clusters (smooth normals, ~40% lighter vertex load)
+    cDeep.addEllipsoid(0, 5.35, 0, 2.95, 1.25, 2.85, 9, 12);
+    cDeep.addEllipsoid(-1.85, 4.92, 1.0, 1.95, 1.04, 1.85, 8, 11);
+    cDeep.addEllipsoid(1.88, 5.08, -0.92, 1.98, 1.08, 1.88, 8, 11);
+    cDeep.addEllipsoid(0.35, 5.05, 1.82, 1.72, 0.96, 1.65, 8, 10);
 
-    cMid.addEllipsoid(-0.95, 5.95, -1.35, 2.05, 1.22, 1.95, 9, 13);
-    cMid.addEllipsoid(1.05, 5.85, 1.3, 2.0, 1.18, 1.9, 9, 13);
-    cMid.addEllipsoid(-1.55, 5.7, -0.2, 1.65, 1.1, 1.65, 8, 12);
+    cMid.addEllipsoid(-1.02, 5.95, -1.42, 2.15, 1.2, 2.02, 9, 12);
+    cMid.addEllipsoid(1.12, 5.88, 1.38, 2.08, 1.18, 1.96, 9, 12);
+    cMid.addEllipsoid(-1.68, 5.72, -0.18, 1.78, 1.08, 1.74, 8, 11);
+    cMid.addEllipsoid(1.62, 5.82, 0.25, 1.74, 1.05, 1.7, 8, 11);
 
-    cSun.addEllipsoid(0.15, 6.95, 0.1, 2.25, 1.28, 2.15, 10, 14);
-    cSun.addEllipsoid(-0.95, 6.55, 0.75, 1.55, 0.98, 1.5, 8, 12);
-    cSun.addEllipsoid(1.1, 6.6, -0.65, 1.6, 1.02, 1.55, 8, 12);
+    cSun.addEllipsoid(0.15, 6.95, 0.1, 2.32, 1.26, 2.22, 9, 12);
+    cSun.addEllipsoid(-1.0, 6.58, 0.78, 1.68, 1.0, 1.6, 8, 11);
+    cSun.addEllipsoid(1.15, 6.64, -0.68, 1.72, 1.02, 1.64, 8, 11);
+    cSun.addEllipsoid(-0.22, 6.62, -1.15, 1.55, 0.94, 1.48, 8, 10);
 
     s.addNode('JungleTree', [
       { part: trunk, material: barkMat },
@@ -2382,72 +2871,367 @@ function buildProps() {
     s.writeGlb(path.join(MODELS_DIR, 'tropical_palm.glb'));
   }
 
-  // 8. Traditional Rural Myanmar Teak-Stilt Village House (7.2m wide x 5.8m deep x 5.4m tall)
+  // 8. Architectural Traditional Rural Myanmar Teak-Stilt Village House (7.4m wide x 6.4m deep x 5.6m tall)
   {
     const s = new GlbSceneBuilder();
-    const teak = s.addMaterial('VillageTeakTimber', [0.36, 0.23, 0.14, 1.0], 0.04, 0.84);
-    const bambooMat = s.addMaterial('WovenBambooWall', [0.58, 0.47, 0.3, 1.0], 0.03, 0.88);
-    const roofMat = s.addMaterial('ThatchZincRoof', [0.38, 0.34, 0.25, 1.0], 0.28, 0.68);
+    const darkTeak = s.addMaterial('VillageTeakTimber', [0.28, 0.18, 0.11, 1.0], 0.04, 0.82);
+    const warmWood = s.addMaterial('VillageDeckWood', [0.42, 0.3, 0.18, 1.0], 0.03, 0.86);
+    const bambooMat = s.addMaterial('WovenBambooWall', [0.62, 0.51, 0.34, 1.0], 0.02, 0.88);
+    const roofMat = s.addMaterial('ThatchZincRoof', [0.34, 0.32, 0.28, 1.0], 0.36, 0.62);
+    const stoneBase = s.addMaterial('StiltStoneBase', [0.38, 0.37, 0.34, 1.0], 0.04, 0.92);
+    const darkInterior = s.addMaterial('StiltWindowGlass', [0.07, 0.08, 0.09, 1.0], 0.18, 0.24);
+    const lanternMat = s.addMaterial('StiltLanternGlow', [1.0, 0.78, 0.38, 1.0], 0.05, 0.25);
 
-    const posts = new MeshPartBuilder();
+    const frame = new MeshPartBuilder();
+    const deck = new MeshPartBuilder();
     const walls = new MeshPartBuilder();
     const roof = new MeshPartBuilder();
+    const stone = new MeshPartBuilder();
+    const interior = new MeshPartBuilder();
+    const lantern = new MeshPartBuilder();
 
-    // 9 Sturdy Wooden Stilts raising living deck to y = 1.45m
+    const addBeam = (builder, p0, p1, thickness) => {
+      const dx = p1[0] - p0[0], dy = p1[1] - p0[1], dz = p1[2] - p0[2];
+      const len = Math.hypot(dx, dy, dz);
+      if (len < 0.01) return;
+      const rotZ = Math.atan2(dy, Math.hypot(dx, dz));
+      const rotY = -Math.atan2(dz, dx);
+      builder.addChamferBox(
+        (p0[0] + p1[0]) * 0.5,
+        (p0[1] + p1[1]) * 0.5,
+        (p0[2] + p1[2]) * 0.5,
+        len,
+        thickness,
+        thickness,
+        0,
+        0,
+        rotY,
+        rotZ
+      );
+    };
+
+    // 1. 9 Sturdy Teak Stilts on River-Stone Footing Piers + Veranda Support Stilts
     for (const sx of [-3.1, 0, 3.1]) {
       for (const sz of [-2.4, 0, 2.4]) {
-        posts.addCylinder(sx, 0.75, sz, 0.14, 0.14, 1.5, 10, 'y');
+        stone.addChamferBox(sx, 0.12, sz, 0.44, 0.26, 0.44, 0.03);
+        frame.addCylinder(sx, 0.82, sz, 0.14, 0.125, 1.42, 10, 'y');
       }
     }
-    posts.addChamferBox(0, 1.48, 0, 6.8, 0.18, 5.4, 0.02);    // Elevated wooden plank floor
-    posts.addChamferBox(0, 1.48, 3.2, 3.2, 0.14, 1.2, 0.02);  // Front veranda porch
-    for (let st = 0; st < 5; st++) {
-      posts.addChamferBox(0, 0.25 + st * 0.26, 4.3 - st * 0.24, 1.6, 0.1, 0.28, 0.01); // Porch stairs
+    for (const vx of [-2.85, -1.05, 1.05, 2.85]) {
+      stone.addChamferBox(vx, 0.12, 3.65, 0.36, 0.24, 0.36, 0.025);
+      frame.addCylinder(vx, 0.8, 3.65, 0.11, 0.1, 1.38, 8, 'y');
     }
 
-    // Woven Bamboo & Timber Cabin Walls (with open front doorway & side windows)
-    walls.addChamferBox(0, 2.85, -2.55, 6.5, 2.55, 0.16, 0.02);   // Back wall
-    walls.addChamferBox(-3.2, 2.85, 0, 0.16, 2.55, 5.1, 0.02);    // West wall
-    walls.addChamferBox(3.2, 2.85, 0, 0.16, 2.55, 5.1, 0.02);     // East wall
-    walls.addChamferBox(-2.05, 2.85, 2.55, 2.4, 2.55, 0.16, 0.02); // Front wall L
-    walls.addChamferBox(2.05, 2.85, 2.55, 2.4, 2.55, 0.16, 0.02);  // Front wall R (leaves 1.7m doorway!)
+    // Horizontal Floor Girder Beams + Structural Diagonal Timber Cross-Bracing under House
+    for (const sz of [-2.4, 0, 2.4]) {
+      frame.addChamferBox(0, 1.36, sz, 6.7, 0.18, 0.2, 0.02);
+    }
+    for (const sx of [-3.1, 0, 3.1]) {
+      frame.addChamferBox(sx, 1.36, 0.55, 0.2, 0.18, 6.6, 0.02);
+    }
+    // Diagonal X-bracing between outer stilts (authentic Myanmar monsoon wind bracing)
+    for (const sx of [-3.1, 3.1]) {
+      addBeam(frame, [sx, 0.28, -2.4], [sx, 1.32, 0.0], 0.1);
+      addBeam(frame, [sx, 1.32, -2.4], [sx, 0.28, 0.0], 0.1);
+      addBeam(frame, [sx, 0.28, 0.0], [sx, 1.32, 2.4], 0.1);
+      addBeam(frame, [sx, 1.32, 0.0], [sx, 0.28, 2.4], 0.1);
+    }
+    addBeam(frame, [-3.1, 0.28, -2.4], [0.0, 1.32, -2.4], 0.1);
+    addBeam(frame, [3.1, 0.28, -2.4], [0.0, 1.32, -2.4], 0.1);
 
-    // Pitched Gable Roof
-    roof.addChamferBox(-1.95, 4.55, 0, 4.3, 0.14, 6.2, 0.02, 0, 0, 0.42);
-    roof.addChamferBox(1.95, 4.55, 0, 4.3, 0.14, 6.2, 0.02, 0, 0, -0.42);
+    // 2. Elevated Plank Living Deck + Full-Width Front Veranda Porch + Handrailed Stairs
+    deck.addChamferBox(0, 1.52, 0.0, 6.9, 0.14, 5.4, 0.02);
+    deck.addChamferBox(0, 1.52, 3.22, 6.3, 0.12, 1.35, 0.02);
+    // Veranda wooden corner posts supporting porch roof eaves + open balustrade railings
+    for (const px of [-2.85, -1.05, 1.05, 2.85]) {
+      frame.addChamferBox(px, 2.78, 3.72, 0.14, 2.46, 0.14, 0.015);
+    }
+    frame.addChamferBox(0, 3.92, 3.72, 6.1, 0.16, 0.16, 0.015); // Front porch header beam
+    // Left & Right front veranda railings (leaving center 2.0m stair entry open)
+    for (const sideSign of [-1, 1]) {
+      const rx = sideSign * 1.95;
+      frame.addChamferBox(rx, 2.38, 3.72, 1.85, 0.08, 0.11, 0.01);
+      frame.addChamferBox(rx, 1.94, 3.72, 1.85, 0.06, 0.07, 0.008);
+      for (let b = 0; b < 4; b++) {
+        frame.addChamferBox(sideSign * (1.28 + b * 0.44), 1.96, 3.72, 0.06, 0.78, 0.06, 0.006);
+      }
+      // Side porch railings
+      frame.addChamferBox(sideSign * 2.85, 2.38, 3.12, 0.11, 0.08, 1.2, 0.01);
+      frame.addChamferBox(sideSign * 2.85, 1.94, 3.12, 0.07, 0.06, 1.2, 0.008);
+    }
+    // Front wooden stairs with twin angled stringers & handrails
+    for (let st = 0; st < 5; st++) {
+      deck.addChamferBox(0, 0.24 + st * 0.26, 4.78 - st * 0.26, 1.72, 0.08, 0.28, 0.01);
+    }
+    for (const sx of [-0.92, 0.92]) {
+      addBeam(frame, [sx, 0.16, 4.92], [sx, 1.48, 3.72], 0.12);
+      addBeam(frame, [sx, 0.95, 4.92], [sx, 2.36, 3.72], 0.075);
+      frame.addChamferBox(sx, 0.56, 4.92, 0.1, 0.88, 0.1, 0.01);
+    }
+
+    // 3. Framed Woven-Bamboo Cabin Walls with Timber Corner Studs, Trim Rails, Doorway & Louvered Windows
+    walls.addChamferBox(0, 2.86, -2.52, 6.42, 2.52, 0.16, 0.02);   // Back wall
+    walls.addChamferBox(-3.2, 2.86, 0, 0.16, 2.52, 5.06, 0.02);    // West wall
+    walls.addChamferBox(3.2, 2.86, 0, 0.16, 2.52, 5.06, 0.02);     // East wall
+    walls.addChamferBox(-2.06, 2.86, 2.52, 2.32, 2.52, 0.16, 0.02); // Front wall L
+    walls.addChamferBox(2.06, 2.86, 2.52, 2.32, 2.52, 0.16, 0.02);  // Front wall R
+    walls.addChamferBox(0, 3.84, 2.52, 1.85, 0.56, 0.16, 0.02);     // Front transom panel above doorway
+
+    // Architectural Dark Teak Corner Columns, Wall Sill/Belt/Eaves Trim & Gable End Infill
+    for (const cx of [-3.22, 3.22]) {
+      for (const cz of [-2.54, 0, 2.54]) {
+        frame.addChamferBox(cx, 2.88, cz, 0.22, 2.66, 0.22, 0.02);
+      }
+      // Horizontal chair-rail & eaves plate along East/West walls
+      frame.addChamferBox(cx, 2.24, 0, 0.21, 0.1, 5.2, 0.01);
+      frame.addChamferBox(cx, 4.12, 0, 0.22, 0.14, 5.26, 0.015);
+    }
+    for (const cz of [-2.54, 2.54]) {
+      frame.addChamferBox(0, 2.24, cz, 6.56, 0.1, 0.21, 0.01);
+      frame.addChamferBox(0, 4.12, cz, 6.62, 0.14, 0.22, 0.015);
+      // Peaked gable end triangular timber infill under roof ridge
+      walls.addChamferBox(0, 4.48, cz, 4.7, 0.62, 0.14, 0.015);
+      walls.addChamferBox(0, 4.92, cz, 2.6, 0.44, 0.14, 0.015);
+      walls.addChamferBox(0, 5.22, cz, 1.0, 0.26, 0.14, 0.01);
+      frame.addChamferBox(0, 4.74, cz, 0.14, 1.2, 0.18, 0.01); // Gable king post
+    }
+
+    // Framed Front Doorway + Recessed Dark Interior Backing + Door Header Lintel
+    frame.addChamferBox(-0.88, 2.62, 2.55, 0.14, 2.1, 0.22, 0.015);
+    frame.addChamferBox(0.88, 2.62, 2.55, 0.14, 2.1, 0.22, 0.015);
+    frame.addChamferBox(0, 3.62, 2.56, 2.02, 0.16, 0.24, 0.015);
+    interior.addChamferBox(0, 2.6, 2.46, 1.62, 1.98, 0.06, 0.005); // Deep shaded doorway interior
+
+    // Framed Louvered Windows with Dark Glass, Mullions & Open Teak Shutters (Front L/R + West + East)
+    const addFrontWindow = (wx) => {
+      interior.addChamferBox(wx, 2.94, 2.55, 1.02, 0.92, 0.18, 0.005);
+      frame.addChamferBox(wx, 2.44, 2.58, 1.2, 0.1, 0.22, 0.01); // Sill
+      frame.addChamferBox(wx, 3.44, 2.58, 1.2, 0.1, 0.22, 0.01); // Header
+      frame.addChamferBox(wx - 0.54, 2.94, 2.58, 0.09, 1.04, 0.2, 0.01);
+      frame.addChamferBox(wx + 0.54, 2.94, 2.58, 0.09, 1.04, 0.2, 0.01);
+      frame.addChamferBox(wx, 2.94, 2.62, 0.05, 0.92, 0.05, 0.005); // Center mullion
+      // Open hinged teak shutters flanking window
+      deck.addChamferBox(wx - 0.72, 2.94, 2.66, 0.36, 0.92, 0.05, 0.006, 0, 0.32, 0);
+      deck.addChamferBox(wx + 0.72, 2.94, 2.66, 0.36, 0.92, 0.05, 0.006, 0, -0.32, 0);
+    };
+    addFrontWindow(-2.06);
+    addFrontWindow(2.06);
+
+    const addSideWindow = (sideSign, wz) => {
+      const sx = sideSign * 3.22;
+      interior.addChamferBox(sx, 2.94, wz, 0.18, 0.92, 1.12, 0.005);
+      frame.addChamferBox(sx + sideSign * 0.04, 2.44, wz, 0.22, 0.1, 1.28, 0.01);
+      frame.addChamferBox(sx + sideSign * 0.04, 3.44, wz, 0.22, 0.1, 1.28, 0.01);
+      frame.addChamferBox(sx + sideSign * 0.04, 2.94, wz - 0.58, 0.2, 1.04, 0.09, 0.01);
+      frame.addChamferBox(sx + sideSign * 0.04, 2.94, wz + 0.58, 0.2, 1.04, 0.09, 0.01);
+      frame.addChamferBox(sx + sideSign * 0.07, 2.94, wz, 0.05, 0.92, 0.05, 0.005);
+      // Rain hood overhang above side window
+      roof.addChamferBox(sx + sideSign * 0.26, 3.55, wz, 0.52, 0.06, 1.38, 0.01, 0, 0, -sideSign * 0.34);
+    };
+    addSideWindow(-1, -1.15);
+    addSideWindow(-1, 1.15);
+    addSideWindow(1, -1.15);
+    addSideWindow(1, 1.15);
+
+    // 4. Overhanging Pitched Corrugated/Thatch Gable Roof + Veranda Lean-To Eaves + Ridge Cap + Exposed Rafters
+    roof.addChamferBox(-2.08, 4.68, 0.38, 4.55, 0.12, 7.65, 0.02, 0, 0, 0.4);
+    roof.addChamferBox(2.08, 4.68, 0.38, 4.55, 0.12, 7.65, 0.02, 0, 0, -0.4);
+    // Heavy roof ridge cap beam + decorative Myanmar gable finials
+    frame.addChamferBox(0, 5.56, 0.38, 0.28, 0.18, 7.78, 0.025);
+    // Corrugated roof standing-seam ribs along both slopes for rich light catch
+    for (let z = -3.1; z <= 3.9; z += 0.78) {
+      roof.addChamferBox(-2.08, 4.74, z, 4.46, 0.05, 0.07, 0.008, 0, 0, 0.4);
+      roof.addChamferBox(2.08, 4.74, z, 4.46, 0.05, 0.07, 0.008, 0, 0, -0.4);
+      // Underside exposed timber rafters
+      frame.addChamferBox(-2.0, 4.55, z, 4.3, 0.11, 0.09, 0.01, 0, 0, 0.4);
+      frame.addChamferBox(2.0, 4.55, z, 4.3, 0.11, 0.09, 0.01, 0, 0, -0.4);
+    }
+
+    // Warm Hanging Village Veranda Oil Lantern beside Front Door
+    frame.addChamferBox(0.95, 3.68, 3.32, 0.04, 0.36, 0.04, 0.005);
+    frame.addChamferBox(0.95, 3.48, 3.32, 0.18, 0.04, 0.18, 0.006);
+    lantern.addCylinder(0.95, 3.34, 3.32, 0.07, 0.07, 0.22, 8, 'y');
 
     s.addNode('MyanmarStiltHouse', [
-      { part: posts, material: teak },
+      { part: frame, material: darkTeak },
+      { part: deck, material: warmWood },
       { part: walls, material: bambooMat },
       { part: roof, material: roofMat },
+      { part: stone, material: stoneBase },
+      { part: interior, material: darkInterior },
+      { part: lantern, material: lanternMat },
     ]);
     s.writeGlb(path.join(MODELS_DIR, 'stilt_house.glb'));
   }
 
-  // 9. Jungle River Timber Crossing Bridge (4.4m wide x 18.0m long)
+  // 9. Jungle River Teak Truss & Suspension Crossing Bridge (18.8m long along X x 4.6m wide along Z)
   {
     const s = new GlbSceneBuilder();
-    const darkWood = s.addMaterial('BridgeHeavyTimber', [0.3, 0.2, 0.12, 1.0], 0.04, 0.86);
-    const ropeMat = s.addMaterial('BridgeHempRope', [0.56, 0.46, 0.3, 1.0], 0.02, 0.92);
-    const wood = new MeshPartBuilder();
-    const rope = new MeshPartBuilder();
+    const darkWood = s.addMaterial('BridgeHeavyTimber', [0.27, 0.18, 0.11, 1.0], 0.04, 0.84);
+    const plankWood = s.addMaterial('BridgeDeckPlank', [0.39, 0.28, 0.17, 1.0], 0.03, 0.88);
+    const stoneMat = s.addMaterial('BridgeStoneAbutment', [0.36, 0.35, 0.31, 1.0], 0.04, 0.92);
+    const ironMat = s.addMaterial('BridgeIronHardware', [0.16, 0.18, 0.2, 1.0], 0.82, 0.36);
+    const ropeMat = s.addMaterial('BridgeHempRope', [0.58, 0.48, 0.32, 1.0], 0.02, 0.92);
+    const lanternMat = s.addMaterial('BridgeLanternGlow', [1.0, 0.78, 0.38, 1.0], 0.05, 0.25);
 
-    wood.addChamferBox(-1.7, -0.18, 0, 0.32, 0.32, 18.0, 0.03);
-    wood.addChamferBox(1.7, -0.18, 0, 0.32, 0.32, 18.0, 0.03);
-    for (let z = -8.6; z <= 8.6; z += 0.58) {
-      wood.addChamferBox(0, 0.04, z, 4.2, 0.12, 0.48, 0.015);
-    }
-    for (const z of [-8.2, -4.1, 0, 4.1, 8.2]) {
-      for (const side of [-2.0, 2.0]) {
-        wood.addCylinder(side, -1.2, z, 0.16, 0.16, 4.6, 10, 'y'); // Riverbed pilings + rail posts
+    const frame = new MeshPartBuilder();
+    const planks = new MeshPartBuilder();
+    const stone = new MeshPartBuilder();
+    const iron = new MeshPartBuilder();
+    const rope = new MeshPartBuilder();
+    const lantern = new MeshPartBuilder();
+
+    // Helper: arbitrary-endpoint beam/cable box between two 3D points (zero-bevel for crisp low-poly web perf)
+    const addStrut = (builder, p0, p1, thickness) => {
+      const dx = p1[0] - p0[0];
+      const dy = p1[1] - p0[1];
+      const dz = p1[2] - p0[2];
+      const len = Math.hypot(dx, dy, dz);
+      if (len < 0.01) return;
+      const mx = (p0[0] + p1[0]) * 0.5;
+      const my = (p0[1] + p1[1]) * 0.5;
+      const mz = (p0[2] + p1[2]) * 0.5;
+      const rotZ = Math.atan2(dy, Math.hypot(dx, dz));
+      const rotY = -Math.atan2(dz, dx);
+      builder.addChamferBox(mx, my, mz, len, thickness, thickness, 0, 0, rotY, rotZ);
+    };
+
+    // 1. Weathered Masonry Riverbank Abutments & Wing Walls (West x=-9.3 & East x=+9.3)
+    for (const endSign of [-1, 1]) {
+      const ax = endSign * 9.35;
+      stone.addChamferBox(ax, -0.95, 0, 2.2, 2.25, 5.1, 0.06);
+      // Sloped approach ramp lip transitioning smoothly onto dirt trail
+      stone.addChamferBox(ax + endSign * 1.15, -0.22, 0, 1.45, 0.58, 4.45, 0.04, 0, 0, -endSign * 0.16);
+      // Flared riverbank masonry wing-wall bollards
+      for (const side of [-1, 1]) {
+        stone.addChamferBox(ax + endSign * 0.65, 0.38, side * 2.38, 0.72, 1.35, 0.68, 0.05);
+        stone.addChamferBox(ax + endSign * 0.65, 1.09, side * 2.38, 0.82, 0.12, 0.78, 0.03);
       }
     }
-    rope.addCylinder(-2.0, 0.95, 0, 0.04, 0.04, 17.6, 8, 'z');
-    rope.addCylinder(2.0, 0.95, 0, 0.04, 0.04, 17.6, 8, 'z');
+
+    // 2. Three Heavy Longitudinal Teak Stringer Beams (spanning East-West along X)
+    for (const sz of [-1.68, 0.0, 1.68]) {
+      frame.addChamferBox(0, -0.08, sz, 18.4, 0.34, 0.3, 0.03);
+    }
+
+    // 3. Five Pairs of Riverbed Timber Pilings, Cross-Caps & Diagonal Under-Deck Bracing
+    const pierXs = [-8.4, -4.2, 0.0, 4.2, 8.4];
+    for (const px of pierXs) {
+      for (const side of [-2.06, 2.06]) {
+        // Deep riverbed piling reaching firmly into recessed -2.25m channel floor
+        frame.addCylinder(px, -0.92, side, 0.17, 0.145, 4.25, 10, 'y');
+        // Carved beveled timber post cap
+        frame.addChamferBox(px, 1.24, side, 0.34, 0.1, 0.34, 0.02);
+        // Steel strap collar around deck & rail joint
+        iron.addChamferBox(px, 0.16, side, 0.33, 0.14, 0.33, 0.01);
+        iron.addChamferBox(px, 1.04, side, 0.31, 0.1, 0.31, 0.01);
+      }
+      // Heavy transverse pier cap beam beneath stringers
+      frame.addChamferBox(px, -0.36, 0, 0.34, 0.3, 4.65, 0.025);
+      // Underwater X-cross bracing on the 3 central river piers
+      if (Math.abs(px) < 5.0) {
+        addStrut(frame, [px, -0.45, -1.98], [px, -1.75, 1.98], 0.16);
+        addStrut(frame, [px, -0.45, 1.98], [px, -1.75, -1.98], 0.16);
+      }
+    }
+
+    // 4. Individually Laid Weathered Teak Deck Planks + Twin Convoy Wheel-Track Runners
+    let plankIdx = 0;
+    for (let x = -8.7; x <= 8.75; x += 0.51) {
+      plankIdx++;
+      const jitterY = ((plankIdx * 17) % 5 - 2) * 0.004;
+      const widthVar = 4.28 + ((plankIdx * 13) % 3 - 1) * 0.06;
+      planks.addChamferBox(x, 0.14 + jitterY, 0, 0.44, 0.11, widthVar, 0);
+    }
+    // Sloped teak approach planks on West & East banks for seamless sprinting onto bridge
+    for (const endSign of [-1, 1]) {
+      for (let r = 0; r < 4; r++) {
+        const rx = endSign * (9.1 + r * 0.48);
+        const ry = 0.09 - r * 0.065;
+        planks.addChamferBox(rx, ry, 0, 0.42, 0.1, 4.18, 0, 0, 0, -endSign * 0.14);
+      }
+    }
+    // Twin hardwood longitudinal vehicle wheel-track runners + side timber curbs
+    for (const rz of [-0.88, 0.88]) {
+      frame.addChamferBox(0, 0.21, rz, 17.4, 0.036, 0.52, 0.008);
+    }
+    for (const cz of [-1.92, 1.92]) {
+      frame.addChamferBox(0, 0.27, cz, 17.6, 0.16, 0.2, 0.02);
+    }
+
+    // 5. Side King-Post Timber Truss Framing, Open Handrails & Steel Gusset Plates
+    for (const side of [-2.06, 2.06]) {
+      // Top handrail + mid guard timber
+      frame.addChamferBox(0, 1.07, side, 17.5, 0.12, 0.16, 0.02);
+      frame.addChamferBox(0, 0.58, side, 17.3, 0.09, 0.12, 0.015);
+      // Intermediate vertical balusters & diagonal truss braces across every bay
+      for (let b = 0; b < pierXs.length - 1; b++) {
+        const x0 = pierXs[b];
+        const x1 = pierXs[b + 1];
+        const xMid = (x0 + x1) * 0.5;
+        frame.addChamferBox(xMid, 0.62, side, 0.13, 0.92, 0.13, 0.015);
+        addStrut(frame, [x0 + 0.12, 0.26, side], [xMid, 1.02, side], 0.11);
+        addStrut(frame, [x1 - 0.12, 0.26, side], [xMid, 1.02, side], 0.11);
+        iron.addChamferBox(xMid, 1.04, side, 0.22, 0.12, 0.19, 0.008);
+      }
+      // Twin woven hemp side cables threaded along bridge
+      rope.addCylinder(0, 0.82, side, 0.032, 0.032, 17.2, 8, 'x');
+      rope.addCylinder(0, 0.39, side, 0.028, 0.028, 17.2, 8, 'x');
+    }
+
+    // 6. Iconic Central Overhead Timber Portal Arch & Suspension Cables (Middle Span x = -2.1..+2.1)
+    const portalXs = [-2.1, 2.1];
+    for (const px of portalXs) {
+      for (const side of [-2.06, 2.06]) {
+        // Tall overhead portal tower columns (clear height 3.55m above deck)
+        frame.addChamferBox(px, 1.92, side, 0.24, 3.65, 0.24, 0.025);
+        iron.addChamferBox(px, 3.58, side, 0.3, 0.18, 0.3, 0.01);
+        iron.addChamferBox(px, 0.22, side, 0.3, 0.22, 0.3, 0.01);
+      }
+      // Overhead transverse timber tie beam + twin angled knee braces
+      frame.addChamferBox(px, 3.62, 0, 0.24, 0.26, 4.75, 0.025);
+      addStrut(frame, [px, 2.65, -2.02], [px, 3.56, -1.12], 0.14);
+      addStrut(frame, [px, 2.65, 2.02], [px, 3.56, 1.12], 0.14);
+      // Subtle peaked Myanmar timber gable crest beam
+      addStrut(frame, [px, 3.66, -2.25], [px, 4.22, 0], 0.14);
+      addStrut(frame, [px, 3.66, 2.25], [px, 4.22, 0], 0.14);
+      frame.addChamferBox(px, 3.92, 0, 0.16, 0.52, 0.16, 0.015);
+    }
+    // Longitudinal overhead crown beams & X-bracing linking the two central portal arches
+    for (const side of [-2.06, 2.06]) {
+      frame.addChamferBox(0, 3.62, side, 4.55, 0.2, 0.2, 0.02);
+      // Suspension tension cables sweeping from central portal towers down to outer bridgehead posts!
+      addStrut(rope, [-2.1, 3.52, side], [-8.4, 1.12, side], 0.055);
+      addStrut(rope, [-2.1, 3.45, side], [-4.2, 1.12, side], 0.045);
+      addStrut(rope, [2.1, 3.52, side], [8.4, 1.12, side], 0.055);
+      addStrut(rope, [2.1, 3.45, side], [4.2, 1.12, side], 0.045);
+    }
+    frame.addChamferBox(0, 4.22, 0, 4.55, 0.16, 0.16, 0.02);
+    addStrut(frame, [-2.05, 3.62, -1.95], [2.05, 3.62, 1.95], 0.11);
+    addStrut(frame, [-2.05, 3.62, 1.95], [2.05, 3.62, -1.95], 0.11);
+
+    // 7. Caged Tactical Bridgehead & Central Portal Lanterns (warm landmark beacon accents)
+    const lanternSpots = [
+      [-8.4, 1.44, -2.06],
+      [-8.4, 1.44, 2.06],
+      [8.4, 1.44, -2.06],
+      [8.4, 1.44, 2.06],
+      [0.0, 3.36, -1.85],
+      [0.0, 3.36, 1.85],
+    ];
+    for (const [lx, ly, lz] of lanternSpots) {
+      iron.addChamferBox(lx, ly + 0.15, lz, 0.22, 0.05, 0.22, 0.008);
+      iron.addChamferBox(lx, ly - 0.15, lz, 0.2, 0.05, 0.2, 0.008);
+      lantern.addCylinder(lx, ly, lz, 0.075, 0.075, 0.24, 8, 'y');
+    }
 
     s.addNode('WoodenBridge', [
-      { part: wood, material: darkWood },
+      { part: frame, material: darkWood },
+      { part: planks, material: plankWood },
+      { part: stone, material: stoneMat },
+      { part: iron, material: ironMat },
       { part: rope, material: ropeMat },
+      { part: lantern, material: lanternMat },
     ]);
     s.writeGlb(path.join(MODELS_DIR, 'wooden_bridge.glb'));
   }
@@ -2892,51 +3676,56 @@ function buildAllPbrTextures() {
     };
   }, 1.6);
 
-  // 10. Lush Mossy Rainforest Floor & Leaf-Litter PBR Texture
+  // 10. Rich Natural Rainforest Earth, Leaf-Litter, Pebbles & Soil Micro-Detail PBR Texture
+  // Brighter balanced value (0.48..0.82) so it multiplies cleanly with biome vertex colors & world-space shader!
   generatePbrTextureSet('forest_floor', S, (u, v) => {
-    const moss = fbmTile(u, v, 10, 4, 2101);
-    const leaves = fbmTile(u, v, 36, 3, 2202);
-    const twigs = tileNoise(u * 2.0, v, 48, 2303);
-    const isMoss = moss > 0.46;
-    const r = isMoss ? 0.14 + leaves * 0.1 : 0.24 + leaves * 0.12;
-    const g = isMoss ? 0.28 + leaves * 0.14 : 0.2 + leaves * 0.09;
-    const b = isMoss ? 0.1 + leaves * 0.06 : 0.13 + leaves * 0.06;
-    return {
-      r,
-      g,
-      b,
-      roughness: 0.78 + twigs * 0.18,
-      height: moss * 0.5 + leaves * 0.35 + twigs * 0.15,
-    };
-  }, 2.8);
+    const soil = fbmTile(u, v, 10, 4, 2101);
+    const leaves = fbmTile(u, v, 34, 3, 2202);
+    const pebbles = tileNoise(u * 2.0, v * 2.0, 56, 2303);
+    const twigs = tileNoise(u * 3.0, v, 64, 2404);
+    const isLeafCluster = leaves > 0.58;
+    const isPebble = pebbles > 0.78;
 
-  // 11. Gritty Combat Skin, Sweat Sheen & Camo War-Paint PBR Texture ('human_warface')
-  generatePbrTextureSet('human_warface', S, (u, v) => {
-    const pores = tileNoise(u, v, 64, 4101);
-    const blotch = fbmTile(u, v, 10, 3, 4102);
-    const soot = fbmTile(u * 1.4, v * 1.4, 8, 3, 4103);
-    const stripeDiag = Math.sin((u * 3.0 + v * 2.0) * Math.PI * 2 + blotch * 2.2);
-    const isWarPaint = stripeDiag > 0.72 && soot > 0.46;
-
-    // Southeast Asian sun-weathered skin tone + battle soot + camo face paint streaks
-    let r = 0.69 + (blotch - 0.5) * 0.08 - soot * 0.09;
-    let g = 0.49 + (blotch - 0.5) * 0.06 - soot * 0.08;
-    let b = 0.35 + (blotch - 0.5) * 0.05 - soot * 0.06;
-
-    if (isWarPaint) {
-      r = 0.15 + blotch * 0.06;
-      g = 0.2 + blotch * 0.07;
-      b = 0.12 + blotch * 0.04;
+    let r = 0.56 + soil * 0.22;
+    let g = 0.58 + soil * 0.22;
+    let b = 0.48 + soil * 0.18;
+    if (isLeafCluster) {
+      r += 0.08;
+      g += 0.05;
+      b -= 0.05;
     }
+    if (isPebble) {
+      r = 0.72;
+      g = 0.71;
+      b = 0.67;
+    }
+    return {
+      r,
+      g,
+      b,
+      roughness: isPebble ? 0.68 : 0.76 + twigs * 0.2,
+      height: soil * 0.42 + leaves * 0.34 + (isPebble ? 0.35 : pebbles * 0.18) + twigs * 0.08,
+    };
+  }, 3.4);
+
+  // 11. Smooth Realistic Natural Human Skin with Ultra-Fine Micro-Pores ('human_warface')
+  generatePbrTextureSet('human_warface', S, (u, v) => {
+    const pores = tileNoise(u, v, 96, 4101);
+    const toneVar = fbmTile(u, v, 6, 3, 4102);
+
+    // Clean, smooth, natural Southeast Asian skin tone with subtle warmth (zero gritty blotches!)
+    const r = 0.72 + (toneVar - 0.5) * 0.042;
+    const g = 0.53 + (toneVar - 0.5) * 0.034;
+    const b = 0.39 + (toneVar - 0.5) * 0.028;
 
     return {
       r,
       g,
       b,
-      roughness: isWarPaint ? 0.86 : 0.42 + pores * 0.22, // Sweat specular sheen on bare skin!
-      height: pores * 0.45 + (isWarPaint ? 0.25 : 0),
+      roughness: 0.58 + pores * 0.08,
+      height: pores * 0.12 + toneVar * 0.05,
     };
-  }, 1.8);
+  }, 0.55);
 }
 
 /**

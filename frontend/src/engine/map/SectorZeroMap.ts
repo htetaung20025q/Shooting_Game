@@ -28,7 +28,8 @@ export function buildSectorZeroMapDefinition(): TacticalMapDefinition {
     size: readonly [number, number, number],
     surface: StaticBoxBlock['surface'],
     tintHex?: number,
-    rotY = 0
+    rotY = 0,
+    invisible = false
   ): void => {
     blocks.push({
       id: `blk_${++blkSeq}`,
@@ -37,7 +38,8 @@ export function buildSectorZeroMapDefinition(): TacticalMapDefinition {
       surface,
       tintHex,
       rotY,
-      castShadow: surface !== 'water',
+      castShadow: surface !== 'water' && !invisible,
+      invisible,
     });
   };
 
@@ -69,21 +71,20 @@ export function buildSectorZeroMapDefinition(): TacticalMapDefinition {
   // ==========================================================================
   for (const bridgeZ of [LANDMARKS.NORTH_BRIDGE_Z, LANDMARKS.SOUTH_BRIDGE_Z]) {
     const bx = sampleRiverCenterX(bridgeZ);
-    // Visual high-detail wooden_bridge.glb
+    // High-detail sculpted East-West teak truss & suspension wooden_bridge.glb
     props.push({
       id: `prop_${++propSeq}`,
       modelPath: '/assets/models/wooden_bridge.glb',
       pos: [bx, 0.52, bridgeZ],
       rotY: 0,
-      colliderHalfExtents: [8.2, 0.22, 2.2],
+      colliderHalfExtents: [8.6, 0.22, 2.2],
       colliderCenterOffset: [0, 0.0, 0],
     });
-    // Smooth approach ramps on West and East riverbanks so soldiers sprint onto bridge seamlessly
-    addBlock([bx - 9.4, 0.35, bridgeZ], [3.6, 0.35, 4.2], 'timber', 0x6b5038);
-    addBlock([bx + 9.4, 0.35, bridgeZ], [3.6, 0.35, 4.2], 'timber', 0x6b5038);
-    // Low side timber guardrails
-    addBlock([bx, 1.15, bridgeZ - 2.15], [15.5, 0.85, 0.18], 'timber', 0x5c432d);
-    addBlock([bx, 1.15, bridgeZ + 2.15], [15.5, 0.85, 0.18], 'timber', 0x5c432d);
+    // Invisible precision physics colliders matching sculpted approach ramps & open timber guardrails
+    addBlock([bx - 9.8, 0.36, bridgeZ], [3.2, 0.34, 4.2], 'timber', 0x6b5038, 0, true);
+    addBlock([bx + 9.8, 0.36, bridgeZ], [3.2, 0.34, 4.2], 'timber', 0x6b5038, 0, true);
+    addBlock([bx, 1.08, bridgeZ - 2.08], [17.2, 0.72, 0.16], 'timber', 0x5c432d, 0, true);
+    addBlock([bx, 1.08, bridgeZ + 2.08], [17.2, 0.72, 0.16], 'timber', 0x5c432d, 0, true);
   }
 
   // ==========================================================================
@@ -114,10 +115,31 @@ export function buildSectorZeroMapDefinition(): TacticalMapDefinition {
   addPropOnGround('/assets/models/stone_well.glb', vx - 1, vz - 1, 0.4, [0.95, 1.1, 0.95], [0, 1.1, 0]);
 
   const vFloor = sampleTerrainHeight(vx, vz);
-  addBlock([vx - 24, vFloor + 0.55, vz - 4], [0.25, 1.1, 18.0], 'timber', 0x6e533b);
-  addBlock([vx - 24, vFloor + 0.55, vz + 16], [0.25, 1.1, 12.0], 'timber', 0x6e533b);
-  addBlock([vx - 12, vFloor + 0.55, vz + 26], [18.0, 1.1, 0.25], 'timber', 0x6e533b);
-  addBlock([vx + 14, vFloor + 0.55, vz - 24], [16.0, 1.1, 0.25], 'timber', 0x6e533b);
+  // Open Rustic Teak Post-and-Rail Village Perimeter Fences (replaces flat dark plank walls)
+  const addPostRailFence = (x0: number, z0: number, x1: number, z1: number, spans: number): void => {
+    const dx = x1 - x0;
+    const dz = z1 - z0;
+    const len = Math.hypot(dx, dz);
+    const rotY = -Math.atan2(dz, dx);
+    const midX = (x0 + x1) * 0.5;
+    const midZ = (z0 + z1) * 0.5;
+    const fy = sampleTerrainHeight(midX, midZ);
+    // Upper & lower horizontal split-teak rails
+    addBlock([midX, fy + 0.94, midZ], [len, 0.1, 0.09], 'timber', 0x6f543b, rotY);
+    addBlock([midX, fy + 0.48, midZ], [len, 0.09, 0.08], 'timber', 0x624932, rotY);
+    // Upright spaced fence posts
+    for (let i = 0; i <= spans; i++) {
+      const t = i / spans;
+      const px = x0 + dx * t;
+      const pz = z0 + dz * t;
+      const py = sampleTerrainHeight(px, pz);
+      addBlock([px, py + 0.58, pz], [0.16, 1.18, 0.16], 'timber', 0x563f2a, rotY);
+    }
+  };
+  addPostRailFence(vx - 24, vz - 13, vx - 24, vz + 5, 6);
+  addPostRailFence(vx - 24, vz + 10, vx - 24, vz + 22, 4);
+  addPostRailFence(vx - 21, vz + 26, vx - 3, vz + 26, 6);
+  addPostRailFence(vx + 6, vz - 24, vx + 22, vz - 24, 5);
   // Irrigated village farm plot bunds
   addBlock([vx - 26, vFloor + 0.18, vz - 22], [12.0, 0.36, 10.0], 'laterite', 0x6c5139);
   addBlock([vx - 26, vFloor + 0.06, vz - 22], [10.8, 0.04, 8.8], 'water');
@@ -151,24 +173,77 @@ export function buildSectorZeroMapDefinition(): TacticalMapDefinition {
     const stepH = 0.38 * (s + 1);
     addBlock(
       [twX, twBaseY + stepH - 0.16, twZ + 4.8 - s * 0.42],
-      [1.5, 0.32, 0.52],
+      [1.5, 0.22, 0.48],
       'timber',
       0x684e36
     );
   }
-  // Watchtower Brustwehr / Sniper Parapet Cover
-  addBlock([twX - 1.85, twBaseY + 4.75, twZ], [0.18, 0.95, 3.7], 'timber', 0x5c442f);
-  addBlock([twX + 1.85, twBaseY + 4.75, twZ], [0.18, 0.95, 3.7], 'timber', 0x5c442f);
-  addBlock([twX, twBaseY + 4.75, twZ - 1.85], [3.7, 0.95, 0.18], 'timber', 0x5c442f);
+  // Watchtower Brustwehr / Framed Sniper Parapet Cover (lower chest wall + top timber rail & corner posts)
+  addBlock([twX - 1.85, twBaseY + 4.58, twZ], [0.16, 0.62, 3.65], 'timber', 0x5c442f);
+  addBlock([twX + 1.85, twBaseY + 4.58, twZ], [0.16, 0.62, 3.65], 'timber', 0x5c442f);
+  addBlock([twX, twBaseY + 4.58, twZ - 1.85], [3.65, 0.62, 0.16], 'timber', 0x5c442f);
+  addBlock([twX - 1.85, twBaseY + 5.18, twZ], [0.12, 0.1, 3.75], 'timber', 0x72563d);
+  addBlock([twX + 1.85, twBaseY + 5.18, twZ], [0.12, 0.1, 3.75], 'timber', 0x72563d);
+  addBlock([twX, twBaseY + 5.18, twZ - 1.85], [3.75, 0.1, 0.12], 'timber', 0x72563d);
 
-  // Command Barracks Building (Enterable Concrete & Corrugated Zinc Structure)
-  addBlock([cx, cFloor + 0.12, cz + 15], [16.0, 0.24, 9.0], 'concrete', 0x7d7870);
-  addBlock([cx, cFloor + 1.85, cz + 19.3], [16.0, 3.5, 0.4], 'timber');
-  addBlock([cx - 7.8, cFloor + 1.85, cz + 15], [0.4, 3.5, 8.6], 'timber');
-  addBlock([cx + 7.8, cFloor + 1.85, cz + 15], [0.4, 3.5, 8.6], 'timber');
-  addBlock([cx - 5.0, cFloor + 1.85, cz + 10.7], [6.0, 3.5, 0.4], 'timber');
-  addBlock([cx + 5.0, cFloor + 1.85, cz + 10.7], [6.0, 3.5, 0.4], 'timber');
-  addBlock([cx, cFloor + 3.7, cz + 15], [16.8, 0.3, 9.8], 'corrugated');
+  // Command Barracks Building (Architectural Enterable Concrete, Masonry & Corrugated Steel Military HQ)
+  const bZ = cz + 15;
+  // Raised reinforced concrete foundation slab + front entrance steps
+  addBlock([cx, cFloor + 0.18, bZ], [16.6, 0.36, 9.6], 'concrete', 0x827d75);
+  addBlock([cx, cFloor + 0.09, bZ - 5.1], [4.4, 0.18, 0.85], 'concrete', 0x77736b);
+
+  // Rear Concrete/Masonry Wall + Concrete Dado & Upper Cladding
+  addBlock([cx, cFloor + 2.02, bZ + 4.35], [16.0, 3.35, 0.42], 'concrete', 0x9b968a);
+  addBlock([cx, cFloor + 0.82, bZ + 4.46], [16.1, 0.96, 0.24], 'brick', 0x6c594c);
+
+  // Side Walls with Framed Recessed Windows + Concrete Sills & Rain-Hood Sunshades
+  for (const sideSign of [-1, 1]) {
+    const wx = cx + sideSign * 7.82;
+    addBlock([wx, cFloor + 1.05, bZ], [0.42, 1.42, 8.6], 'concrete', 0x9b968a);
+    addBlock([wx, cFloor + 3.22, bZ], [0.42, 0.95, 8.6], 'concrete', 0x9b968a);
+    // Window piers flanking two glazed bays
+    addBlock([wx, cFloor + 2.25, bZ - 3.35], [0.44, 1.08, 1.9], 'concrete', 0x938e83);
+    addBlock([wx, cFloor + 2.25, bZ], [0.44, 1.08, 1.8], 'concrete', 0x938e83);
+    addBlock([wx, cFloor + 2.25, bZ + 3.35], [0.44, 1.08, 1.9], 'concrete', 0x938e83);
+    // Glazed windows + concrete sills + overhanging corrugated sunshades
+    for (const wz of [bZ - 1.65, bZ + 1.65]) {
+      addBlock([wx, cFloor + 2.25, wz], [0.12, 1.02, 1.5], 'glass');
+      addBlock([wx + sideSign * 0.16, cFloor + 1.72, wz], [0.34, 0.12, 1.66], 'concrete', 0x76726a);
+      addBlock([wx + sideSign * 0.34, cFloor + 2.86, wz], [0.68, 0.1, 1.78], 'corrugated', 0x5c625e);
+    }
+  }
+
+  // Front Facade Walls (with 3.6m central HQ doorway + twin framed front windows & sunshades)
+  for (const sideSign of [-1, 1]) {
+    const fx = cx + sideSign * 4.95;
+    addBlock([fx, cFloor + 1.05, bZ - 4.35], [6.1, 1.42, 0.42], 'concrete', 0x9b968a);
+    addBlock([fx, cFloor + 3.22, bZ - 4.35], [6.1, 0.95, 0.42], 'concrete', 0x9b968a);
+    addBlock([cx + sideSign * 7.15, cFloor + 2.25, bZ - 4.35], [1.7, 1.08, 0.44], 'concrete', 0x938e83);
+    addBlock([cx + sideSign * 2.75, cFloor + 2.25, bZ - 4.35], [1.7, 1.08, 0.44], 'concrete', 0x938e83);
+    // Front glazed window + sill + sunshade
+    addBlock([fx, cFloor + 2.25, bZ - 4.35], [2.7, 1.02, 0.12], 'glass');
+    addBlock([fx, cFloor + 1.72, bZ - 4.52], [2.88, 0.12, 0.34], 'concrete', 0x76726a);
+    addBlock([fx, cFloor + 2.86, bZ - 4.7], [3.0, 0.1, 0.68], 'corrugated', 0x5c625e);
+  }
+  // Doorway header transom + concrete frame + projecting steel porch awning & support posts
+  addBlock([cx, cFloor + 3.32, bZ - 4.35], [3.8, 0.78, 0.44], 'concrete', 0x8d887d);
+  addBlock([cx, cFloor + 2.94, bZ - 5.25], [4.6, 0.14, 1.95], 'corrugated', 0x4c5450);
+  addBlock([cx - 2.05, cFloor + 1.62, bZ - 6.02], [0.18, 2.6, 0.18], 'corrugated', 0x434946);
+  addBlock([cx + 2.05, cFloor + 1.62, bZ - 6.02], [0.18, 2.6, 0.18], 'corrugated', 0x434946);
+
+  // Structural Concrete Corner & Bay Pilasters (breaks up flat box silhouette!)
+  for (const px of [cx - 7.95, cx - 2.0, cx + 2.0, cx + 7.95]) {
+    addBlock([px, cFloor + 2.02, bZ - 4.46], [0.46, 3.42, 0.46], 'concrete', 0x76726a);
+    addBlock([px, cFloor + 2.02, bZ + 4.46], [0.46, 3.42, 0.46], 'concrete', 0x76726a);
+  }
+  // Overhanging Multi-Tier Corrugated Zinc Roof + Eaves Fascia + Roof Comms Mast
+  addBlock([cx, cFloor + 3.82, bZ], [17.4, 0.24, 10.6], 'corrugated', 0x555c58);
+  addBlock([cx, cFloor + 4.16, bZ], [16.4, 0.44, 6.2], 'corrugated', 0x4b524e);
+  addBlock([cx, cFloor + 4.5, bZ], [16.8, 0.24, 2.2], 'corrugated', 0x434a46);
+  // Roof VHF Tactical Communications Mast
+  addBlock([cx + 5.6, cFloor + 5.8, bZ - 2.4], [0.14, 3.2, 0.14], 'corrugated', 0x3a403d);
+  addBlock([cx + 5.6, cFloor + 6.9, bZ - 2.4], [1.4, 0.08, 0.08], 'corrugated', 0x4a524e);
+  addBlock([cx + 5.6, cFloor + 6.4, bZ - 2.4], [0.08, 0.08, 1.4], 'corrugated', 0x4a524e);
 
   // Camp Motor Pool & Defensive Perimeter (Heavy Launchers & Drone Bombs blow up APCs, Trucks & Containers!)
   const apcDestructible = { hp: 155, explosive: true, explosionRadius: 11.5, explosionDamage: 165 } as const;
@@ -181,16 +256,38 @@ export function buildSectorZeroMapDefinition(): TacticalMapDefinition {
   addPropOnGround('/assets/models/shipping_container.glb', cx - 21, cz - 14, -0.2, [1.22, 1.3, 3.02], [0, 1.3, 0], 0, containerDestructible);
 
   // ==========================================================================
-  // 4. Ancient Mossy Brick Jungle Ruins (Central-South Clearing X: +24, Z: +46)
+  // 4. Ancient Mossy Brick Jungle Temple Ruins (Central-South Clearing X: +24, Z: +46)
   // ==========================================================================
   const [rx, rz] = LANDMARKS.RUINS_CENTER;
   const rFloor = sampleTerrainHeight(rx, rz);
-  addBlock([rx, rFloor + 0.15, rz], [18.0, 0.3, 18.0], 'concrete', 0x626058);
-  addBlock([rx - 8.6, rFloor + 1.6, rz - 4.0], [0.75, 3.2, 9.0], 'brick', 0x745848);
-  addBlock([rx + 8.6, rFloor + 1.3, rz + 3.5], [0.75, 2.6, 10.0], 'brick', 0x745848);
-  addBlock([rx - 3.0, rFloor + 1.9, rz - 8.6], [9.5, 3.8, 0.75], 'brick', 0x6e5344);
-  addBlock([rx + 3.5, rFloor + 0.9, rz + 8.6], [8.5, 1.8, 0.75], 'brick', 0x6e5344);
-  addBlock([rx, rFloor + 0.75, rz], [3.4, 1.5, 1.2], 'concrete', 0x5c5b53);
+  // Stepped weathered stone temple platform
+  addBlock([rx, rFloor + 0.16, rz], [18.8, 0.32, 18.8], 'concrete', 0x5c5b52);
+  addBlock([rx, rFloor + 0.36, rz], [15.6, 0.16, 15.6], 'concrete', 0x66645a);
+  // Eroded brick perimeter sanctuary walls + corner pilasters
+  addBlock([rx - 8.6, rFloor + 1.6, rz - 4.0], [0.78, 3.2, 8.8], 'brick', 0x745848);
+  addBlock([rx + 8.6, rFloor + 1.3, rz + 3.5], [0.78, 2.6, 9.6], 'brick', 0x745848);
+  addBlock([rx - 3.0, rFloor + 1.9, rz - 8.6], [9.4, 3.8, 0.78], 'brick', 0x6e5344);
+  addBlock([rx + 3.5, rFloor + 0.9, rz + 8.6], [8.4, 1.8, 0.78], 'brick', 0x6e5344);
+  // Temple colonnade brick pillars with stepped bases, capitals & broken stone architrave lintel
+  const ruinPillars: ReadonlyArray<readonly [number, number, number]> = [
+    [rx - 8.6, rz - 8.6, 4.4],
+    [rx - 8.6, rz + 0.6, 3.6],
+    [rx + 2.0, rz - 8.6, 4.1],
+    [rx + 8.6, rz - 1.6, 3.4],
+    [rx + 8.6, rz + 8.6, 2.8],
+    [rx - 3.8, rz + 8.6, 3.2],
+  ];
+  for (const [px, pz, ph] of ruinPillars) {
+    addBlock([px, rFloor + 0.55, pz], [1.28, 0.42, 1.28], 'concrete', 0x626056);
+    addBlock([px, rFloor + ph * 0.5, pz], [0.96, ph, 0.96], 'brick', 0x7a5c4b);
+    addBlock([px, rFloor + ph + 0.14, pz], [1.26, 0.28, 1.26], 'concrete', 0x68655c);
+  }
+  // Stone architrave beam spanning North colonnade
+  addBlock([rx - 3.3, rFloor + 4.35, rz - 8.6], [11.4, 0.46, 1.15], 'concrete', 0x69675d);
+  // Central stepped shrine pedestal & carved monolith altar
+  addBlock([rx, rFloor + 0.62, rz], [4.4, 0.44, 2.4], 'concrete', 0x5d5c53);
+  addBlock([rx, rFloor + 1.22, rz], [3.0, 0.84, 1.3], 'brick', 0x735747);
+  addBlock([rx, rFloor + 1.78, rz], [2.2, 0.34, 1.1], 'concrete', 0x6a685e);
 
   // ==========================================================================
   // 5. Sandbag Machine-Gun Bunkers, Road Convoy & Highland Sniper Outposts
@@ -389,37 +486,67 @@ export function buildSectorZeroMapDefinition(): TacticalMapDefinition {
     blocks,
     props,
     spawns: [
-      // Myanmar Army (TATMADAW) forward staging east of River Bridge & Military Camp
+      // Myanmar Army (TATMADAW) Dedicated East Camp Respawn Base (6 safe rally points facing West)
       {
         team: 'TATMADAW',
-        pos: [southBridgeX + 24, sampleTerrainHeight(southBridgeX + 24, 24) + 0.2, 24],
+        pos: [cx - 8, sampleTerrainHeight(cx - 8, cz - 8) + 0.2, cz - 8],
         yaw: Math.PI * 0.5,
-      },
-      {
-        team: 'TATMADAW',
-        pos: [cx - 12, sampleTerrainHeight(cx - 12, cz + 6) + 0.2, cz + 6],
-        yaw: Math.PI * 0.55,
       },
       {
         team: 'TATMADAW',
         pos: [cx + 4, sampleTerrainHeight(cx + 4, cz - 6) + 0.2, cz - 6],
         yaw: Math.PI * 0.5,
       },
-      // EAO Forces forward staging at Teak Village East Edge overlooking River Bridge
+      {
+        team: 'TATMADAW',
+        pos: [cx - 6, sampleTerrainHeight(cx - 6, cz + 6) + 0.2, cz + 6],
+        yaw: Math.PI * 0.52,
+      },
+      {
+        team: 'TATMADAW',
+        pos: [cx + 10, sampleTerrainHeight(cx + 10, cz + 2) + 0.2, cz + 2],
+        yaw: Math.PI * 0.5,
+      },
+      {
+        team: 'TATMADAW',
+        pos: [cx + 2, sampleTerrainHeight(cx + 2, cz - 18) + 0.2, cz - 18],
+        yaw: Math.PI * 0.48,
+      },
+      {
+        team: 'TATMADAW',
+        pos: [cx - 12, sampleTerrainHeight(cx - 12, cz + 14) + 0.2, cz + 14],
+        yaw: Math.PI * 0.54,
+      },
+      // EAO Forces Dedicated West Teak Village Respawn Base (6 safe rally points facing East)
       {
         team: 'EAO',
-        pos: [vx + 18, sampleTerrainHeight(vx + 18, vz + 6) + 0.2, vz + 6],
+        pos: [vx + 6, sampleTerrainHeight(vx + 6, vz + 4) + 0.2, vz + 4],
         yaw: -Math.PI * 0.5,
       },
       {
         team: 'EAO',
-        pos: [vx + 4, sampleTerrainHeight(vx + 4, vz - 4) + 0.2, vz - 4],
+        pos: [vx - 4, sampleTerrainHeight(vx - 4, vz - 6) + 0.2, vz - 6],
         yaw: -Math.PI * 0.5,
       },
       {
         team: 'EAO',
-        pos: [vx - 6, sampleTerrainHeight(vx - 6, vz + 10) + 0.2, vz + 10],
+        pos: [vx - 8, sampleTerrainHeight(vx - 8, vz + 10) + 0.2, vz + 10],
         yaw: -Math.PI * 0.52,
+      },
+      {
+        team: 'EAO',
+        pos: [vx + 10, sampleTerrainHeight(vx + 10, vz - 8) + 0.2, vz - 8],
+        yaw: -Math.PI * 0.48,
+      },
+      {
+        team: 'EAO',
+        pos: [vx - 12, sampleTerrainHeight(vx - 12, vz + 2) + 0.2, vz + 2],
+        yaw: -Math.PI * 0.5,
+      },
+      {
+        team: 'EAO',
+        pos: [vx + 4, sampleTerrainHeight(vx + 4, vz + 16) + 0.2, vz + 16],
+        yaw: -Math.PI * 0.54,
       },
       // Free-For-All Perimeter Forest Spawns
       { team: 'FFA', pos: [rx, sampleTerrainHeight(rx, rz + 10) + 0.2, rz + 10], yaw: 0 },

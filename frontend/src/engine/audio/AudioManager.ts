@@ -88,6 +88,7 @@ export class AudioManager {
   private settings: GameSettings;
   private activeFactionProvider: () => FactionId = () => 'TATMADAW';
   private combatContextProvider: () => boolean = () => false;
+  private unlockPromise: Promise<void> | null = null;
 
   public constructor(initialSettings: GameSettings) {
     this.settings = initialSettings;
@@ -138,54 +139,67 @@ export class AudioManager {
   }
 
   public async unlockAndInit(): Promise<void> {
-    if (!this.ctx) {
-      if (typeof window === 'undefined' || !window.AudioContext) return;
-      this.ctx = new window.AudioContext();
-
-      this.masterGain = this.ctx.createGain();
-      this.musicGain = this.ctx.createGain();
-      this.voiceGain = this.ctx.createGain();
-      this.radioGain = this.ctx.createGain();
-      this.weaponGain = this.ctx.createGain();
-      this.environmentGain = this.ctx.createGain();
-      this.indoorWetGain = this.ctx.createGain();
-      this.outdoorWetGain = this.ctx.createGain();
-
-      this.reverbConvolverIndoor = this.ctx.createConvolver();
-      this.reverbConvolverIndoor.buffer = this.createImpulseResponse(0.55, 4.8);
-      this.reverbConvolverOutdoor = this.ctx.createConvolver();
-      this.reverbConvolverOutdoor.buffer = this.createImpulseResponse(1.15, 2.6);
-
-      // Route Weapon SFX through dry + indoor/outdoor convolution reverb
-      this.weaponGain.connect(this.masterGain);
-      this.weaponGain.connect(this.reverbConvolverIndoor);
-      this.weaponGain.connect(this.reverbConvolverOutdoor);
-      this.reverbConvolverIndoor.connect(this.indoorWetGain);
-      this.reverbConvolverOutdoor.connect(this.outdoorWetGain);
-      this.indoorWetGain.connect(this.masterGain);
-      this.outdoorWetGain.connect(this.masterGain);
-
-      // Route dedicated Music, 3D Voice, VHF Radio, and Environment buses to Master
-      this.musicGain.connect(this.masterGain);
-      this.voiceGain.connect(this.masterGain);
-      this.radioGain.connect(this.masterGain);
-      this.environmentGain.connect(this.masterGain);
-      this.masterGain.connect(this.ctx.destination);
-
-      this.indoorWetGain.gain.value = 0.05;
-      this.outdoorWetGain.gain.value = 0.16;
-
-      this.applySettings(this.settings);
-      await this.assetRegistry.decodePrefetchedEssentials(this.ctx);
-      this.startAmbienceLoop();
+    if (this.unlockPromise) {
+      await this.unlockPromise;
+      return;
     }
+    const run = async (): Promise<void> => {
+      if (!this.ctx) {
+        if (typeof window === 'undefined' || !window.AudioContext) return;
+        this.ctx = new window.AudioContext();
 
-    if (this.ctx.state === 'suspended') {
-      await this.ctx.resume();
-    }
+        this.masterGain = this.ctx.createGain();
+        this.musicGain = this.ctx.createGain();
+        this.voiceGain = this.ctx.createGain();
+        this.radioGain = this.ctx.createGain();
+        this.weaponGain = this.ctx.createGain();
+        this.environmentGain = this.ctx.createGain();
+        this.indoorWetGain = this.ctx.createGain();
+        this.outdoorWetGain = this.ctx.createGain();
 
-    if (this.ctx && this.musicGain && this.ctx.state === 'running') {
-      this.musicManager.syncAfterContextUnlock(this.ctx, this.musicGain);
+        this.reverbConvolverIndoor = this.ctx.createConvolver();
+        this.reverbConvolverIndoor.buffer = this.createImpulseResponse(0.55, 4.8);
+        this.reverbConvolverOutdoor = this.ctx.createConvolver();
+        this.reverbConvolverOutdoor.buffer = this.createImpulseResponse(1.15, 2.6);
+
+        // Route Weapon SFX through dry + indoor/outdoor convolution reverb
+        this.weaponGain.connect(this.masterGain);
+        this.weaponGain.connect(this.reverbConvolverIndoor);
+        this.weaponGain.connect(this.reverbConvolverOutdoor);
+        this.reverbConvolverIndoor.connect(this.indoorWetGain);
+        this.reverbConvolverOutdoor.connect(this.outdoorWetGain);
+        this.indoorWetGain.connect(this.masterGain);
+        this.outdoorWetGain.connect(this.masterGain);
+
+        // Route dedicated Music, 3D Voice, VHF Radio, and Environment buses to Master
+        this.musicGain.connect(this.masterGain);
+        this.voiceGain.connect(this.masterGain);
+        this.radioGain.connect(this.masterGain);
+        this.environmentGain.connect(this.masterGain);
+        this.masterGain.connect(this.ctx.destination);
+
+        this.indoorWetGain.gain.value = 0.05;
+        this.outdoorWetGain.gain.value = 0.16;
+
+        this.applySettings(this.settings);
+        await this.assetRegistry.decodePrefetchedEssentials(this.ctx);
+        this.startAmbienceLoop();
+      }
+
+      if (this.ctx.state === 'suspended') {
+        await this.ctx.resume();
+      }
+
+      if (this.ctx && this.musicGain && this.ctx.state === 'running') {
+        this.musicManager.syncAfterContextUnlock(this.ctx, this.musicGain);
+      }
+    };
+
+    this.unlockPromise = run();
+    try {
+      await this.unlockPromise;
+    } finally {
+      this.unlockPromise = null;
     }
   }
 

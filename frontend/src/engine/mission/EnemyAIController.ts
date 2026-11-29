@@ -13,7 +13,11 @@ import type { PhysicsWorld } from '../physics/PhysicsWorld';
 import type { SpatialAudioEngine, SoundId } from '../audio/SpatialAudioEngine';
 import type { MapRenderer } from '../renderer/MapRenderer';
 import { OperatorRigVisual } from '../combat/OperatorRigVisual';
-import { sampleWalkableSurfaceHeight } from '../map/TerrainHeightfield';
+import {
+  LANDMARKS,
+  sampleRiverCenterX,
+  sampleWalkableSurfaceHeight,
+} from '../map/TerrainHeightfield';
 import { AIStateMachine, DEFAULT_AI_FSM_CONFIG } from './AIStateMachine';
 import type { MissionEnemySpawnSpec } from './MissionDefinition';
 import type { MissionEventSystem } from './MissionEventSystem';
@@ -420,7 +424,8 @@ export class EnemyAIController {
       origin: THREE.Vector3,
       dir: THREE.Vector3,
       faction: FactionId,
-      callsign: string
+      callsign: string,
+      weaponId?: 'rpg7_launcher' | 'm79_launcher'
     ) => void
   ): void {
     const accMult =
@@ -578,8 +583,21 @@ export class EnemyAIController {
             if (bestVisible.dist > 26.0) {
               moveSpeed = this.steerUnitToward(u, bestVisible.cand.feetPos, 3.6, dt, physics);
               u.crouched = false;
+            } else if (bestVisible.dist > 10.0 && (u.role === 'SUPPORT' || u.hp < 68)) {
+              u.crouched = true;
+            } else if (bestVisible.dist >= 7.5 && bestVisible.dist <= 26.0) {
+              // Active tactical combat strafing so Campaign enemies flank & dodge incoming fire
+              u.crouched = false;
+              const strafeSign = (Math.floor(u.fsm.stateElapsedSec * 0.45) + u.ammoInMag) % 2 === 0 ? 1 : -1;
+              const len = Math.max(0.1, Math.hypot(dx, dz));
+              const strafeGoal = new THREE.Vector3(
+                u.pos.x + (-dz / len) * strafeSign * 2.8,
+                u.pos.y,
+                u.pos.z + (dx / len) * strafeSign * 2.8
+              );
+              moveSpeed = this.steerUnitToward(u, strafeGoal, 2.25, dt, physics);
             } else {
-              u.crouched = bestVisible.dist > 11.0 && (u.role === 'SUPPORT' || u.hp < 65);
+              u.crouched = false;
             }
 
             if (!isReloading) {
@@ -639,7 +657,8 @@ export class EnemyAIController {
       origin: THREE.Vector3,
       dir: THREE.Vector3,
       faction: FactionId,
-      callsign: string
+      callsign: string,
+      weaponId?: 'rpg7_launcher' | 'm79_launcher'
     ) => void
   ): void {
     if (u.ammoInMag <= 0) {
@@ -649,19 +668,35 @@ export class EnemyAIController {
 
     const muzzlePos = new THREE.Vector3(u.pos.x, u.pos.y + 1.42, u.pos.z);
 
-    // Heavy Role launches real 3D RPG-7 HEAT rockets at mid/long range!
-    if (u.role === 'HEAVY' && u.rocketCooldown <= 0 && distance >= 12.0 && distance <= 72.0) {
-      u.rocketCooldown = 9.5 + Math.random() * 4.0;
-      u.fireCooldown = 1.3;
+    // Heavy Role launches real 3D RPG-7 HEAT rockets; Squad Leader & Air Force lob arcing M79 40mm grenades!
+    if (u.role === 'HEAVY' && u.rocketCooldown <= 0 && distance >= 12.0 && distance <= 75.0) {
+      u.rocketCooldown = 8.5 + Math.random() * 4.0;
+      u.fireCooldown = 1.25;
       const rocketDir = target.eyePos.clone().sub(muzzlePos).normalize();
-      rocketDir.x += (Math.random() - 0.5) * 0.04;
-      rocketDir.y += 0.018 + (Math.random() - 0.5) * 0.025;
-      rocketDir.z += (Math.random() - 0.5) * 0.04;
+      rocketDir.x += (Math.random() - 0.5) * 0.035;
+      rocketDir.y += 0.018 + (Math.random() - 0.5) * 0.02;
+      rocketDir.z += (Math.random() - 0.5) * 0.035;
       rocketDir.normalize();
 
       u.rig.triggerMuzzleFlash();
-      audio.play3D('rpg_launch', muzzlePos, 0.92, 6.0, 120.0, 0.04);
-      onLaunchRocket(muzzlePos, rocketDir, u.faction, u.callsign);
+      audio.play3D('rpg_launch', muzzlePos, 0.96, 6.0, 125.0, 0.04);
+      onLaunchRocket(muzzlePos, rocketDir, u.faction, u.callsign, 'rpg7_launcher');
+      return;
+    } else if (
+      (u.role === 'SQUAD_LEADER' || u.role === 'AIR_FORCE') &&
+      u.rocketCooldown <= 0 &&
+      distance >= 12.0 &&
+      distance <= 52.0
+    ) {
+      u.rocketCooldown = 11.0 + Math.random() * 5.0;
+      u.fireCooldown = 1.25;
+      const grenDir = target.eyePos.clone().sub(muzzlePos).normalize();
+      grenDir.y += 0.22 + distance * 0.0044;
+      grenDir.normalize();
+
+      u.rig.triggerMuzzleFlash();
+      audio.play3D('m79_thump', muzzlePos, 0.92, 6.0, 115.0, 0.04);
+      onLaunchRocket(muzzlePos, grenDir, u.faction, u.callsign, 'm79_launcher');
       return;
     }
 
@@ -706,8 +741,24 @@ export class EnemyAIController {
     dt: number,
     physics: PhysicsWorld
   ): number {
-    const dx = goal.x - u.pos.x;
-    const dz = goal.z - u.pos.z;
+    let goalX = goal.x;
+    let goalZ = goal.z;
+    // Route across North/South wooden river bridges instead of wading through deep water
+    const riverAtUnit = sampleRiverCenterX(u.pos.z);
+    const riverAtGoal = sampleRiverCenterX(goalZ);
+    if ((u.pos.x - riverAtUnit) * (goalX - riverAtGoal) < -12) {
+      const northDist = Math.abs(u.pos.z - LANDMARKS.NORTH_BRIDGE_Z);
+      const southDist = Math.abs(u.pos.z - LANDMARKS.SOUTH_BRIDGE_Z);
+      const bridgeZ = northDist < southDist ? LANDMARKS.NORTH_BRIDGE_Z : LANDMARKS.SOUTH_BRIDGE_Z;
+      const bridgeX = sampleRiverCenterX(bridgeZ);
+      if (Math.abs(u.pos.z - bridgeZ) > 2.2 || Math.abs(u.pos.x - bridgeX) > 9.0) {
+        goalX = bridgeX;
+        goalZ = bridgeZ;
+      }
+    }
+
+    const dx = goalX - u.pos.x;
+    const dz = goalZ - u.pos.z;
     const dist = Math.hypot(dx, dz);
     if (dist < 0.25) return 0;
 

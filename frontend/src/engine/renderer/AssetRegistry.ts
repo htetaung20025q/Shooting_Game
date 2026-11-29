@@ -20,6 +20,8 @@ export class AssetRegistry {
   private readonly texLoader = new THREE.TextureLoader();
   private readonly models = new Map<string, THREE.Group>();
   private readonly materials = new Map<string, THREE.MeshStandardMaterial>();
+  private readonly soldierMaterialCache = new Map<string, THREE.MeshStandardMaterial>();
+  private readonly tiledMaterialCache = new Map<string, THREE.MeshStandardMaterial>();
   private readonly decalTextures = new Map<'concrete' | 'metal' | 'crater', THREE.Texture>();
   private readonly flagTextures = new Map<FactionId, THREE.Texture>();
   private loaded = false;
@@ -238,21 +240,60 @@ export class AssetRegistry {
           }
         }
       });
-    } else if (
-      timb &&
-      (path.includes('stilt_house') ||
-        path.includes('wooden_bridge') ||
-        path.includes('watchtower'))
-    ) {
+    } else if (timb && path.includes('wooden_bridge')) {
+      const gunm = this.materials.get('gunmetal');
       cloned.traverse((obj) => {
         if (obj instanceof THREE.Mesh && obj.material instanceof THREE.MeshStandardMaterial) {
-          if (obj.material.metalness < 0.25) {
-            const m = obj.material.clone();
+          const m = obj.material.clone();
+          if (m.name === 'BridgeLanternGlow') {
+            m.emissive.setHex(0xffa93a);
+            m.emissiveIntensity = 1.65;
+            m.roughness = 0.2;
+          } else if (m.name === 'BridgeStoneAbutment' && conc) {
+            m.normalMap = conc.normalMap;
+            m.roughnessMap = conc.roughnessMap;
+            m.normalScale = new THREE.Vector2(1.05, 1.05);
+          } else if (m.name === 'BridgeIronHardware' && gunm) {
+            m.normalMap = gunm.normalMap;
+            m.normalScale = new THREE.Vector2(0.55, 0.55);
+            m.envMapIntensity = 1.35;
+          } else if (m.metalness < 0.25) {
             m.normalMap = timb.normalMap;
             m.roughnessMap = timb.roughnessMap;
-            m.normalScale = new THREE.Vector2(0.95, 0.95);
-            obj.material = m;
+            m.normalScale = new THREE.Vector2(1.05, 1.05);
           }
+          obj.material = m;
+        }
+      });
+    } else if (
+      timb &&
+      (path.includes('stilt_house') || path.includes('watchtower'))
+    ) {
+      const corr = this.materials.get('corrugated');
+      cloned.traverse((obj) => {
+        if (obj instanceof THREE.Mesh && obj.material instanceof THREE.MeshStandardMaterial) {
+          const m = obj.material.clone();
+          if (m.name === 'StiltLanternGlow') {
+            m.emissive.setHex(0xffa93a);
+            m.emissiveIntensity = 1.6;
+            m.roughness = 0.22;
+          } else if (m.name === 'StiltStoneBase' && conc) {
+            m.normalMap = conc.normalMap;
+            m.roughnessMap = conc.roughnessMap;
+            m.normalScale = new THREE.Vector2(0.95, 0.95);
+          } else if (m.name === 'ThatchZincRoof' && corr) {
+            m.normalMap = corr.normalMap;
+            m.roughnessMap = corr.roughnessMap;
+            m.normalScale = new THREE.Vector2(1.05, 1.05);
+          } else if (m.name === 'StiltWindowGlass') {
+            m.roughness = 0.18;
+            m.metalness = 0.22;
+          } else if (m.metalness < 0.25) {
+            m.normalMap = timb.normalMap;
+            m.roughnessMap = timb.roughnessMap;
+            m.normalScale = new THREE.Vector2(0.92, 0.92);
+          }
+          obj.material = m;
         }
       });
     }
@@ -283,41 +324,62 @@ export class AssetRegistry {
 
     cloned.traverse((obj) => {
       if (obj instanceof THREE.Mesh && obj.material instanceof THREE.MeshStandardMaterial) {
-        const m = obj.material.clone();
-        const applyToBoonie =
-          m.name === 'JungleBoonieHat' &&
-          effectiveRole !== 'SUPPORT' &&
-          effectiveRole !== 'AIR_FORCE';
-        if (flagTex && (m.name === 'MyanmarFlagPatch' || m.name === 'EaoFlagPatch')) {
-          m.color.setHex(0xffffff);
-          m.map = flagTex;
-          m.roughness = 0.58;
-          m.metalness = 0.04;
-        } else if (camo.map && (m.name.includes('CamoUniform') || applyToBoonie)) {
-          m.map = camo.map;
-          m.normalMap = camo.normalMap;
-          m.roughnessMap = camo.roughnessMap;
-          m.normalScale = new THREE.Vector2(0.85, 0.85);
-        } else if (warface?.map && m.name === 'HumanSkin') {
-          m.color.setHex(0xffffff);
-          m.map = warface.map;
-          m.normalMap = warface.normalMap;
-          m.roughnessMap = warface.roughnessMap;
-          m.normalScale = new THREE.Vector2(0.75, 0.75);
-        } else if (
-          cordura?.normalMap &&
-          (m.name.includes('Rig') || m.name.includes('Backpack') || m.name.includes('Gloves'))
-        ) {
-          m.normalMap = cordura.normalMap;
-          m.normalScale = new THREE.Vector2(0.45, 0.45);
-        } else if (gunmetal?.normalMap && m.name === 'RifleSteel') {
-          m.normalMap = gunmetal.normalMap;
-          m.normalScale = new THREE.Vector2(0.4, 0.4);
-          m.envMapIntensity = 1.35;
+        const cacheKey = `${faction}:${effectiveRole}:${obj.material.name || obj.material.uuid}`;
+        let shared = this.soldierMaterialCache.get(cacheKey);
+        if (!shared) {
+          const m = obj.material.clone();
+          const applyToBoonie =
+            m.name === 'JungleBoonieHat' &&
+            effectiveRole !== 'SUPPORT' &&
+            effectiveRole !== 'AIR_FORCE';
+          const applyHelmetCover =
+            m.name === 'PASGTOliveHelmet' && effectiveRole !== 'SQUAD_LEADER';
+          if (flagTex && (m.name === 'MyanmarFlagPatch' || m.name === 'EaoFlagPatch')) {
+            // Subdued, weathered fabric shoulder insignia (never glowing bright logo white)
+            m.color.setHex(0xa8a69a);
+            m.map = flagTex;
+            m.roughness = 0.9;
+            m.metalness = 0.02;
+            m.envMapIntensity = 0.45;
+          } else if (camo.map && (m.name.includes('CamoUniform') || applyToBoonie || applyHelmetCover)) {
+            m.map = camo.map;
+            m.normalMap = camo.normalMap;
+            m.roughnessMap = camo.roughnessMap;
+            m.normalScale = new THREE.Vector2(0.85, 0.85);
+            m.roughness = 0.92;
+            m.metalness = 0.02;
+            m.envMapIntensity = 0.58;
+          } else if (warface?.map && m.name === 'HumanSkin') {
+            m.color.setHex(0xffffff);
+            m.map = warface.map;
+            m.normalMap = warface.normalMap;
+            m.roughnessMap = warface.roughnessMap;
+            m.normalScale = new THREE.Vector2(0.18, 0.18);
+            m.roughness = 0.66;
+            m.metalness = 0.01;
+            m.envMapIntensity = 0.56;
+          } else if (
+            cordura?.normalMap &&
+            (m.name.includes('Rig') || m.name.includes('Backpack') || m.name.includes('Gloves'))
+          ) {
+            m.normalMap = cordura.normalMap;
+            m.normalScale = new THREE.Vector2(0.45, 0.45);
+            m.roughness = 0.88;
+            m.envMapIntensity = 0.62;
+          } else if (gunmetal?.normalMap && m.name === 'RifleSteel') {
+            m.normalMap = gunmetal.normalMap;
+            m.normalScale = new THREE.Vector2(0.42, 0.42);
+            m.envMapIntensity = 1.35;
+          } else if (m.name === 'BallisticLens' || m.name === 'FPVDroneVisor') {
+            m.envMapIntensity = 1.55;
+          } else {
+            m.envMapIntensity = 0.65;
+          }
+          m.needsUpdate = true;
+          this.soldierMaterialCache.set(cacheKey, m);
+          shared = m;
         }
-        m.envMapIntensity = Math.max(m.envMapIntensity, 1.15);
-        m.needsUpdate = true;
-        obj.material = m;
+        obj.material = shared;
         obj.castShadow = true;
         obj.receiveShadow = true;
       }
@@ -358,29 +420,38 @@ export class AssetRegistry {
     repeatY: number,
     tintHex?: number
   ): THREE.MeshStandardMaterial {
+    const cacheKey = `${surface}:${repeatX}:${repeatY}:${tintHex ?? 'none'}`;
+    const cached = this.tiledMaterialCache.get(cacheKey);
+    if (cached) return cached;
+
     const base = this.materials.get(surface);
     if (!base) {
-      return new THREE.MeshStandardMaterial({ color: tintHex ?? 0x666666 });
+      const fallback = new THREE.MeshStandardMaterial({ color: tintHex ?? 0x666666 });
+      this.tiledMaterialCache.set(cacheKey, fallback);
+      return fallback;
     }
     const cloned = base.clone();
-    if (base.map) {
-      cloned.map = base.map.clone();
-      cloned.map.repeat.set(repeatX, repeatY);
-      cloned.map.needsUpdate = true;
-    }
-    if (base.normalMap) {
-      cloned.normalMap = base.normalMap.clone();
-      cloned.normalMap.repeat.set(repeatX, repeatY);
-      cloned.normalMap.needsUpdate = true;
-    }
-    if (base.roughnessMap) {
-      cloned.roughnessMap = base.roughnessMap.clone();
-      cloned.roughnessMap.repeat.set(repeatX, repeatY);
-      cloned.roughnessMap.needsUpdate = true;
+    if (repeatX !== 1 || repeatY !== 1) {
+      if (base.map) {
+        cloned.map = base.map.clone();
+        cloned.map.repeat.set(repeatX, repeatY);
+        cloned.map.needsUpdate = true;
+      }
+      if (base.normalMap) {
+        cloned.normalMap = base.normalMap.clone();
+        cloned.normalMap.repeat.set(repeatX, repeatY);
+        cloned.normalMap.needsUpdate = true;
+      }
+      if (base.roughnessMap) {
+        cloned.roughnessMap = base.roughnessMap.clone();
+        cloned.roughnessMap.repeat.set(repeatX, repeatY);
+        cloned.roughnessMap.needsUpdate = true;
+      }
     }
     if (tintHex !== undefined) {
       cloned.color.setHex(tintHex);
     }
+    this.tiledMaterialCache.set(cacheKey, cloned);
     return cloned;
   }
 

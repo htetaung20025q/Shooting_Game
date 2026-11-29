@@ -30,7 +30,7 @@ export const WEAPON_REGISTRY: Readonly<Record<WeaponId, WeaponConfig>> = {
     moveSpeedMultiplier: 0.96,
     unlockLevel: 1,
     unlockCostCredits: 0,
-    hipOffset: [0.18, -0.145, -0.32],
+    hipOffset: [0.16, -0.125, -0.355],
     projectileType: 'HITSCAN',
   },
   ak47_kalashnikov: {
@@ -62,7 +62,7 @@ export const WEAPON_REGISTRY: Readonly<Record<WeaponId, WeaponConfig>> = {
     moveSpeedMultiplier: 0.94,
     unlockLevel: 1,
     unlockCostCredits: 0,
-    hipOffset: [0.18, -0.145, -0.32],
+    hipOffset: [0.16, -0.125, -0.355],
     projectileType: 'HITSCAN',
   },
   m4a1_tactical: {
@@ -94,7 +94,7 @@ export const WEAPON_REGISTRY: Readonly<Record<WeaponId, WeaponConfig>> = {
     moveSpeedMultiplier: 0.96,
     unlockLevel: 1,
     unlockCostCredits: 0,
-    hipOffset: [0.18, -0.15, -0.32],
+    hipOffset: [0.16, -0.126, -0.355],
     projectileType: 'HITSCAN',
   },
   m249_saw: {
@@ -126,7 +126,7 @@ export const WEAPON_REGISTRY: Readonly<Record<WeaponId, WeaponConfig>> = {
     moveSpeedMultiplier: 0.86,
     unlockLevel: 2,
     unlockCostCredits: 600,
-    hipOffset: [0.19, -0.16, -0.33],
+    hipOffset: [0.17, -0.138, -0.375],
     projectileType: 'HITSCAN',
   },
   pkm_mg: {
@@ -158,7 +158,7 @@ export const WEAPON_REGISTRY: Readonly<Record<WeaponId, WeaponConfig>> = {
     moveSpeedMultiplier: 0.84,
     unlockLevel: 1,
     unlockCostCredits: 0,
-    hipOffset: [0.19, -0.155, -0.34],
+    hipOffset: [0.17, -0.136, -0.378],
     projectileType: 'HITSCAN',
   },
   mp7_pdw: {
@@ -190,7 +190,7 @@ export const WEAPON_REGISTRY: Readonly<Record<WeaponId, WeaponConfig>> = {
     moveSpeedMultiplier: 1.03,
     unlockLevel: 1,
     unlockCostCredits: 0,
-    hipOffset: [0.17, -0.145, -0.29],
+    hipOffset: [0.15, -0.125, -0.315],
     projectileType: 'HITSCAN',
   },
   awm_sniper: {
@@ -222,7 +222,7 @@ export const WEAPON_REGISTRY: Readonly<Record<WeaponId, WeaponConfig>> = {
     moveSpeedMultiplier: 0.88,
     unlockLevel: 2,
     unlockCostCredits: 500,
-    hipOffset: [0.19, -0.165, -0.35],
+    hipOffset: [0.168, -0.138, -0.38],
     projectileType: 'HITSCAN',
   },
   svd_marksman: {
@@ -254,7 +254,7 @@ export const WEAPON_REGISTRY: Readonly<Record<WeaponId, WeaponConfig>> = {
     moveSpeedMultiplier: 0.91,
     unlockLevel: 1,
     unlockCostCredits: 0,
-    hipOffset: [0.19, -0.16, -0.35],
+    hipOffset: [0.168, -0.135, -0.38],
     projectileType: 'HITSCAN',
   },
   m1014_shotgun: {
@@ -286,7 +286,7 @@ export const WEAPON_REGISTRY: Readonly<Record<WeaponId, WeaponConfig>> = {
     moveSpeedMultiplier: 0.95,
     unlockLevel: 3,
     unlockCostCredits: 750,
-    hipOffset: [0.18, -0.15, -0.32],
+    hipOffset: [0.16, -0.128, -0.355],
     projectileType: 'HITSCAN',
   },
   usp45_pistol: {
@@ -318,7 +318,7 @@ export const WEAPON_REGISTRY: Readonly<Record<WeaponId, WeaponConfig>> = {
     moveSpeedMultiplier: 1.05,
     unlockLevel: 1,
     unlockCostCredits: 0,
-    hipOffset: [0.15, -0.135, -0.26],
+    hipOffset: [0.125, -0.122, -0.295],
     projectileType: 'HITSCAN',
   },
   glock19_pistol: {
@@ -350,7 +350,7 @@ export const WEAPON_REGISTRY: Readonly<Record<WeaponId, WeaponConfig>> = {
     moveSpeedMultiplier: 1.06,
     unlockLevel: 1,
     unlockCostCredits: 0,
-    hipOffset: [0.15, -0.135, -0.26],
+    hipOffset: [0.125, -0.122, -0.295],
     projectileType: 'HITSCAN',
   },
   rpg7_launcher: {
@@ -382,7 +382,7 @@ export const WEAPON_REGISTRY: Readonly<Record<WeaponId, WeaponConfig>> = {
     moveSpeedMultiplier: 0.84,
     unlockLevel: 1,
     unlockCostCredits: 0,
-    hipOffset: [0.18, -0.145, -0.26],
+    hipOffset: [0.165, -0.132, -0.295],
     isRocketLauncher: true,
     projectileType: 'ROCKET',
     splashRadiusMeters: 9.5,
@@ -416,7 +416,7 @@ export const WEAPON_REGISTRY: Readonly<Record<WeaponId, WeaponConfig>> = {
     moveSpeedMultiplier: 0.92,
     unlockLevel: 1,
     unlockCostCredits: 0,
-    hipOffset: [0.17, -0.145, -0.28],
+    hipOffset: [0.155, -0.128, -0.315],
     isRocketLauncher: true,
     projectileType: 'GRENADE',
     splashRadiusMeters: 6.8,

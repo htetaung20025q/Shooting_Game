@@ -3,32 +3,42 @@
 @tailwind utilities;
 
 :root {
-  /* Core Surfaces — Single Source of Truth Design Tokens */
-  --bg-primary: #070a0e;
-  --bg-elevated: #0d131a;
-  --surface: rgba(13, 19, 27, 0.78);
-  --surface-strong: rgba(16, 24, 34, 0.94);
-  --surface-muted: rgba(26, 38, 52, 0.52);
-  --surface-border: rgba(148, 179, 204, 0.18);
+  /* Core Surfaces — Single Source of Truth Design Tokens (RGB triplets enable Tailwind /opacity modifiers) */
+  --bg-primary-rgb: 7 11 16;
+  --bg-primary: #070b10;
+  --bg-elevated-rgb: 14 21 30;
+  --bg-elevated: #0e151e;
+  --surface: rgba(11, 17, 25, 0.88);
+  --surface-strong: rgba(13, 20, 30, 0.95);
+  --surface-muted: rgba(24, 36, 50, 0.72);
+  --surface-border: rgba(148, 179, 204, 0.24);
 
   /* Tactical Palette */
+  --accent-rgb: 230 157 36;
   --accent: #e69d24;
+  --accent-hover-rgb: 245 179 66;
   --accent-hover: #f5b342;
-  --accent-muted: rgba(230, 157, 36, 0.18);
-  --accent-contrast: #070a0e;
+  --accent-muted: rgba(230, 157, 36, 0.22);
+  --accent-contrast: #070b10;
 
+  --ally-rgb: 56 189 248;
   --ally: #38bdf8;
-  --ally-muted: rgba(56, 189, 248, 0.18);
+  --ally-muted: rgba(56, 189, 248, 0.2);
+  --hostile-rgb: 239 68 68;
   --hostile: #ef4444;
-  --hostile-muted: rgba(239, 68, 68, 0.2);
+  --hostile-muted: rgba(239, 68, 68, 0.22);
+  --success-rgb: 34 197 94;
   --success: #22c55e;
-  --success-muted: rgba(34, 197, 94, 0.18);
+  --success-muted: rgba(34, 197, 94, 0.2);
+  --warning-rgb: 245 158 11;
   --warning: #f59e0b;
 
+  --faction-tatmadaw-rgb: 101 163 78;
   --faction-tatmadaw: #65a34e;
-  --faction-tatmadaw-muted: rgba(101, 163, 78, 0.22);
+  --faction-tatmadaw-muted: rgba(101, 163, 78, 0.24);
+  --faction-eao-rgb: 224 82 70;
   --faction-eao: #e05246;
-  --faction-eao-muted: rgba(224, 82, 70, 0.22);
+  --faction-eao-muted: rgba(224, 82, 70, 0.24);
 
   /* AI State Machine & Tactical Mission Status Tokens */
   --alert-neutral: #38bdf8;
@@ -67,15 +77,19 @@
   --scope-reticle-tritium: #34d399;
 
   /* VHF Radio Comms & Myanmar Subtitle HUD Tokens */
+  --radio-carrier-rgb: 56 217 169;
   --radio-carrier: #38d9a9;
   --radio-carrier-muted: rgba(56, 217, 169, 0.16);
-  --subtitle-bg: rgba(7, 10, 14, 0.86);
+  --subtitle-bg: rgba(7, 10, 14, 0.88);
   --font-myanmar: 'Padauk', 'Myanmar Text', 'Noto Sans Myanmar', 'Inter', system-ui, sans-serif;
 
   /* Typography */
+  --text-primary-rgb: 241 245 249;
   --text-primary: #f1f5f9;
+  --text-secondary-rgb: 203 213 225;
   --text-secondary: #cbd5e1;
-  --text-muted: #7c8ea3;
+  --text-muted-rgb: 148 163 184;
+  --text-muted: #94a3b8;
 
   --font-display: 'Bahnschrift', 'DIN Alternate', 'Franklin Gothic Medium', system-ui, sans-serif;
   --font-sans: 'Inter', 'Segoe UI', Roboto, system-ui, sans-serif;

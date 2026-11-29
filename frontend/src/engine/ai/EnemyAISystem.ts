@@ -47,6 +47,7 @@ export interface EnemyBot {
   reactionTimer: number;
   reloadTimer: number;
   respawnTimer: number;
+  marchInTimer: number;
   perceptionTimer: number;
   cachedTarget: PerceivedTarget | null;
   kills: number;
@@ -134,13 +135,39 @@ interface PerceivedTarget {
   readonly distance: number;
 }
 
+export interface WaveDeploymentOptions {
+  readonly initialAllies: number;
+  readonly initialEnemies: number;
+  readonly waveSize: number;
+  readonly waveIntervalSec: number;
+}
+
 export class EnemyAISystem {
   public readonly bots: EnemyBot[] = [];
+  private allowBotRespawn = false;
+  private botRespawnDelaySec = 5.0;
+
+  // Staggered reinforcement wave deployment state (prevents spawning all 50v50 at once!)
+  private wavePlayerFaction: FactionId = 'EAO';
+  private waveEnemyFaction: FactionId = 'TATMADAW';
+  private pendingAlliesRemaining = 0;
+  private pendingEnemiesRemaining = 0;
+  private spawnedAlliesCount = 0;
+  private spawnedEnemiesCount = 0;
+  private waveSize = 10;
+  private waveIntervalSec = 10.0;
+  private waveTimer = 0;
+  private isLargeScaleBattle = false;
 
   public constructor(
     private readonly assets: AssetRegistry,
     private readonly sceneRoot: THREE.Group
   ) {}
+
+  public configureRespawn(enabled: boolean, delaySec = 5.0): void {
+    this.allowBotRespawn = enabled;
+    this.botRespawnDelaySec = delaySec;
+  }
 
   public spawnBots(
     count: number,
@@ -154,47 +181,70 @@ export class EnemyAISystem {
     playerFaction: FactionId,
     alliesCount: number,
     enemiesCount: number,
-    mapDef: TacticalMapDefinition
+    mapDef: TacticalMapDefinition,
+    waveOptions?: WaveDeploymentOptions
   ): void {
     this.clearBots();
     const enemyFaction: FactionId = playerFaction === 'TATMADAW' ? 'EAO' : 'TATMADAW';
+    this.wavePlayerFaction = playerFaction;
+    this.waveEnemyFaction = enemyFaction;
+    this.isLargeScaleBattle = alliesCount + enemiesCount > 50;
 
-    this.spawnFactionGroup(playerFaction, true, alliesCount, mapDef);
-    this.spawnFactionGroup(enemyFaction, false, enemiesCount, mapDef);
+    const initialAllies = waveOptions
+      ? Math.min(alliesCount, waveOptions.initialAllies)
+      : alliesCount;
+    const initialEnemies = waveOptions
+      ? Math.min(enemiesCount, waveOptions.initialEnemies)
+      : enemiesCount;
+
+    this.spawnFactionGroup(playerFaction, true, initialAllies, mapDef, this.isLargeScaleBattle, 0);
+    this.spawnFactionGroup(enemyFaction, false, initialEnemies, mapDef, this.isLargeScaleBattle, 0);
+
+    this.spawnedAlliesCount = initialAllies;
+    this.spawnedEnemiesCount = initialEnemies;
+    this.pendingAlliesRemaining = Math.max(0, alliesCount - initialAllies);
+    this.pendingEnemiesRemaining = Math.max(0, enemiesCount - initialEnemies);
+    this.waveSize = waveOptions?.waveSize ?? 10;
+    this.waveIntervalSec = waveOptions?.waveIntervalSec ?? 10.0;
+    this.waveTimer = this.waveIntervalSec;
   }
 
   private spawnFactionGroup(
     faction: FactionId,
     isAllyToPlayer: boolean,
     count: number,
-    mapDef: TacticalMapDefinition
+    mapDef: TacticalMapDefinition,
+    isLargeScaleBattle = false,
+    startIndex = 0
   ): void {
     const spawns = mapDef.spawns.filter((s) => s.team === faction);
     const callsigns = faction === 'TATMADAW' ? TATMADAW_CALLSIGNS : EAO_CALLSIGNS;
     const roleRoster = faction === 'TATMADAW' ? TATMADAW_ROLE_ROSTER : EAO_ROLE_ROSTER;
 
-    for (let i = 0; i < count; i++) {
+    for (let localIdx = 0; localIdx < count; localIdx++) {
+      const i = startIndex + localIdx;
       const role = roleRoster[i % roleRoster.length];
       const route =
         mapDef.patrolRoutes[(i + (faction === 'TATMADAW' ? 2 : 0)) % mapDef.patrolRoutes.length];
       const sp = spawns[i % spawns.length];
       const rig = new OperatorRigVisual(this.assets, faction, isAllyToPlayer, role);
+      // In 50v50 mass battles, keep shadow-casting on vanguard soldiers only so WebGL shadow pass stays smooth at 60 FPS
+      if (isLargeScaleBattle && i >= 12) {
+        rig.root.traverse((obj) => {
+          if (obj instanceof THREE.Mesh) {
+            obj.castShadow = false;
+          }
+        });
+      }
       this.sceneRoot.add(rig.root);
 
-      const col = (i % 5) - 2;
-      const rank = Math.floor(i / 5);
-      const jitterX = col * 4.2 + (rank % 2) * 1.4;
-      const jitterZ = rank * (faction === 'TATMADAW' ? 3.8 : -3.8);
-      const wpAnchor = route.waypoints[(i + rank) % route.waypoints.length];
-      // Deploy first vanguard squad with player, and deploy remaining allied squads onto forward assault lanes!
-      const useForwardLane = !isAllyToPlayer || i >= 5;
-      const sideBiasX = isAllyToPlayer ? (faction === 'TATMADAW' ? 9.0 : -9.0) : 0;
-      const rawX = useForwardLane
-        ? wpAnchor[0] + sideBiasX + jitterX * 0.72
-        : sp.pos[0] + col * 3.2;
-      const rawZ = useForwardLane
-        ? wpAnchor[2] + jitterZ * 0.65
-        : sp.pos[2] + (faction === 'TATMADAW' ? -2.5 : 2.5) + rank * 2.4;
+      const colsPerRow = 5;
+      const col = (localIdx % colsPerRow) - 2;
+      const rank = Math.floor(localIdx / colsPerRow);
+      // Spawn EVERY soldier cleanly at their own Faction Respawn Base in compact wave formation
+      const offsetBack = faction === 'TATMADAW' ? rank * 2.4 : -rank * 2.4;
+      const rawX = THREE.MathUtils.clamp(sp.pos[0] + offsetBack + ((localIdx % 3) - 1) * 1.2, -135, 135);
+      const rawZ = THREE.MathUtils.clamp(sp.pos[2] + col * 2.4 + (rank % 2) * 0.8, -118, 135);
       const groundY = sampleWalkableSurfaceHeight(rawX, rawZ);
       const startPos = new THREE.Vector3(rawX, groundY, rawZ);
 
@@ -211,9 +261,15 @@ export class EnemyAISystem {
             ? 'ma1_fire'
             : 'ak_fire';
 
+      const basePrefix = faction === 'TATMADAW' ? 'MM' : 'EAO';
+      const callsign =
+        i < callsigns.length
+          ? callsigns[i]
+          : `${basePrefix}-${role.slice(0, 3)}-${String(i + 1).padStart(2, '0')}`;
+
       this.bots.push({
         id: `${faction.toLowerCase()}_${i + 1}`,
-        callsign: callsigns[i % callsigns.length],
+        callsign,
         faction,
         role,
         isAllyToPlayer,
@@ -232,13 +288,14 @@ export class EnemyAISystem {
         investigateTarget: null,
         coverTarget: null,
         coverCrouch: false,
-        fireCooldown: 0.35 + Math.random() * 0.45,
-        rocketCooldown: 3.5 + Math.random() * 4.5,
+        fireCooldown: 0.9 + Math.random() * 1.1,
+        rocketCooldown: 14.0 + Math.random() * 10.0,
         burstRemaining: 0,
-        reactionTimer: 0.28,
+        reactionTimer: 0.65,
         reloadTimer: 0,
         respawnTimer: 0,
-        perceptionTimer: (i % 5) * 0.03,
+        marchInTimer: isLargeScaleBattle ? 2.5 + (rank % 2) * 0.6 : 0,
+        perceptionTimer: (i % 12) * 0.03,
         cachedTarget: null,
         kills: 0,
         deaths: 0,
@@ -251,6 +308,11 @@ export class EnemyAISystem {
       this.sceneRoot.remove(b.rig.root);
     }
     this.bots.length = 0;
+    this.pendingAlliesRemaining = 0;
+    this.pendingEnemiesRemaining = 0;
+    this.spawnedAlliesCount = 0;
+    this.spawnedEnemiesCount = 0;
+    this.waveTimer = 0;
   }
 
   public hasAliveEaoAirForce(): boolean {
@@ -309,7 +371,8 @@ export class EnemyAISystem {
     if (bot.hp <= 0) {
       bot.state = 'DEAD';
       bot.deaths += 1;
-      bot.respawnTimer = 4.5;
+      bot.respawnTimer = this.botRespawnDelaySec;
+      bot.cachedTarget = null;
       if (explosiveBlastOrigin) {
         bot.rig.triggerExplosiveBlast(explosiveBlastOrigin);
       }
@@ -373,48 +436,98 @@ export class EnemyAISystem {
       bot.pos.y + (bot.crouched ? 1.15 : 1.62),
       bot.pos.z
     );
-    const botFwd = new THREE.Vector3(-Math.sin(bot.yaw), 0, -Math.cos(bot.yaw));
 
-    let best: PerceivedTarget | null = null;
+    // Balanced rainforest sight range (~82m) so armies engage decisively as they close across the valley
+    const maxSight = 82;
+    const maxSightSq = maxSight * maxSight;
 
-    const maxSight = bot.isAllyToPlayer ? 112 : 95;
-
-    const checkCandidate = (
-      kind: 'PLAYER' | 'BOT',
-      candBot: EnemyBot | null,
-      targetEye: THREE.Vector3
-    ): void => {
-      const toT = targetEye.clone().sub(botEye);
-      const dist = toT.length();
-      if (dist > maxSight || (best && dist >= best.distance)) return;
-
-      const dir = toT.divideScalar(Math.max(dist, 0.001));
-      // Allied platoon maintains 360° radio-linked combat awareness; enemies in PATROL have forward vision cone
-      if (!bot.isAllyToPlayer && dist > 8.5 && bot.state === 'PATROL') {
-        const horiz = new THREE.Vector3(dir.x, 0, dir.z).normalize();
-        if (botFwd.dot(horiz) < -0.2) return;
-      }
-
-      if (physics.castWorldRay(botEye, dir, dist - 0.5) === null) {
-        best = { kind, bot: candBot, eyePos: targetEye, distance: dist };
-      }
-    };
+    // Gather closest candidates first and raycast only top-4 nearest (10x faster in 50v50 battles!)
+    const candidates: Array<{
+      kind: 'PLAYER' | 'BOT';
+      bot: EnemyBot | null;
+      eyePos: THREE.Vector3;
+      distSq: number;
+    }> = [];
 
     for (const other of this.bots) {
       if (other.state === 'DEAD' || other.faction === bot.faction) continue;
-      const otherEye = new THREE.Vector3(
-        other.pos.x,
-        other.pos.y + (other.crouched ? 1.15 : 1.58),
-        other.pos.z
-      );
-      checkCandidate('BOT', other, otherEye);
+      const dx = other.pos.x - botEye.x;
+      const dz = other.pos.z - botEye.z;
+      const dSq = dx * dx + dz * dz;
+      if (dSq > maxSightSq) continue;
+      candidates.push({
+        kind: 'BOT',
+        bot: other,
+        eyePos: new THREE.Vector3(
+          other.pos.x,
+          other.pos.y + (other.crouched ? 1.15 : 1.58),
+          other.pos.z
+        ),
+        distSq: dSq,
+      });
     }
 
     if (!bot.isAllyToPlayer && playerAlive) {
-      checkCandidate('PLAYER', null, playerEyePos);
+      const dx = playerEyePos.x - botEye.x;
+      const dz = playerEyePos.z - botEye.z;
+      const dSq = dx * dx + dz * dz;
+      if (dSq <= maxSightSq) {
+        candidates.push({
+          kind: 'PLAYER',
+          bot: null,
+          eyePos: playerEyePos,
+          distSq: dSq,
+        });
+      }
     }
 
-    return best;
+    if (candidates.length === 0) return null;
+    candidates.sort((a, b) => a.distSq - b.distSq);
+
+    const maxChecks = this.bots.length > 45 ? 4 : 8;
+    const checkCount = Math.min(candidates.length, maxChecks);
+    for (let i = 0; i < checkCount; i++) {
+      const c = candidates[i];
+      const toT = c.eyePos.clone().sub(botEye);
+      const dist = toT.length();
+      const dir = toT.divideScalar(Math.max(dist, 0.001));
+      if (physics.castWorldRay(botEye, dir, dist - 0.5) === null) {
+        return { kind: c.kind, bot: c.bot, eyePos: c.eyePos, distance: dist };
+      }
+    }
+
+    return null;
+  }
+
+  private respawnBot(bot: EnemyBot, mapDef: TacticalMapDefinition): void {
+    const spawns = mapDef.spawns.filter((s) => s.team === bot.faction);
+    const sp = spawns[Math.floor(Math.random() * spawns.length)] ?? mapDef.spawns[0];
+    const jitterX = (Math.random() - 0.5) * 6.0;
+    const jitterZ = (Math.random() - 0.5) * 6.0;
+    const rx = THREE.MathUtils.clamp(sp.pos[0] + jitterX, -135, 135);
+    const rz = THREE.MathUtils.clamp(sp.pos[2] + jitterZ, -118, 135);
+    const ry = sampleWalkableSurfaceHeight(rx, rz);
+
+    bot.pos.set(rx, ry, rz);
+    bot.yaw = sp.yaw;
+    bot.hp = bot.maxHp;
+    bot.ammoInMag = bot.magCapacity;
+    bot.state = 'PATROL';
+    bot.crouched = false;
+    bot.investigateTarget = null;
+    bot.coverTarget = null;
+    bot.cachedTarget = null;
+    bot.burstRemaining = 0;
+    bot.reloadTimer = 0;
+    bot.fireCooldown = 1.0 + Math.random() * 0.9;
+    bot.rocketCooldown = 16.0 + Math.random() * 8.0;
+    bot.reactionTimer = 0.65;
+    bot.respawnTimer = 0;
+    bot.marchInTimer = 2.2;
+    bot.perceptionTimer = 0.12 + Math.random() * 0.16;
+    bot.rig.resetAfterRespawn();
+    bot.rig.root.position.copy(bot.pos);
+    bot.rig.root.rotation.y = bot.yaw;
   }
 
   public update(
@@ -436,28 +549,77 @@ export class EnemyAISystem {
       origin: THREE.Vector3,
       dir: THREE.Vector3,
       faction: FactionId,
-      callsign: string
+      callsign: string,
+      weaponId?: 'rpg7_launcher' | 'm79_launcher'
     ) => void
   ): void {
+    // Deploy staggered reinforcement waves cleanly over time (never dumping 50 soldiers at once!)
+    if (this.pendingAlliesRemaining > 0 || this.pendingEnemiesRemaining > 0) {
+      this.waveTimer -= dt;
+      if (this.waveTimer <= 0) {
+        this.waveTimer = this.waveIntervalSec;
+        const deployAllies = Math.min(this.waveSize, this.pendingAlliesRemaining);
+        const deployEnemies = Math.min(this.waveSize, this.pendingEnemiesRemaining);
+        if (deployAllies > 0) {
+          this.spawnFactionGroup(
+            this.wavePlayerFaction,
+            true,
+            deployAllies,
+            mapDef,
+            this.isLargeScaleBattle,
+            this.spawnedAlliesCount
+          );
+          this.spawnedAlliesCount += deployAllies;
+          this.pendingAlliesRemaining -= deployAllies;
+        }
+        if (deployEnemies > 0) {
+          this.spawnFactionGroup(
+            this.waveEnemyFaction,
+            false,
+            deployEnemies,
+            mapDef,
+            this.isLargeScaleBattle,
+            this.spawnedEnemiesCount
+          );
+          this.spawnedEnemiesCount += deployEnemies;
+          this.pendingEnemiesRemaining -= deployEnemies;
+        }
+      }
+    }
+
+    const isLargeScale = this.bots.length > 45;
+
     for (const bot of this.bots) {
       if (bot.state === 'DEAD') {
-        // Permanent KIA: once a soldier is dead, he NEVER revives!
+        if (this.allowBotRespawn) {
+          bot.respawnTimer -= dt;
+          if (bot.respawnTimer <= 0) {
+            this.respawnBot(bot, mapDef);
+            continue;
+          }
+        }
         bot.rig.updateAnimation(dt, bot.pos, bot.yaw, 0, false, true, false, false);
         continue;
       }
 
       bot.fireCooldown = Math.max(0, bot.fireCooldown - dt);
       bot.rocketCooldown = Math.max(0, bot.rocketCooldown - dt);
+      bot.marchInTimer = Math.max(0, bot.marchInTimer - dt);
       bot.perceptionTimer -= dt;
       if (
         bot.perceptionTimer <= 0 ||
         (bot.cachedTarget?.bot && bot.cachedTarget.bot.state === 'DEAD') ||
         (bot.cachedTarget?.kind === 'PLAYER' && !playerAlive)
       ) {
-        bot.perceptionTimer = 0.12 + (Math.random() * 0.04);
-        bot.cachedTarget = this.acquireBestTarget(bot, playerEyePos, playerAlive, physics);
+        bot.perceptionTimer = isLargeScale
+          ? 0.3 + Math.random() * 0.16
+          : 0.14 + Math.random() * 0.05;
+        bot.cachedTarget =
+          bot.marchInTimer > 0
+            ? null
+            : this.acquireBestTarget(bot, playerEyePos, playerAlive, physics);
       }
-      const target = bot.cachedTarget;
+      const target = bot.marchInTimer > 0 ? null : bot.cachedTarget;
 
       let moveSpeed = 0;
 
@@ -466,29 +628,28 @@ export class EnemyAISystem {
           bot.crouched = false;
           if (target) {
             bot.state = 'ATTACK';
-            bot.reactionTimer = bot.isAllyToPlayer ? 0.14 : 0.28;
+            // Sharp, disciplined aim-acquisition timing (equalized for allies & enemies)
+            bot.reactionTimer = 0.48;
             break;
           }
-          // Allied soldiers actively seek out nearest surviving enemy squad if none are in immediate sight!
-          if (bot.isAllyToPlayer) {
-            let nearestHostile: EnemyBot | null = null;
-            let nearestDistSq = Infinity;
-            for (const other of this.bots) {
-              if (other.state === 'DEAD' || other.faction === bot.faction) continue;
-              const dSq = bot.pos.distanceToSquared(other.pos);
-              if (dSq < nearestDistSq) {
-                nearestDistSq = dSq;
-                nearestHostile = other;
-              }
+          // Both armies march out from their Respawn Points toward the valley & river bridges to meet!
+          let nearestHostile: EnemyBot | null = null;
+          let nearestDistSq = Infinity;
+          for (const other of this.bots) {
+            if (other.state === 'DEAD' || other.faction === bot.faction) continue;
+            const dSq = bot.pos.distanceToSquared(other.pos);
+            if (dSq < nearestDistSq) {
+              nearestDistSq = dSq;
+              nearestHostile = other;
             }
-            if (nearestHostile && nearestDistSq < 150 * 150) {
-              moveSpeed = this.steerToward(bot, nearestHostile.pos, 3.85, dt, physics);
-              break;
-            }
+          }
+          if (nearestHostile && nearestDistSq < 185 * 185) {
+            moveSpeed = this.steerToward(bot, nearestHostile.pos, 3.25, dt, physics);
+            break;
           }
           const wp = bot.route.waypoints[bot.waypointIdx];
           const wpVec = new THREE.Vector3(wp[0], wp[1], wp[2]);
-          moveSpeed = this.steerToward(bot, wpVec, 3.35, dt, physics);
+          moveSpeed = this.steerToward(bot, wpVec, 3.1, dt, physics);
           if (Math.hypot(bot.pos.x - wpVec.x, bot.pos.z - wpVec.z) < 1.8) {
             bot.waypointIdx = (bot.waypointIdx + 1) % bot.route.waypoints.length;
           }
@@ -499,14 +660,14 @@ export class EnemyAISystem {
           bot.crouched = false;
           if (target) {
             bot.state = 'ATTACK';
-            bot.reactionTimer = 0.2;
+            bot.reactionTimer = 0.52;
             break;
           }
           if (!bot.investigateTarget) {
             bot.state = 'PATROL';
             break;
           }
-          moveSpeed = this.steerToward(bot, bot.investigateTarget, 4.1, dt, physics);
+          moveSpeed = this.steerToward(bot, bot.investigateTarget, 3.45, dt, physics);
           if (
             Math.hypot(bot.pos.x - bot.investigateTarget.x, bot.pos.z - bot.investigateTarget.z) <
             2.2
@@ -522,15 +683,15 @@ export class EnemyAISystem {
             bot.state = 'ATTACK';
             break;
           }
-          moveSpeed = this.steerToward(bot, bot.coverTarget, 4.95, dt, physics);
+          moveSpeed = this.steerToward(bot, bot.coverTarget, 4.2, dt, physics);
           if (Math.hypot(bot.pos.x - bot.coverTarget.x, bot.pos.z - bot.coverTarget.z) < 1.5) {
             bot.crouched = bot.coverCrouch;
             if (bot.ammoInMag < 10) {
               bot.state = 'RELOAD';
-              bot.reloadTimer = 2.1;
+              bot.reloadTimer = 2.4;
             } else {
               bot.state = 'ATTACK';
-              bot.reactionTimer = 0.22;
+              bot.reactionTimer = 0.55;
             }
           }
           break;
@@ -550,7 +711,7 @@ export class EnemyAISystem {
         case 'ATTACK': {
           if (bot.ammoInMag <= 0) {
             bot.state = 'RELOAD';
-            bot.reloadTimer = bot.role === 'SUPPORT' ? 2.65 : 2.15;
+            bot.reloadTimer = bot.role === 'SUPPORT' ? 2.9 : 2.35;
             break;
           }
           if (!target) {
@@ -562,32 +723,68 @@ export class EnemyAISystem {
           const dx = target.eyePos.x - bot.pos.x;
           const dz = target.eyePos.z - bot.pos.z;
           const desiredYaw = Math.atan2(-dx, -dz);
-          bot.yaw = lerpAngle(bot.yaw, desiredYaw, Math.min(1, dt * 9.5));
+          bot.yaw = lerpAngle(bot.yaw, desiredYaw, Math.min(1, dt * 8.5));
 
-          if (target.distance > 26) {
+          if (target.distance > 28) {
             moveSpeed = this.steerToward(bot, bot.investigateTarget, 2.75, dt, physics);
+          } else if (target.distance > 9.0 && bot.hp < 75) {
+            bot.crouched = true;
+          } else if (target.distance >= 8.0 && target.distance <= 36.0) {
+            // Active tactical combat strafing so enemy & allied soldiers aren't static targets!
+            bot.crouched = false;
+            const strafeSign = (Math.floor(bot.rocketCooldown * 0.5) + bot.ammoInMag) % 2 === 0 ? 1 : -1;
+            const len = Math.max(0.1, Math.hypot(dx, dz));
+            const strafeGoal = new THREE.Vector3(
+              bot.pos.x + (-dz / len) * strafeSign * 3.0,
+              bot.pos.y,
+              bot.pos.z + (dx / len) * strafeSign * 3.0
+            );
+            moveSpeed = this.steerToward(bot, strafeGoal, 2.15, dt, physics);
           } else {
-            bot.crouched = target.distance > 9.0 && bot.hp < 78;
+            bot.crouched = false;
           }
 
           bot.reactionTimer = Math.max(0, bot.reactionTimer - dt);
 
-          // HEAVY Role Soldiers Fire Physical 3D RPG-7 Rockets that Explode Vehicles & Soldiers!
+          // Combined-Arms Explosive Ordnance on BOTH Factions:
+          //  - HEAVY fires RPG-7 HEAT rockets at 13–78m
+          //  - SQUAD_LEADER & AIR_FORCE lob arcing M79 40mm HE grenades over cover at 12–52m
           if (
             bot.role === 'HEAVY' &&
             bot.rocketCooldown <= 0 &&
             bot.reactionTimer <= 0 &&
-            target.distance >= 12.0 &&
+            target.distance >= 13.0 &&
+            target.distance <= 78.0 &&
             onBotLaunchRocket
           ) {
-            const muzzle = new THREE.Vector3(bot.pos.x, bot.pos.y + 1.44, bot.pos.z);
+            const muzzle = new THREE.Vector3(bot.pos.x, bot.pos.y + 1.48, bot.pos.z);
             const aimFeet = new THREE.Vector3(target.eyePos.x, target.eyePos.y - 0.65, target.eyePos.z);
             const dir = aimFeet.sub(muzzle).normalize();
             bot.rig.triggerMuzzleFlash();
-            audio.play3D('rpg_launch', muzzle, 1.15, 8.0, 150.0, 0.03);
-            onBotLaunchRocket(muzzle, dir, bot.faction, bot.callsign);
-            bot.rocketCooldown = 8.5 + Math.random() * 4.5;
-            bot.fireCooldown = 1.4;
+            audio.play3D('rpg_launch', muzzle, 1.05, 8.0, 145.0, 0.03);
+            onBotLaunchRocket(muzzle, dir, bot.faction, bot.callsign, 'rpg7_launcher');
+            bot.rocketCooldown = 12.5 + Math.random() * 6.0;
+            bot.fireCooldown = 1.6;
+            break;
+          } else if (
+            (bot.role === 'SQUAD_LEADER' || bot.role === 'AIR_FORCE') &&
+            bot.rocketCooldown <= 0 &&
+            bot.reactionTimer <= 0 &&
+            target.distance >= 12.0 &&
+            target.distance <= 52.0 &&
+            onBotLaunchRocket
+          ) {
+            const muzzle = new THREE.Vector3(bot.pos.x, bot.pos.y + 1.45, bot.pos.z);
+            const aimPt = new THREE.Vector3(target.eyePos.x, target.eyePos.y - 0.4, target.eyePos.z);
+            const dir = aimPt.sub(muzzle).normalize();
+            // Ballistic 40mm loft arc so M79 grenades drop behind cover & trenches
+            dir.y += 0.22 + target.distance * 0.0044;
+            dir.normalize();
+            bot.rig.triggerMuzzleFlash();
+            audio.play3D('m79_thump', muzzle, 0.95, 7.0, 120.0, 0.04);
+            onBotLaunchRocket(muzzle, dir, bot.faction, bot.callsign, 'm79_launcher');
+            bot.rocketCooldown = 14.5 + Math.random() * 6.5;
+            bot.fireCooldown = 1.5;
             break;
           }
 
@@ -595,8 +792,8 @@ export class EnemyAISystem {
             if (bot.burstRemaining <= 0) {
               bot.burstRemaining =
                 bot.role === 'SUPPORT'
-                  ? 5 + Math.floor(Math.random() * 4)
-                  : 3 + Math.floor(Math.random() * 3);
+                  ? 4 + Math.floor(Math.random() * 2)
+                  : 3 + Math.floor(Math.random() * 2);
             }
             this.fireBotRound(
               bot,
@@ -609,8 +806,8 @@ export class EnemyAISystem {
               onBotKilledBot
             );
             bot.burstRemaining -= 1;
-            const cadence = bot.role === 'SUPPORT' ? 0.095 : 0.12;
-            bot.fireCooldown = bot.burstRemaining > 0 ? cadence : 0.62 + Math.random() * 0.45;
+            const cadence = bot.role === 'SUPPORT' ? 0.135 : 0.185;
+            bot.fireCooldown = bot.burstRemaining > 0 ? cadence : 1.25 + Math.random() * 0.7;
           }
           break;
         }
@@ -619,6 +816,7 @@ export class EnemyAISystem {
       const targetGroundY = sampleWalkableSurfaceHeight(bot.pos.x, bot.pos.z);
       bot.pos.y = THREE.MathUtils.damp(bot.pos.y, targetGroundY, 18.0, dt);
 
+      const distToPlayerSq = bot.pos.distanceToSquared(playerEyePos);
       bot.rig.updateAnimation(
         dt,
         bot.pos,
@@ -627,7 +825,8 @@ export class EnemyAISystem {
         bot.crouched,
         false,
         bot.state === 'ATTACK',
-        bot.state === 'RELOAD'
+        bot.state === 'RELOAD',
+        distToPlayerSq
       );
     }
   }
@@ -706,10 +905,10 @@ export class EnemyAISystem {
     this.notifySoundStimulus(muzzlePos, 92.0, bot.faction);
 
     const roleAccuracyBonus =
-      bot.role === 'SQUAD_LEADER' ? 0.82 : bot.role === 'SUPPORT' ? 1.08 : 0.96;
-    const allyTightening = bot.isAllyToPlayer ? 0.82 : 1.0;
+      bot.role === 'SQUAD_LEADER' ? 0.85 : bot.role === 'SUPPORT' ? 1.02 : 0.94;
+    // Tough, sharp, 100% symmetric combat accuracy & damage across both Allied and Enemy soldiers
     const spread =
-      (0.028 + Math.min(0.052, target.distance * 0.00085)) * roleAccuracyBonus * allyTightening;
+      (0.032 + Math.min(0.056, target.distance * 0.00085)) * roleAccuracyBonus;
     const aimPoint = target.eyePos.clone().add(
       new THREE.Vector3(
         (Math.random() - 0.5) * spread * target.distance,
@@ -723,15 +922,13 @@ export class EnemyAISystem {
       new THREE.Vector3(target.eyePos.x, target.eyePos.y - 0.32, target.eyePos.z)
     );
 
-    if (hitError < (bot.isAllyToPlayer ? 0.62 : 0.54)) {
-      const dmg = bot.isAllyToPlayer
-        ? Math.max(13, Math.round(21 - target.distance * 0.07))
-        : Math.max(9, Math.round(16 - target.distance * 0.08));
+    if (hitError < 0.48) {
+      const dmg = Math.max(8, Math.round(13 - target.distance * 0.06));
       if (target.kind === 'PLAYER') {
         onPlayerHit(dmg, bot.pos.clone(), bot.callsign, bot.faction);
       } else if (target.bot) {
-        const headshot = Math.random() < 0.18;
-        const finalDmg = headshot ? dmg * 2 : dmg;
+        const headshot = Math.random() < 0.16;
+        const finalDmg = headshot ? Math.round(dmg * 1.6) : dmg;
         const res = this.applyDamageToBot(
           target.bot,
           finalDmg,

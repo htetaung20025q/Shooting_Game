@@ -14,88 +14,88 @@ export interface HandGripAnchors {
 
 export const WEAPON_HAND_ANCHORS: Record<WeaponId, HandGripAnchors> = {
   ma1_carbine: {
-    rightGripPos: new THREE.Vector3(0.004, -0.058, 0.078),
-    rightGripRot: new THREE.Euler(0.22, 0.04, -0.06),
-    leftForegripPos: new THREE.Vector3(-0.014, -0.012, -0.215),
-    leftForegripRot: new THREE.Euler(0.08, 0.22, 0.54),
+    rightGripPos: new THREE.Vector3(0.022, -0.056, 0.082),
+    rightGripRot: new THREE.Euler(0.12, 0.0, 0.0),
+    leftForegripPos: new THREE.Vector3(-0.028, -0.012, -0.195),
+    leftForegripRot: new THREE.Euler(0.04, -0.04, 0.05),
   },
   ak47_kalashnikov: {
-    rightGripPos: new THREE.Vector3(0.004, -0.058, 0.078),
-    rightGripRot: new THREE.Euler(0.24, 0.04, -0.06),
-    leftForegripPos: new THREE.Vector3(-0.014, -0.012, -0.2),
-    leftForegripRot: new THREE.Euler(0.08, 0.22, 0.56),
+    rightGripPos: new THREE.Vector3(0.022, -0.056, 0.082),
+    rightGripRot: new THREE.Euler(0.14, 0.0, 0.0),
+    leftForegripPos: new THREE.Vector3(-0.028, -0.012, -0.185),
+    leftForegripRot: new THREE.Euler(0.04, -0.04, 0.06),
   },
   m4a1_tactical: {
-    rightGripPos: new THREE.Vector3(0.004, -0.06, 0.07),
-    rightGripRot: new THREE.Euler(0.22, 0.04, -0.06),
-    leftForegripPos: new THREE.Vector3(-0.012, -0.018, -0.215),
-    leftForegripRot: new THREE.Euler(0.1, 0.22, 0.5),
+    rightGripPos: new THREE.Vector3(0.022, -0.058, 0.072),
+    rightGripRot: new THREE.Euler(0.12, 0.0, 0.0),
+    leftForegripPos: new THREE.Vector3(-0.027, -0.014, -0.195),
+    leftForegripRot: new THREE.Euler(0.05, -0.04, 0.05),
   },
   m249_saw: {
-    rightGripPos: new THREE.Vector3(0.005, -0.062, 0.082),
-    rightGripRot: new THREE.Euler(0.2, 0.04, -0.06),
-    leftForegripPos: new THREE.Vector3(-0.02, -0.016, -0.24),
-    leftForegripRot: new THREE.Euler(0.1, 0.24, 0.54),
+    rightGripPos: new THREE.Vector3(0.024, -0.06, 0.086),
+    rightGripRot: new THREE.Euler(0.1, 0.0, 0.0),
+    leftForegripPos: new THREE.Vector3(-0.034, -0.014, -0.22),
+    leftForegripRot: new THREE.Euler(0.05, -0.05, 0.06),
   },
   pkm_mg: {
-    rightGripPos: new THREE.Vector3(0.005, -0.06, 0.09),
-    rightGripRot: new THREE.Euler(0.2, 0.04, -0.06),
-    leftForegripPos: new THREE.Vector3(-0.018, -0.014, -0.225),
-    leftForegripRot: new THREE.Euler(0.1, 0.24, 0.54),
+    rightGripPos: new THREE.Vector3(0.024, -0.058, 0.094),
+    rightGripRot: new THREE.Euler(0.1, 0.0, 0.0),
+    leftForegripPos: new THREE.Vector3(-0.032, -0.012, -0.205),
+    leftForegripRot: new THREE.Euler(0.05, -0.05, 0.06),
   },
   mp7_pdw: {
-    rightGripPos: new THREE.Vector3(0.004, -0.054, 0.024),
-    rightGripRot: new THREE.Euler(0.14, 0.04, -0.05),
-    leftForegripPos: new THREE.Vector3(-0.01, -0.046, -0.135),
-    leftForegripRot: new THREE.Euler(0.08, 0.18, 0.34),
+    rightGripPos: new THREE.Vector3(0.02, -0.052, 0.032),
+    rightGripRot: new THREE.Euler(0.1, 0.0, 0.0),
+    leftForegripPos: new THREE.Vector3(-0.024, -0.038, -0.128),
+    leftForegripRot: new THREE.Euler(0.08, -0.04, 0.02),
   },
   awm_sniper: {
-    rightGripPos: new THREE.Vector3(0.005, -0.06, 0.088),
-    rightGripRot: new THREE.Euler(0.2, 0.04, -0.05),
-    leftForegripPos: new THREE.Vector3(-0.012, -0.018, -0.228),
-    leftForegripRot: new THREE.Euler(0.1, 0.22, 0.52),
+    rightGripPos: new THREE.Vector3(0.023, -0.058, 0.092),
+    rightGripRot: new THREE.Euler(0.1, 0.0, 0.0),
+    leftForegripPos: new THREE.Vector3(-0.027, -0.014, -0.208),
+    leftForegripRot: new THREE.Euler(0.05, -0.04, 0.05),
   },
   svd_marksman: {
-    rightGripPos: new THREE.Vector3(0.005, -0.06, 0.108),
-    rightGripRot: new THREE.Euler(0.19, 0.04, -0.05),
-    leftForegripPos: new THREE.Vector3(-0.012, -0.014, -0.24),
-    leftForegripRot: new THREE.Euler(0.1, 0.22, 0.54),
+    rightGripPos: new THREE.Vector3(0.023, -0.058, 0.112),
+    rightGripRot: new THREE.Euler(0.1, 0.0, 0.0),
+    leftForegripPos: new THREE.Vector3(-0.027, -0.012, -0.22),
+    leftForegripRot: new THREE.Euler(0.05, -0.04, 0.05),
   },
   m1014_shotgun: {
-    rightGripPos: new THREE.Vector3(0.004, -0.06, 0.1),
-    rightGripRot: new THREE.Euler(0.22, 0.04, -0.05),
-    leftForegripPos: new THREE.Vector3(-0.012, -0.01, -0.222),
-    leftForegripRot: new THREE.Euler(0.1, 0.22, 0.52),
+    rightGripPos: new THREE.Vector3(0.022, -0.058, 0.104),
+    rightGripRot: new THREE.Euler(0.12, 0.0, 0.0),
+    leftForegripPos: new THREE.Vector3(-0.028, -0.01, -0.204),
+    leftForegripRot: new THREE.Euler(0.05, -0.04, 0.06),
   },
   usp45_pistol: {
-    rightGripPos: new THREE.Vector3(0.004, -0.05, 0.03),
-    rightGripRot: new THREE.Euler(0.2, 0.04, -0.04),
-    leftForegripPos: new THREE.Vector3(-0.016, -0.054, 0.02),
-    leftForegripRot: new THREE.Euler(0.2, 0.26, 0.18),
+    rightGripPos: new THREE.Vector3(0.02, -0.048, 0.038),
+    rightGripRot: new THREE.Euler(0.14, 0.0, 0.0),
+    leftForegripPos: new THREE.Vector3(-0.024, -0.048, 0.022),
+    leftForegripRot: new THREE.Euler(0.14, -0.08, 0.06),
   },
   glock19_pistol: {
-    rightGripPos: new THREE.Vector3(0.004, -0.048, 0.03),
-    rightGripRot: new THREE.Euler(0.22, 0.04, -0.04),
-    leftForegripPos: new THREE.Vector3(-0.015, -0.052, 0.02),
-    leftForegripRot: new THREE.Euler(0.22, 0.26, 0.18),
+    rightGripPos: new THREE.Vector3(0.02, -0.046, 0.038),
+    rightGripRot: new THREE.Euler(0.14, 0.0, 0.0),
+    leftForegripPos: new THREE.Vector3(-0.023, -0.046, 0.022),
+    leftForegripRot: new THREE.Euler(0.14, -0.08, 0.06),
   },
   rpg7_launcher: {
-    rightGripPos: new THREE.Vector3(0.004, -0.054, -0.14),
-    rightGripRot: new THREE.Euler(0.18, 0.04, -0.05),
-    leftForegripPos: new THREE.Vector3(-0.01, -0.054, 0.042),
-    leftForegripRot: new THREE.Euler(0.15, 0.2, 0.28),
+    rightGripPos: new THREE.Vector3(0.022, -0.052, -0.132),
+    rightGripRot: new THREE.Euler(0.1, 0.0, 0.0),
+    leftForegripPos: new THREE.Vector3(-0.024, -0.048, 0.044),
+    leftForegripRot: new THREE.Euler(0.1, -0.05, 0.04),
   },
   m79_launcher: {
-    rightGripPos: new THREE.Vector3(0.004, -0.058, 0.09),
-    rightGripRot: new THREE.Euler(0.24, 0.04, -0.05),
-    leftForegripPos: new THREE.Vector3(-0.012, -0.014, -0.158),
-    leftForegripRot: new THREE.Euler(0.1, 0.22, 0.5),
+    rightGripPos: new THREE.Vector3(0.022, -0.056, 0.094),
+    rightGripRot: new THREE.Euler(0.14, 0.0, 0.0),
+    leftForegripPos: new THREE.Vector3(-0.026, -0.012, -0.148),
+    leftForegripRot: new THREE.Euler(0.05, -0.04, 0.05),
   },
   drone_bomber: {
-    rightGripPos: new THREE.Vector3(0.082, -0.028, 0.055),
-    rightGripRot: new THREE.Euler(0.16, -0.1, -0.18),
-    leftForegripPos: new THREE.Vector3(-0.082, -0.028, 0.055),
-    leftForegripRot: new THREE.Euler(0.16, 0.1, 0.18),
+    rightGripPos: new THREE.Vector3(0.086, -0.028, 0.058),
+    rightGripRot: new THREE.Euler(0.12, 0.04, -0.08),
+    leftForegripPos: new THREE.Vector3(-0.086, -0.028, 0.058),
+    leftForegripRot: new THREE.Euler(0.12, -0.04, 0.08),
   },
 };
 
@@ -370,10 +370,16 @@ export class WeaponAnimationController {
       basePos.z + this.recoilKickZ + extraOffsetZ
     );
 
+    // Subtle AAA hip-carry angle so both left support arm and right trigger arm frame cleanly;
+    // smoothly vanishes to 0.0 when aiming down sights (ADS) for dead-center reticle alignment.
+    const hipWeight = 1 - this.adsBlend;
+    const hipCarryYaw = 0.052 * hipWeight;
+    const hipCarryRoll = -0.028 * hipWeight;
+
     const weaponRotation = new THREE.Euler(
       this.recoilKickPitch + extraPitch,
-      extraYaw,
-      extraRoll + this.recoilKickRoll - this.swayPos.x * 1.35
+      extraYaw + hipCarryYaw,
+      extraRoll + hipCarryRoll + this.recoilKickRoll - this.swayPos.x * 1.35
     );
 
     return {

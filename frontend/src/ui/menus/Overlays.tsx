@@ -29,6 +29,7 @@ export const GameOverlays: React.FC = () => {
   const hud = useHudTelemetry();
   const missionUi = useMissionUi();
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [resultTab, setResultTab] = useState<'ALL' | 'TATMADAW' | 'EAO'>('ALL');
 
   const visible =
     hud.screen === 'PAUSED' ||
@@ -292,53 +293,149 @@ export const GameOverlays: React.FC = () => {
         </Card>
       )}
 
-      {hud.screen === 'GAME_OVER' && (
-        <Card variant="strong" size="lg" className="w-full max-w-2xl space-y-4">
-          <div className="text-center border-b border-surface-border pb-3">
-            <div className="font-mono text-xs text-accent font-myanmar">
-              {tText('AFTER-ACTION REPORT', 'တိုက်ပွဲပြီး သုံးသပ်ချက် အစီရင်ခံစာ', lang)}
-            </div>
-            <h2 className="font-display text-3xl uppercase tracking-wider text-text-primary mt-1">
-              {hud.winnerText ?? tText('MATCH COMPLETE', 'တိုက်ပွဲ ပြီးဆုံးပြီ', lang)}
-            </h2>
-            <div className="font-mono text-sm text-text-secondary mt-1 font-myanmar">
-              {tText('MYANMAR ARMY', 'မြန်မာ့တပ်မတော်', lang)} {hud.tatmadawScore} — {hud.eaoScore}{' '}
-              {tText('EAO FORCES', 'EAO တပ်ဖွဲ့', lang)}
-            </div>
-          </div>
+      {hud.screen === 'GAME_OVER' && (() => {
+        const localRow = hud.scoreboard.find((r) => r.isLocal) ?? null;
+        const filteredRows =
+          resultTab === 'ALL'
+            ? hud.scoreboard
+            : hud.scoreboard.filter((r) => r.team === resultTab);
+        const mmCount = hud.scoreboard.filter((r) => r.team === 'TATMADAW').length;
+        const eaoCount = hud.scoreboard.filter((r) => r.team === 'EAO').length;
+        const isVictory = (hud.winnerText ?? '').startsWith('VICTORY');
 
-          <DataTable<ScoreboardRow>
-            rows={hud.scoreboard}
-            rowKey={(r) => r.id}
-            highlightRow={(r) => r.isLocal}
-            columns={[
-              { key: 'callsign', header: 'OPERATOR', render: (r) => r.callsign },
-              { key: 'team', header: 'SQUAD', render: (r) => r.team },
-              { key: 'k', header: 'KILLS', align: 'right', render: (r) => r.kills },
-              { key: 'd', header: 'DEATHS', align: 'right', render: (r) => r.deaths },
-              { key: 'hs', header: 'HEADSHOTS', align: 'right', render: (r) => r.headshots },
-              { key: 's', header: 'SCORE', align: 'right', render: (r) => r.score },
-            ]}
-          />
+        return (
+          <Card
+            variant="strong"
+            size="lg"
+            className="w-full max-w-3xl max-h-[88vh] flex flex-col gap-3 overflow-hidden"
+          >
+            {/* Pinned Header + Scoreboard Summary */}
+            <div className="shrink-0 space-y-3 border-b border-surface-border pb-3">
+              <div className="text-center">
+                <div className="font-mono text-xs text-accent font-myanmar">
+                  {tText('AFTER-ACTION REPORT', 'တိုက်ပွဲပြီး သုံးသပ်ချက် အစီရင်ခံစာ', lang)}
+                </div>
+                <h2
+                  className={`font-display text-2xl sm:text-3xl uppercase tracking-wider mt-1 ${
+                    isVictory ? 'text-success' : 'text-hostile'
+                  }`}
+                >
+                  {hud.winnerText ?? tText('MATCH COMPLETE', 'တိုက်ပွဲ ပြီးဆုံးပြီ', lang)}
+                </h2>
+              </div>
 
-          <div className="flex justify-end gap-3 pt-2">
-            <Button
-              variant="secondary"
-              size="md"
-              onClick={() => gameEngineSingleton.returnToMainMenu()}
-            >
-              {tText('RETURN TO COMMAND HUB', 'ပင်မစခန်းသို့ ပြန်မည်', lang)}
-            </Button>
-            <Button
-              variant="primary"
-              size="md"
-              onClick={() => gameEngineSingleton.startSoloMatch(hud.mode)}
-            >
-              {tText('REDEPLOY OPERATION', 'တိုက်ပွဲ ပြန်လည်ဝင်မည်', lang)}
-            </Button>
-          </div>
-        </Card>
-      )}
+              {/* Team Score Banner + Local Operator Summary */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 font-mono text-xs">
+                <div className="px-3 py-2 rounded-xs bg-bg-elevated/90 border border-tatmadaw/50 flex items-center justify-between">
+                  <span className="text-tatmadaw font-semibold font-myanmar">
+                    {tText('MYANMAR ARMY', 'မြန်မာ့တပ်မတော်', lang)}
+                  </span>
+                  <span className="font-display text-xl font-bold text-text-primary">
+                    {hud.tatmadawScore}
+                  </span>
+                </div>
+
+                {localRow && (
+                  <div className="px-3 py-2 rounded-xs bg-accent/15 border border-accent/60 flex items-center justify-between gap-2">
+                    <span className="text-accent font-bold truncate">{localRow.callsign}</span>
+                    <span className="text-text-primary font-semibold shrink-0">
+                      {localRow.kills}K / {localRow.deaths}D • {localRow.score}
+                    </span>
+                  </div>
+                )}
+
+                <div className="px-3 py-2 rounded-xs bg-bg-elevated/90 border border-eao/50 flex items-center justify-between">
+                  <span className="text-eao font-semibold font-myanmar">
+                    {tText('EAO FORCES', 'EAO တပ်ဖွဲ့', lang)}
+                  </span>
+                  <span className="font-display text-xl font-bold text-text-primary">
+                    {hud.eaoScore}
+                  </span>
+                </div>
+              </div>
+
+              {/* Team Filter Bar */}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="inline-flex items-center gap-1 bg-bg-elevated/90 p-0.5 rounded-xs border border-surface-border font-mono text-[11px]">
+                  {(
+                    [
+                      { id: 'ALL', label: `ALL (${hud.scoreboard.length})` },
+                      { id: 'TATMADAW', label: `MYANMAR (${mmCount})` },
+                      { id: 'EAO', label: `EAO (${eaoCount})` },
+                    ] as const
+                  ).map((tab) => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setResultTab(tab.id)}
+                      className={`px-2.5 py-1 rounded-xs transition-colors cursor-pointer ${
+                        resultTab === tab.id
+                          ? 'bg-accent text-bg-primary font-bold'
+                          : 'text-text-secondary hover:text-text-primary'
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+                <span className="font-mono text-[10px] text-text-muted">
+                  SORTED BY COMBAT SCORE • SCROLL FOR FULL ROSTER
+                </span>
+              </div>
+            </div>
+
+            {/* Scrollable Roster Table with Sticky Column Headers */}
+            <div className="min-h-0 flex-1 overflow-hidden">
+              <DataTable<ScoreboardRow>
+                rows={filteredRows}
+                rowKey={(r) => r.id}
+                highlightRow={(r) => r.isLocal}
+                maxHeightClass="max-h-[42vh]"
+                columns={[
+                  { key: 'callsign', header: 'OPERATOR', render: (r) => r.callsign },
+                  {
+                    key: 'team',
+                    header: 'SQUAD',
+                    render: (r) => (
+                      <span
+                        className={
+                          r.team === 'TATMADAW'
+                            ? 'text-tatmadaw font-mono text-xs'
+                            : 'text-eao font-mono text-xs'
+                        }
+                      >
+                        {r.team}
+                      </span>
+                    ),
+                  },
+                  { key: 'k', header: 'KILLS', align: 'right', render: (r) => r.kills },
+                  { key: 'd', header: 'DEATHS', align: 'right', render: (r) => r.deaths },
+                  { key: 'hs', header: 'HS', align: 'right', render: (r) => r.headshots },
+                  { key: 's', header: 'SCORE', align: 'right', render: (r) => r.score },
+                ]}
+              />
+            </div>
+
+            {/* Pinned Bottom Action Footer */}
+            <div className="shrink-0 flex flex-wrap justify-end gap-3 pt-2 border-t border-surface-border">
+              <Button
+                variant="secondary"
+                size="md"
+                onClick={() => gameEngineSingleton.returnToMainMenu()}
+              >
+                {tText('RETURN TO COMMAND HUB', 'ပင်မစခန်းသို့ ပြန်မည်', lang)}
+              </Button>
+              <Button
+                variant="primary"
+                size="md"
+                onClick={() => gameEngineSingleton.startSoloMatch(hud.mode)}
+              >
+                {tText('REDEPLOY OPERATION', 'တိုက်ပွဲ ပြန်လည်ဝင်မည်', lang)}
+              </Button>
+            </div>
+          </Card>
+        );
+      })()}
 
       <SettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} />
     </div>

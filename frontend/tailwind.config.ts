@@ -6,8 +6,8 @@ const config: Config = {
     extend: {
       colors: {
         bg: {
-          primary: 'var(--bg-primary)',
-          elevated: 'var(--bg-elevated)',
+          primary: 'rgb(var(--bg-primary-rgb) / <alpha-value>)',
+          elevated: 'rgb(var(--bg-elevated-rgb) / <alpha-value>)',
         },
         surface: {
           DEFAULT: 'var(--surface)',
@@ -16,32 +16,32 @@ const config: Config = {
           border: 'var(--surface-border)',
         },
         accent: {
-          DEFAULT: 'var(--accent)',
-          hover: 'var(--accent-hover)',
+          DEFAULT: 'rgb(var(--accent-rgb) / <alpha-value>)',
+          hover: 'rgb(var(--accent-hover-rgb) / <alpha-value>)',
           muted: 'var(--accent-muted)',
           contrast: 'var(--accent-contrast)',
         },
         ally: {
-          DEFAULT: 'var(--ally)',
+          DEFAULT: 'rgb(var(--ally-rgb) / <alpha-value>)',
           muted: 'var(--ally-muted)',
         },
         hostile: {
-          DEFAULT: 'var(--hostile)',
+          DEFAULT: 'rgb(var(--hostile-rgb) / <alpha-value>)',
           muted: 'var(--hostile-muted)',
         },
         success: {
-          DEFAULT: 'var(--success)',
+          DEFAULT: 'rgb(var(--success-rgb) / <alpha-value>)',
           muted: 'var(--success-muted)',
         },
         warning: {
-          DEFAULT: 'var(--warning)',
+          DEFAULT: 'rgb(var(--warning-rgb) / <alpha-value>)',
         },
         tatmadaw: {
-          DEFAULT: 'var(--faction-tatmadaw)',
+          DEFAULT: 'rgb(var(--faction-tatmadaw-rgb) / <alpha-value>)',
           muted: 'var(--faction-tatmadaw-muted)',
         },
         eao: {
-          DEFAULT: 'var(--faction-eao)',
+          DEFAULT: 'rgb(var(--faction-eao-rgb) / <alpha-value>)',
           muted: 'var(--faction-eao-muted)',
         },
         alert: {
@@ -55,9 +55,9 @@ const config: Config = {
           'searching-muted': 'var(--alert-searching-muted)',
         },
         text: {
-          primary: 'var(--text-primary)',
-          secondary: 'var(--text-secondary)',
-          muted: 'var(--text-muted)',
+          primary: 'rgb(var(--text-primary-rgb) / <alpha-value>)',
+          secondary: 'rgb(var(--text-secondary-rgb) / <alpha-value>)',
+          muted: 'rgb(var(--text-muted-rgb) / <alpha-value>)',
         },
         scope: {
           housing: 'var(--scope-housing)',
@@ -68,7 +68,7 @@ const config: Config = {
           tritium: 'var(--scope-reticle-tritium)',
         },
         radio: {
-          DEFAULT: 'var(--radio-carrier)',
+          DEFAULT: 'rgb(var(--radio-carrier-rgb) / <alpha-value>)',
           muted: 'var(--radio-carrier-muted)',
         },
         subtitle: {

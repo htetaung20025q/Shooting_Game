@@ -31,6 +31,7 @@ export class WeaponViewModel {
   private activeFaction: FactionId = 'TATMADAW';
 
   private readonly muzzleFlashGroup = new THREE.Group();
+  private readonly muzzlePlanesGroup = new THREE.Group();
   private readonly muzzleMaterial = createMuzzleFlashMaterial();
   private readonly muzzleLight = new THREE.PointLight(0xffa43b, 0, 8.5, 2.0);
   private muzzleFlashTimer = 0;
@@ -49,9 +50,18 @@ export class WeaponViewModel {
     p2.rotation.y = Math.PI * 0.5;
     const p3 = new THREE.Mesh(flashGeo, this.muzzleMaterial);
     p3.rotation.x = Math.PI * 0.5;
-    this.muzzleFlashGroup.add(p1, p2, p3, this.muzzleLight);
-    this.muzzleFlashGroup.visible = false;
+    this.muzzlePlanesGroup.add(p1, p2, p3);
+    this.muzzlePlanesGroup.visible = false;
+    // Keep muzzleFlashGroup + muzzleLight always visible (intensity=0 when idle) so firing
+    // NEVER changes Three.js NUM_POINT_LIGHTS or triggers a full-scene shader recompile on first shot!
+    this.muzzleFlashGroup.add(this.muzzlePlanesGroup, this.muzzleLight);
+    this.muzzleFlashGroup.visible = true;
     this.rig.add(this.muzzleFlashGroup);
+  }
+
+  public setPrewarmVisible(visible: boolean): void {
+    this.muzzlePlanesGroup.visible = visible;
+    this.muzzleMaterial.uniforms.uIntensity.value = visible ? 0.01 : 0.0;
   }
 
   private applyCamoToSleeveMaterial(mat: THREE.MeshStandardMaterial, faction: FactionId): void {
@@ -85,19 +95,59 @@ export class WeaponViewModel {
       const rightArm = armsRoot.getObjectByName('RightArm') ?? null;
       const sleeveMaterials: THREE.MeshStandardMaterial[] = [];
 
+      const corduraTex = this.assets.createTiledMaterial('concrete', 2, 2);
+      const gunmetalTex = this.assets.createTiledMaterial('gunmetal', 2, 2);
+
       armsRoot.traverse((obj) => {
         if (obj instanceof THREE.Mesh) {
           obj.castShadow = false;
           obj.receiveShadow = true;
           obj.frustumCulled = false;
           if (obj.material instanceof THREE.MeshStandardMaterial) {
-            obj.material.envMapIntensity = 1.2;
-            if (obj.material.name === 'FPSleeveFabric') {
-              const clonedMat = obj.material.clone();
-              this.applyCamoToSleeveMaterial(clonedMat, this.activeFaction);
-              obj.material = clonedMat;
-              sleeveMaterials.push(clonedMat);
+            const m = obj.material.clone();
+            m.envMapIntensity = 1.25;
+            if (m.name === 'FPSleeveFabric') {
+              this.applyCamoToSleeveMaterial(m, this.activeFaction);
+              m.normalScale = new THREE.Vector2(0.75, 0.75);
+              m.roughness = 0.88;
+              sleeveMaterials.push(m);
+            } else if (m.name === 'FPGloveMaterial') {
+              // Tactile woven Nomex/microfiber tactical glove texture
+              if (corduraTex.normalMap) {
+                m.normalMap = corduraTex.normalMap;
+                m.normalScale = new THREE.Vector2(0.45, 0.45);
+              }
+              m.roughness = 0.76;
+              m.metalness = 0.06;
+              m.envMapIntensity = 0.95;
+            } else if (m.name === 'FPGloveLeather') {
+              if (corduraTex.normalMap) {
+                m.normalMap = corduraTex.normalMap;
+                m.normalScale = new THREE.Vector2(0.32, 0.32);
+              }
+              m.roughness = 0.56;
+              m.metalness = 0.1;
+              m.envMapIntensity = 1.05;
+            } else if (m.name === 'FPKnuckleShell') {
+              // Satin-sheen molded carbon/polymer hard-knuckle guard catching crisp specular highlights!
+              if (gunmetalTex.normalMap) {
+                m.normalMap = gunmetalTex.normalMap;
+                m.normalScale = new THREE.Vector2(0.18, 0.18);
+              }
+              m.roughness = 0.26;
+              m.metalness = 0.45;
+              m.envMapIntensity = 1.65;
+            } else if (m.name === 'TacticalWatch') {
+              m.roughness = 0.3;
+              m.metalness = 0.72;
+              m.envMapIntensity = 1.5;
+            } else if (m.name === 'TacticalWatchDial') {
+              m.roughness = 0.1;
+              m.metalness = 0.25;
+              m.envMapIntensity = 1.6;
             }
+            m.needsUpdate = true;
+            obj.material = m;
           }
         }
       });
@@ -176,7 +226,7 @@ export class WeaponViewModel {
     this.muzzleFlashTimer = config.isRocketLauncher ? 0.085 : 0.048;
     this.muzzleMaterial.uniforms.uIntensity.value = 1.0;
     this.muzzleMaterial.uniforms.uSeed.value = Math.random();
-    this.muzzleFlashGroup.visible = true;
+    this.muzzlePlanesGroup.visible = true;
     this.muzzleLight.intensity = dynamicLightEnabled ? (config.isRocketLauncher ? 12.0 : 5.6) : 0;
 
     if (this.activeInstance?.muzzleNode) {
@@ -352,9 +402,9 @@ export class WeaponViewModel {
       this.muzzleFlashTimer = Math.max(0, this.muzzleFlashTimer - dt);
       const ratio = this.muzzleFlashTimer / 0.085;
       this.muzzleMaterial.uniforms.uIntensity.value = Math.min(1, ratio * 1.4);
-      this.muzzleLight.intensity *= 0.82;
+      this.muzzleLight.intensity *= Math.exp(-dt * 22);
       if (this.muzzleFlashTimer <= 0) {
-        this.muzzleFlashGroup.visible = false;
+        this.muzzlePlanesGroup.visible = false;
         this.muzzleLight.intensity = 0;
       }
     }

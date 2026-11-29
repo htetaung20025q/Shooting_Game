@@ -370,7 +370,7 @@ describe('Vanguard Myanmar Forest Warfare Gameplay, Physics & Weapon Mechanics',
     const boltNode = vm.rig.getObjectByName('SlideOrBolt')!;
 
     vm.update(0.016, cfg, false, false, 0, false, 0, 0, new THREE.Vector3());
-    expect(leftArm.position.z).toBeCloseTo(-0.215, 2);
+    expect(leftArm.position.z).toBeCloseTo(-0.195, 2);
 
     vm.update(0.016, cfg, false, true, 0.38, false, 0, 0, new THREE.Vector3());
     expect(magNode.position.y).toBeLessThan(-0.2);
@@ -529,5 +529,89 @@ describe('Vanguard Myanmar Forest Warfare Gameplay, Physics & Weapon Mechanics',
     expect(enemies[0].hp).toBeLessThan(25);
     expect(enemies[0].state).toBe('DEAD');
     expect(alliedKills).toBe(1);
+  });
+
+  it('deploys 50v50 TDM in staggered waves (not all 50 at once) and respawns fallen soldiers after 5 seconds', async () => {
+    await PhysicsWorld.ensureInitialized();
+    const mapDef = buildSectorZeroMapDefinition();
+    const physics = new PhysicsWorld();
+    physics.buildFromMap(mapDef);
+    const mockAssets = new AssetRegistry();
+    mockAssets.cloneModel = () => new THREE.Group();
+    mockAssets.cloneSoldierRoleModel = () => createMock11BoneSoldierGroup();
+    const scene = new THREE.Scene();
+    const renderer = new MapRenderer(mockAssets, QUALITY_PROFILES.LOW);
+    renderer.buildMap(scene, mapDef, physics.compiledTerrain);
+
+    const ai = new EnemyAISystem(mockAssets, renderer.root);
+    ai.configureRespawn(true, 5.0);
+    ai.spawnTeamSquads('EAO', 49, 50, mapDef, {
+      initialAllies: 9,
+      initialEnemies: 10,
+      waveSize: 10,
+      waveIntervalSec: 10.0,
+    });
+
+    // Wave 1 only spawns 9 allies (+ player = 10) vs 10 enemies immediately!
+    const wave1Counts = ai.getSquadAliveCounts();
+    expect(wave1Counts.alliesTotal).toBe(9);
+    expect(wave1Counts.enemiesTotal).toBe(10);
+    expect(ai.bots.length).toBe(19);
+
+    const sampleEnemy = ai.bots.find((b) => !b.isAllyToPlayer)!;
+    const sampleAlly = ai.bots.find((b) => b.isAllyToPlayer && b.role === sampleEnemy.role)!;
+    expect(sampleAlly.maxHp).toBe(sampleEnemy.maxHp);
+
+    // Eliminate sampleEnemy and verify 5-second respawn timer brings him back alive with full HP
+    const hitRes = ai.applyDamageToBot(
+      sampleEnemy,
+      200,
+      'HEAD',
+      new THREE.Vector3(0, 1, 0),
+      mapDef,
+      physics
+    );
+    expect(hitRes.fatal).toBe(true);
+    expect(sampleEnemy.state).toBe('DEAD');
+    expect(sampleEnemy.respawnTimer).toBeCloseTo(5.0, 2);
+
+    const audio = new SpatialAudioEngine({
+      language: 'EN_MM',
+      graphicsPreset: 'LOW',
+      fov: 86,
+      mouseSensitivity: 1,
+      adsSensitivityMultiplier: 0.6,
+      masterVolume: 0,
+      musicVolume: 0,
+      voiceVolume: 0,
+      radioVolume: 0,
+      weaponVolume: 0,
+      environmentVolume: 0,
+      subtitlesEnabled: true,
+      sfxVolume: 0,
+      ambienceVolume: 0,
+      invertY: false,
+      showFps: false,
+    });
+    const playerEye = new THREE.Vector3(-48, 3, 18);
+    // Advance 4.0 seconds -> still dead and still on Wave 1
+    for (let i = 0; i < 40; i++) {
+      ai.update(0.1, playerEye, true, mapDef, physics, audio, renderer, () => {});
+    }
+    expect(sampleEnemy.state).toBe('DEAD');
+    expect(ai.bots.length).toBe(19);
+
+    // Advance 1.2 more seconds (5.2s total) -> respawned alive with full HP!
+    for (let i = 0; i < 12; i++) {
+      ai.update(0.1, playerEye, true, mapDef, physics, audio, renderer, () => {});
+    }
+    expect(sampleEnemy.state).not.toBe('DEAD');
+    expect(sampleEnemy.hp).toBe(sampleEnemy.maxHp);
+
+    // Advance 5.0 more seconds (10.2s total) -> Wave 2 deploys (+10 allies & +10 enemies = 39 bots)!
+    for (let i = 0; i < 50; i++) {
+      ai.update(0.1, playerEye, true, mapDef, physics, audio, renderer, () => {});
+    }
+    expect(ai.bots.length).toBe(39);
   });
 });

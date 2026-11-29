@@ -8,6 +8,51 @@ export interface OperatorRayHit {
   readonly region: HitboxRegion;
 }
 
+// Scales the 1.69m base GLB rig to 1.81m total height (~1.69m eye level) so bots stand exact eye-to-eye with the player
+const SOLDIER_HEIGHT_SCALE = 1.07;
+
+const SHARED_MUZZLE_GEO = new THREE.SphereGeometry(0.1, 8, 8);
+const SHARED_MUZZLE_MAT = new THREE.MeshBasicMaterial({ color: 0xffc864 });
+const SHARED_ALLY_MARKER_GEO = new THREE.OctahedronGeometry(0.048, 0);
+const SHARED_ALLY_MARKER_MAT = new THREE.MeshBasicMaterial({
+  color: 0x38bdf8,
+  transparent: true,
+  opacity: 0.78,
+});
+
+function evaluateHumanLegGait(
+  phase: number,
+  hipAmp: number,
+  sprintBlend: number,
+  combatWalkBlend: number,
+  locoBlend: number
+): { hipPitch: number; kneeFlex: number; hipRoll: number } {
+  const s1 = Math.sin(phase);
+  const s2 = Math.sin(phase * 2 - 0.35);
+  const hipBias = (0.075 * sprintBlend + 0.055 * combatWalkBlend) * locoBlend;
+  const hipPitch = (s1 * 0.94 + s2 * 0.11) * hipAmp + hipBias;
+
+  // Double-peak realistic human knee flexion:
+  // 1) Swing fold peaks right after toe-off / mid-swing so the boot clears terrain cleanly
+  const swingWave = Math.max(0, Math.cos(phase - 0.14));
+  const swingKnee =
+    Math.pow(swingWave, 1.32) * THREE.MathUtils.lerp(0.94, 1.42, sprintBlend) * locoBlend;
+
+  // 2) Heel-strike weight-acceptance cushion prevents stiff peg-leg vaulting
+  const cushionWave = Math.max(0, Math.sin(phase - 0.2));
+  const stanceCushion =
+    Math.pow(cushionWave, 2.8) * THREE.MathUtils.lerp(0.19, 0.3, combatWalkBlend) * locoBlend;
+
+  // 3) Combat tactical glide keeps slight athletic knee bend while aiming on the move
+  const combatBend = 0.11 * combatWalkBlend * locoBlend;
+
+  const kneeFlex = -(swingKnee + stanceCushion + combatBend);
+  // Subtle natural abduction/adduction alignment during swing
+  const hipRoll = Math.cos(phase) * 0.028 * locoBlend;
+
+  return { hipPitch, kneeFlex, hipRoll };
+}
+
 export class OperatorRigVisual {
   public readonly root = new THREE.Group();
   public readonly role: SoldierRole;
@@ -28,7 +73,9 @@ export class OperatorRigVisual {
 
   private readonly muzzleFlash: THREE.Mesh;
   private readonly allyMarker: THREE.Mesh | null = null;
-  private readonly origColors = new Map<THREE.MeshStandardMaterial, number>();
+  private readonly origMaterials = new Map<THREE.Mesh, THREE.Material>();
+  private hasClonedBlastMats = false;
+  private animThrottleCounter = Math.floor(Math.random() * 4);
   private muzzleTimer = 0;
 
   private readonly prevWorldPos = new THREE.Vector3();
@@ -61,10 +108,11 @@ export class OperatorRigVisual {
     this.role = role;
     const faction: FactionId = team === 'TATMADAW' ? 'TATMADAW' : 'EAO';
     this.model = assets.cloneSoldierRoleModel(faction, role);
+    this.model.scale.setScalar(SOLDIER_HEIGHT_SCALE);
 
     this.model.traverse((obj) => {
       if (obj instanceof THREE.Mesh && obj.material instanceof THREE.MeshStandardMaterial) {
-        this.origColors.set(obj.material, obj.material.color.getHex());
+        this.origMaterials.set(obj, obj.material);
       }
     });
 
@@ -80,19 +128,18 @@ export class OperatorRigVisual {
     this.rightLeg = this.model.getObjectByName('RightLeg') ?? null;
     this.rightShin = this.model.getObjectByName('RightShin') ?? null;
 
-    this.muzzleFlash = new THREE.Mesh(
-      new THREE.SphereGeometry(0.11, 8, 8),
-      new THREE.MeshBasicMaterial({ color: 0xffc864 })
+    this.muzzleFlash = new THREE.Mesh(SHARED_MUZZLE_GEO, SHARED_MUZZLE_MAT);
+    this.muzzleFlash.position.set(
+      0.16 * SOLDIER_HEIGHT_SCALE,
+      1.36 * SOLDIER_HEIGHT_SCALE,
+      -0.88 * SOLDIER_HEIGHT_SCALE
     );
-    this.muzzleFlash.position.set(0.16, 1.36, -0.88);
     this.muzzleFlash.visible = false;
     this.root.add(this.model, this.muzzleFlash);
 
     if (isFriendlyToLocal) {
-      const markerGeo = new THREE.OctahedronGeometry(0.072, 0);
-      const markerMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
-      this.allyMarker = new THREE.Mesh(markerGeo, markerMat);
-      this.allyMarker.position.set(0, 2.04, 0);
+      this.allyMarker = new THREE.Mesh(SHARED_ALLY_MARKER_GEO, SHARED_ALLY_MARKER_MAT);
+      this.allyMarker.position.set(0, 2.02 * SOLDIER_HEIGHT_SCALE, 0);
       this.root.add(this.allyMarker);
     }
   }
@@ -144,24 +191,41 @@ export class OperatorRigVisual {
       (Math.random() - 0.5) * 5.0
     );
 
-    // Char uniform & gear from thermal fireball blast
-    for (const [mat, origHex] of this.origColors) {
-      const c = new THREE.Color(origHex).multiplyScalar(0.42);
-      mat.color.copy(c);
+    // Lazily clone & char uniform materials ONLY when blasted (keeps shared GPU materials intact for all living soldiers!)
+    if (!this.hasClonedBlastMats) {
+      this.hasClonedBlastMats = true;
+      for (const [mesh, origMat] of this.origMaterials) {
+        if (origMat instanceof THREE.MeshStandardMaterial) {
+          const charred = origMat.clone();
+          charred.color.multiplyScalar(0.42);
+          mesh.material = charred;
+        }
+      }
     }
   }
 
   public resetAfterRespawn(): void {
     this.deathSettledSec = 0;
-    if (!this.isExplodedDeath && this.deathBlend < 0.01) return;
+    this.deathBlend = 0;
+    this.flinchAmount = 0;
+    this.shootRecoil = 0;
+    this.locoBlend = 0;
+    this.hasPrevPos = false;
     this.isExplodedDeath = false;
     this.blastOffset.set(0, 0, 0);
     this.blastVel.set(0, 0, 0);
     this.blastSpin.set(0, 0, 0);
     this.model.rotation.set(0, 0, 0);
     this.model.position.set(0, 0, 0);
-    for (const [mat, origHex] of this.origColors) {
-      mat.color.setHex(origHex);
+    if (this.allyMarker) this.allyMarker.visible = true;
+    if (this.hasClonedBlastMats) {
+      for (const [mesh, origMat] of this.origMaterials) {
+        if (mesh.material !== origMat && mesh.material instanceof THREE.Material) {
+          mesh.material.dispose();
+        }
+        mesh.material = origMat;
+      }
+      this.hasClonedBlastMats = false;
     }
   }
 
@@ -173,13 +237,31 @@ export class OperatorRigVisual {
     crouched: boolean,
     isDead: boolean,
     isAiming = false,
-    isReloading = false
+    isReloading = false,
+    distToCamSq?: number
   ): void {
     if (!isDead && this.isExplodedDeath) {
       this.resetAfterRespawn();
     }
     if (!isDead) {
       this.deathSettledSec = 0;
+      // Distance-based bone animation throttling for silky 60 FPS in 50v50 battles!
+      if (distToCamSq !== undefined && distToCamSq > 2700) {
+        this.animThrottleCounter = (this.animThrottleCounter + 1) & 3;
+        const skipFrame =
+          distToCamSq > 9000
+            ? this.animThrottleCounter !== 0
+            : (this.animThrottleCounter & 1) !== 0;
+        if (skipFrame) {
+          this.root.position.copy(worldFeetPos);
+          this.root.rotation.y = yaw;
+          if (this.muzzleTimer > 0) {
+            this.muzzleTimer -= dt;
+            if (this.muzzleTimer <= 0) this.muzzleFlash.visible = false;
+          }
+          return;
+        }
+      }
     } else {
       this.deathSettledSec += dt;
       // Once permanent KIA corpse or blast ragdoll has settled on terrain, freeze bone math for 60 FPS!
@@ -290,74 +372,155 @@ export class OperatorRigVisual {
     this.model.rotation.set(0, 0, 0);
     this.model.position.set(0, 0, 0);
 
-    const strideLength =
-      THREE.MathUtils.lerp(0.76, 1.08, this.sprintBlend) * (1 - this.currentCrouchBlend * 0.28);
-    if (stepDist > 0.0005) {
-      this.stridePhase = (this.stridePhase + (stepDist / strideLength) * Math.PI * 2) % (Math.PI * 2);
+    // Real-human stride length scales naturally between tactical walk (~1.38m full 2-step cycle) and sprint (~2.05m)
+    const strideCycleMeters =
+      THREE.MathUtils.lerp(1.36, 2.04, this.sprintBlend) * (1 - this.currentCrouchBlend * 0.26);
+    if (stepDist > 0.0004) {
+      this.stridePhase =
+        (this.stridePhase + (stepDist / strideCycleMeters) * Math.PI * 2) % (Math.PI * 2);
     }
 
-    const sinP = Math.sin(this.stridePhase);
-    const cosP = Math.cos(this.stridePhase);
-    const hipAmp = THREE.MathUtils.lerp(0.52, 0.82, this.sprintBlend) * this.locoBlend;
-    const bounce = Math.abs(cosP) * 0.042 * this.locoBlend;
-    const breath = Math.sin(this.idleBreathTime * 2.1) * 0.014 * (1 - this.locoBlend * 0.6);
+    const phaseL = this.stridePhase;
+    const phaseR = (this.stridePhase + Math.PI) % (Math.PI * 2);
+    const sinP = Math.sin(phaseL);
+    const cosP = Math.cos(phaseL);
+    const sin2P = Math.sin(phaseL * 2);
+    const cos2P = Math.cos(phaseL * 2);
+
+    const combatWalkBlend = this.aimBlend * this.locoBlend * (1 - this.sprintBlend);
+    const hipAmp =
+      THREE.MathUtils.lerp(0.46, 0.78, this.sprintBlend) *
+      (1 - combatWalkBlend * 0.16) *
+      this.locoBlend;
+
+    // 1. Asymmetric Biomechanical Left & Right Leg Kinematics (Swing Fold + Heel-Strike Cushion)
+    const leftLegGait = evaluateHumanLegGait(
+      phaseL,
+      hipAmp,
+      this.sprintBlend,
+      combatWalkBlend,
+      this.locoBlend
+    );
+    const rightLegGait = evaluateHumanLegGait(
+      phaseR,
+      hipAmp,
+      this.sprintBlend,
+      combatWalkBlend,
+      this.locoBlend
+    );
+
+    const crouchThigh = 0.66 * this.currentCrouchBlend;
+    const crouchKnee = -1.16 * this.currentCrouchBlend;
+    const idleWeightShift = Math.sin(this.idleBreathTime * 0.78) * (1 - this.locoBlend);
+    const breath = Math.sin(this.idleBreathTime * 1.95) * 0.012 * (1 - this.locoBlend * 0.45);
+
+    // 2. Grounded Pelvis Height, Lateral Weight Shift, Pelvic Roll & Counter-Yaw (Zero Foot Skating!)
+    const maxSplayAngle = Math.max(Math.abs(leftLegGait.hipPitch), Math.abs(rightLegGait.hipPitch));
+    const geometricStrideDrop = (1 - Math.cos(maxSplayAngle * 0.85)) * 0.44;
+    const midStanceCrest = Math.abs(cosP) * (0.026 + 0.016 * this.sprintBlend) * this.locoBlend;
+    const combatSink = 0.032 * combatWalkBlend;
+
+    const pelvisYaw =
+      -sinP * THREE.MathUtils.lerp(0.095, 0.155, this.sprintBlend) * this.locoBlend +
+      idleWeightShift * 0.028;
+    const pelvisRoll =
+      Math.sin(phaseL - 0.35) * THREE.MathUtils.lerp(0.044, 0.062, this.sprintBlend) * this.locoBlend +
+      idleWeightShift * 0.018;
+    const pelvisLatShift =
+      -Math.sin(phaseL - 0.42) * THREE.MathUtils.lerp(0.028, 0.02, this.sprintBlend) * this.locoBlend +
+      idleWeightShift * 0.014;
 
     if (this.pelvis) {
-      this.pelvis.position.y = 0.94 - this.currentCrouchBlend * 0.32 + bounce;
-      this.pelvis.position.x = sinP * 0.018 * this.locoBlend;
-      this.pelvis.rotation.y = -sinP * 0.06 * this.locoBlend;
+      this.pelvis.position.y =
+        0.94 - this.currentCrouchBlend * 0.31 - geometricStrideDrop - combatSink + midStanceCrest;
+      this.pelvis.position.x = pelvisLatShift;
+      this.pelvis.rotation.set(
+        0.025 * this.sprintBlend * this.locoBlend,
+        pelvisYaw,
+        pelvisRoll
+      );
     }
+
+    // 3. Athletic Torso Counter-Rotation, Forward Momentum Lean & Balance Roll
+    const torsoLeanX =
+      0.045 +
+      0.075 * this.locoBlend +
+      0.135 * this.sprintBlend +
+      0.26 * this.currentCrouchBlend +
+      cos2P * 0.018 * this.locoBlend -
+      this.flinchAmount * 0.78 -
+      this.shootRecoil * 0.065;
+    const torsoCounterYaw =
+      -pelvisYaw * THREE.MathUtils.lerp(1.12, 1.25, this.sprintBlend) -
+      this.aimBlend * 0.16;
+    const torsoCounterRoll = -pelvisRoll * 0.72 + this.aimBlend * 0.022;
 
     if (this.torso) {
-      const leanX =
-        0.08 +
-        this.currentCrouchBlend * 0.26 +
-        this.sprintBlend * 0.18 -
-        this.flinchAmount * 0.85 -
-        this.shootRecoil * 0.08;
-      this.torso.rotation.x = leanX + breath;
-      this.torso.rotation.y = sinP * 0.08 * this.locoBlend - this.aimBlend * 0.16;
-      this.torso.rotation.z = cosP * 0.025 * this.locoBlend;
+      this.torso.rotation.set(torsoLeanX + breath, torsoCounterYaw, torsoCounterRoll);
     }
 
+    // 4. Human Vestibulo-Ocular Head Stabilization + Subtle Situational Scan / Cheek-Weld Tilt
+    const idleScanYaw =
+      Math.sin(this.idleBreathTime * 0.52) * 0.14 * (1 - this.aimBlend * 0.85) * (1 - this.sprintBlend * 0.5);
     if (this.head) {
-      this.head.rotation.x =
-        -0.06 -
-        this.currentCrouchBlend * 0.18 -
-        this.sprintBlend * 0.12 +
-        this.flinchAmount * 0.55;
-      this.head.rotation.y =
-        this.aimBlend * 0.16 + Math.sin(this.idleBreathTime * 0.7) * 0.04 * (1 - this.aimBlend);
+      this.head.rotation.set(
+        -torsoLeanX * 0.76 + this.flinchAmount * 0.48 - 0.02 * this.aimBlend,
+        -(pelvisYaw + torsoCounterYaw) * 0.82 + idleScanYaw,
+        -(pelvisRoll + torsoCounterRoll) * 0.78 + 0.055 * this.aimBlend
+      );
     }
 
-    const crouchThigh = 0.68 * this.currentCrouchBlend;
-    const crouchKnee = -1.18 * this.currentCrouchBlend;
+    // Apply Left & Right Leg Joints (slight natural outward athletic stance toe-out)
+    if (this.leftLeg) {
+      this.leftLeg.rotation.set(
+        leftLegGait.hipPitch + crouchThigh,
+        0.04 * (1 - this.locoBlend),
+        -0.028 - leftLegGait.hipRoll
+      );
+    }
+    if (this.leftShin) {
+      this.leftShin.rotation.set(leftLegGait.kneeFlex + crouchKnee, 0, 0);
+    }
+    if (this.rightLeg) {
+      this.rightLeg.rotation.set(
+        rightLegGait.hipPitch + crouchThigh,
+        -0.04 * (1 - this.locoBlend),
+        0.028 + rightLegGait.hipRoll
+      );
+    }
+    if (this.rightShin) {
+      this.rightShin.rotation.set(rightLegGait.kneeFlex + crouchKnee, 0, 0);
+    }
 
-    const leftHipPitch = sinP * hipAmp + crouchThigh;
-    const rightHipPitch = -sinP * hipAmp + crouchThigh;
-    const leftKneeFlex = -Math.max(0, cosP) * 0.82 * this.locoBlend + crouchKnee;
-    const rightKneeFlex = -Math.max(0, -cosP) * 0.82 * this.locoBlend + crouchKnee;
+    // 5. Natural Two-Handed Tactical Rifle Carry (Low-Ready Patrol -> High-Port Sprint -> Shouldered Aim)
+    const armStepBounce = sin2P * (0.028 + 0.036 * this.sprintBlend) * this.locoBlend;
+    const armCounterSwing = sinP * (0.045 + 0.095 * this.sprintBlend) * this.locoBlend;
+    const recoilPitch = this.shootRecoil * 0.14;
 
-    if (this.leftLeg) this.leftLeg.rotation.set(leftHipPitch, 0, -0.03);
-    if (this.leftShin) this.leftShin.rotation.set(leftKneeFlex, 0, 0);
-    if (this.rightLeg) this.rightLeg.rotation.set(rightHipPitch, 0, 0.03);
-    if (this.rightShin) this.rightShin.rotation.set(rightKneeFlex, 0, 0);
-
-    const aimShoulderR = THREE.MathUtils.lerp(-0.18, -0.46, this.aimBlend);
-    const sprintAcross = this.sprintBlend * 0.38;
-    const recoilPitch = this.shootRecoil * 0.16;
+    // Low-ready patrol carries rifle slightly angled down (~-0.14), aiming brings buttstock cleanly up (~-0.46)
+    const rightShoulderPitch =
+      THREE.MathUtils.lerp(-0.14, -0.46, this.aimBlend) -
+      0.16 * this.sprintBlend +
+      armStepBounce +
+      armCounterSwing * 0.55 +
+      recoilPitch +
+      this.flinchAmount * 0.32 +
+      breath * 0.8;
+    const rightShoulderYaw =
+      THREE.MathUtils.lerp(0.14, 0.04, this.aimBlend) +
+      0.34 * this.sprintBlend -
+      armCounterSwing * 0.35;
 
     if (this.rightArm) {
-      this.rightArm.rotation.set(
-        aimShoulderR + recoilPitch + this.flinchAmount * 0.35 - this.sprintBlend * 0.15,
-        sprintAcross,
-        -0.08
-      );
+      this.rightArm.rotation.set(rightShoulderPitch, rightShoulderYaw, -0.075);
     }
     if (this.rightForeArm) {
       this.rightForeArm.rotation.set(
-        0.18 * this.aimBlend + recoilPitch * 0.5,
-        0.12 + sprintAcross * 0.5,
+        THREE.MathUtils.lerp(0.08, 0.22, this.aimBlend) +
+          0.16 * this.sprintBlend +
+          recoilPitch * 0.45 -
+          armStepBounce * 0.6,
+        THREE.MathUtils.lerp(0.18, 0.1, this.aimBlend) + 0.24 * this.sprintBlend,
         0
       );
     }
@@ -365,17 +528,25 @@ export class OperatorRigVisual {
     if (this.leftArm && this.leftForeArm) {
       if (this.reloadBlend > 0.05) {
         const magReach = Math.sin(this.reloadPhase);
-        this.leftArm.rotation.set(-0.38 + magReach * 0.28, -0.42 - magReach * 0.12, 0.22);
-        this.leftForeArm.rotation.set(0.35 + magReach * 0.25, -0.45, 0.18);
+        this.leftArm.rotation.set(-0.36 + magReach * 0.26, -0.42 - magReach * 0.12, 0.2);
+        this.leftForeArm.rotation.set(0.34 + magReach * 0.24, -0.44, 0.16);
       } else {
+        // Support hand stays naturally locked under rifle handguard with organic stride inertia
         this.leftArm.rotation.set(
-          THREE.MathUtils.lerp(-0.36, -0.58, this.aimBlend) +
-            recoilPitch -
-            sinP * 0.08 * this.sprintBlend,
-          -0.52 + sprintAcross * 0.35,
-          0.18
+          THREE.MathUtils.lerp(-0.32, -0.56, this.aimBlend) -
+            0.1 * this.sprintBlend +
+            armStepBounce -
+            armCounterSwing * 0.45 +
+            recoilPitch +
+            breath * 0.8,
+          THREE.MathUtils.lerp(-0.46, -0.52, this.aimBlend) + 0.26 * this.sprintBlend,
+          0.16
         );
-        this.leftForeArm.rotation.set(0.22 * this.aimBlend, -0.36, 0.12);
+        this.leftForeArm.rotation.set(
+          THREE.MathUtils.lerp(0.12, 0.24, this.aimBlend) + 0.12 * this.sprintBlend,
+          THREE.MathUtils.lerp(-0.38, -0.34, this.aimBlend),
+          0.1
+        );
       }
     }
 
@@ -389,10 +560,11 @@ export class OperatorRigVisual {
     crouched: boolean
   ): OperatorRayHit | null {
     const base = this.root.position;
-    const crouchShift = crouched ? -0.32 : 0;
+    const s = SOLDIER_HEIGHT_SCALE;
+    const crouchShift = crouched ? -0.32 * s : 0;
 
-    const headCenter = new THREE.Vector3(base.x, base.y + 1.62 + crouchShift, base.z);
-    const headHitDist = intersectRaySphere(rayOrigin, rayDir, headCenter, 0.195);
+    const headCenter = new THREE.Vector3(base.x, base.y + 1.62 * s + crouchShift, base.z);
+    const headHitDist = intersectRaySphere(rayOrigin, rayDir, headCenter, 0.195 * s);
     if (headHitDist !== null && headHitDist <= maxDist) {
       return {
         distance: headHitDist,
@@ -406,9 +578,9 @@ export class OperatorRigVisual {
       rayDir,
       base.x,
       base.z,
-      base.y + 0.88 + crouchShift * 0.6,
-      base.y + 1.47 + crouchShift,
-      0.275
+      base.y + 0.88 * s + crouchShift * 0.6,
+      base.y + 1.47 * s + crouchShift,
+      0.275 * s
     );
     if (torsoHitDist !== null && torsoHitDist <= maxDist) {
       return {
@@ -424,8 +596,8 @@ export class OperatorRigVisual {
       base.x,
       base.z,
       base.y + 0.02,
-      base.y + 0.88 + crouchShift * 0.6,
-      0.255
+      base.y + 0.88 * s + crouchShift * 0.6,
+      0.255 * s
     );
     if (limbHitDist !== null && limbHitDist <= maxDist) {
       return {

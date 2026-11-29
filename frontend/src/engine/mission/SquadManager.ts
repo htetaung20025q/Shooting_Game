@@ -11,7 +11,11 @@ import type { PhysicsWorld } from '../physics/PhysicsWorld';
 import type { SpatialAudioEngine, SoundId } from '../audio/SpatialAudioEngine';
 import type { MapRenderer } from '../renderer/MapRenderer';
 import { OperatorRigVisual } from '../combat/OperatorRigVisual';
-import { sampleWalkableSurfaceHeight } from '../map/TerrainHeightfield';
+import {
+  LANDMARKS,
+  sampleRiverCenterX,
+  sampleWalkableSurfaceHeight,
+} from '../map/TerrainHeightfield';
 import type { MissionEnemyUnit } from './EnemyAIController';
 import type { MissionEventSystem } from './MissionEventSystem';
 
@@ -28,6 +32,10 @@ export interface AlliedSquadMember {
   maxHp: number;
   alive: boolean;
   crouched: boolean;
+  ammoInMag: number;
+  magCapacity: number;
+  burstRemaining: number;
+  reloadTimer: number;
   fireCooldown: number;
   rocketCooldown: number;
   fireSound: SoundId;
@@ -125,7 +133,9 @@ export class SquadManager {
       rig.root.position.copy(startPos);
       rig.root.rotation.y = playerSpawn.yaw;
 
-      const maxHp = role === 'HEAVY' ? 135 : 120;
+      // Balanced 1:1 with EnemyAIController base HP
+      const maxHp = role === 'HEAVY' ? 115 : role === 'SUPPORT' || role === 'AIR_FORCE' ? 105 : 100;
+      const magCapacity = role === 'SUPPORT' ? 60 : 30;
       const fireSound: SoundId =
         role === 'SUPPORT'
           ? faction === 'TATMADAW'
@@ -149,8 +159,12 @@ export class SquadManager {
         maxHp,
         alive: true,
         crouched: false,
-        fireCooldown: 0.22 + i * 0.12,
-        rocketCooldown: 2.5 + i * 0.85,
+        ammoInMag: magCapacity,
+        magCapacity,
+        burstRemaining: 0,
+        reloadTimer: 0,
+        fireCooldown: 0.4 + i * 0.12,
+        rocketCooldown: 4.5 + i * 0.85,
         fireSound,
       });
     }
@@ -228,7 +242,8 @@ export class SquadManager {
       origin: THREE.Vector3,
       dir: THREE.Vector3,
       faction: FactionId,
-      callsign: string
+      callsign: string,
+      weaponId?: 'rpg7_launcher' | 'm79_launcher'
     ) => void
   ): void {
     const cosY = Math.cos(playerYaw);
@@ -249,6 +264,15 @@ export class SquadManager {
 
       m.fireCooldown = Math.max(0, m.fireCooldown - dt);
       m.rocketCooldown = Math.max(0, m.rocketCooldown - dt);
+      let isReloading = false;
+      if (m.reloadTimer > 0) {
+        m.reloadTimer = Math.max(0, m.reloadTimer - dt);
+        isReloading = true;
+        if (m.reloadTimer <= 0) {
+          m.ammoInMag = m.magCapacity;
+          isReloading = false;
+        }
+      }
 
       // Evaluate both visible AND nearby alerted/combat enemies so squadmates maneuver into clear firing lanes!
       const mEye = new THREE.Vector3(m.pos.x, m.pos.y + 1.55, m.pos.z);
@@ -317,6 +341,22 @@ export class SquadManager {
         moveSpeedCap = 4.65;
       }
 
+      // Route across North/South wooden river bridges instead of wading waist-deep through the river
+      const riverAtMember = sampleRiverCenterX(m.pos.z);
+      const riverAtGoal = sampleRiverCenterX(goalZ);
+      const memberSide = m.pos.x - riverAtMember;
+      const goalSide = goalX - riverAtGoal;
+      if (memberSide * goalSide < -12) {
+        const northDist = Math.abs(m.pos.z - LANDMARKS.NORTH_BRIDGE_Z);
+        const southDist = Math.abs(m.pos.z - LANDMARKS.SOUTH_BRIDGE_Z);
+        const bridgeZ = northDist < southDist ? LANDMARKS.NORTH_BRIDGE_Z : LANDMARKS.SOUTH_BRIDGE_Z;
+        const bridgeX = sampleRiverCenterX(bridgeZ);
+        if (Math.abs(m.pos.z - bridgeZ) > 2.2 || Math.abs(m.pos.x - bridgeX) > 9.0) {
+          goalX = bridgeX;
+          goalZ = bridgeZ;
+        }
+      }
+
       const dx = goalX - m.pos.x;
       const dz = goalZ - m.pos.z;
       const distToGoal = Math.hypot(dx, dz);
@@ -361,11 +401,13 @@ export class SquadManager {
         const ez = bestVisibleEnemy.unit.pos.z - m.pos.z;
         m.yaw = this.dampAngle(m.yaw, Math.atan2(-ex, -ez), 12.0, dt);
 
-        // Allied HEAVY Soldiers Launch Physical 3D RPG-7 HEAT Rockets at Enemy Targets!
+        // Allied HEAVY Soldiers Launch Physical 3D RPG-7 HEAT Rockets at Enemy Targets (matched to Enemy HEAVY)
         if (
+          !isReloading &&
           m.role === 'HEAVY' &&
           m.rocketCooldown <= 0 &&
-          bestVisibleEnemy.dist >= 13.0 &&
+          bestVisibleEnemy.dist >= 12.0 &&
+          bestVisibleEnemy.dist <= 72.0 &&
           onLaunchRocket &&
           playerFeetPos.distanceTo(bestVisibleEnemy.unit.pos) > 8.5
         ) {
@@ -377,32 +419,82 @@ export class SquadManager {
           );
           const rocketDir = aimFeet.sub(muzzle).normalize();
           m.rig.triggerMuzzleFlash();
-          audio.play3D('rpg_launch', muzzle, 1.1, 8.0, 145.0, 0.03);
-          onLaunchRocket(muzzle, rocketDir, m.faction, m.callsign);
-          m.rocketCooldown = 9.0 + Math.random() * 4.0;
-          m.fireCooldown = 1.1;
-        } else if (m.fireCooldown <= 0) {
-          m.fireCooldown = m.role === 'SUPPORT' ? 0.16 : 0.29 + Math.random() * 0.18;
-          m.rig.triggerMuzzleFlash();
-          audio.play3D(m.fireSound, mEye, 0.68, 5.0, 95.0, 0.05);
-          const targetPt = new THREE.Vector3(
-            bestVisibleEnemy.unit.pos.x + (Math.random() - 0.5) * 0.25,
-            bestVisibleEnemy.unit.pos.y + 1.28 + (Math.random() - 0.5) * 0.2,
-            bestVisibleEnemy.unit.pos.z + (Math.random() - 0.5) * 0.25
+          audio.play3D('rpg_launch', muzzle, 0.95, 6.0, 125.0, 0.04);
+          onLaunchRocket(muzzle, rocketDir, m.faction, m.callsign, 'rpg7_launcher');
+          m.rocketCooldown = 8.5 + Math.random() * 4.0;
+          m.fireCooldown = 1.25;
+        } else if (
+          !isReloading &&
+          (m.role === 'SQUAD_LEADER' || m.role === 'AIR_FORCE') &&
+          m.rocketCooldown <= 0 &&
+          bestVisibleEnemy.dist >= 12.0 &&
+          bestVisibleEnemy.dist <= 52.0 &&
+          onLaunchRocket &&
+          playerFeetPos.distanceTo(bestVisibleEnemy.unit.pos) > 8.5
+        ) {
+          const muzzle = new THREE.Vector3(m.pos.x, m.pos.y + 1.44, m.pos.z);
+          const aimPt = new THREE.Vector3(
+            bestVisibleEnemy.unit.pos.x,
+            bestVisibleEnemy.unit.pos.y + 0.9,
+            bestVisibleEnemy.unit.pos.z
           );
-          mapRenderer.spawnTracer(mEye, targetPt);
-          if (Math.random() < 0.64) {
-            onDamageEnemy(
-              bestVisibleEnemy.unit,
-              m.role === 'SUPPORT' ? 18 : 22,
-              m.pos,
-              m
+          const grenDir = aimPt.sub(muzzle).normalize();
+          grenDir.y += 0.22 + bestVisibleEnemy.dist * 0.0044;
+          grenDir.normalize();
+          m.rig.triggerMuzzleFlash();
+          audio.play3D('m79_thump', muzzle, 0.92, 6.0, 115.0, 0.04);
+          onLaunchRocket(muzzle, grenDir, m.faction, m.callsign, 'm79_launcher');
+          m.rocketCooldown = 11.0 + Math.random() * 5.0;
+          m.fireCooldown = 1.25;
+        } else if (!isReloading && m.fireCooldown <= 0) {
+          if (m.ammoInMag <= 0) {
+            m.reloadTimer = 2.0;
+          } else {
+            if (m.burstRemaining <= 0) {
+              m.burstRemaining = m.role === 'SUPPORT' ? 5 : 3;
+            }
+            m.burstRemaining -= 1;
+            m.ammoInMag -= 1;
+            // Balanced 1:1 with EnemyAIController fire cadence, hit probability & bullet damage
+            m.fireCooldown =
+              m.burstRemaining > 0
+                ? m.role === 'SUPPORT'
+                  ? 0.095
+                  : 0.13
+                : 0.72 + Math.random() * 0.45;
+            m.rig.triggerMuzzleFlash();
+            audio.play3D(m.fireSound, mEye, 0.68, 5.0, 90.0, 0.05);
+
+            const hitProb = Math.min(
+              0.72,
+              Math.max(0.14, 0.56 * (1 - bestVisibleEnemy.dist / 88))
             );
+            if (Math.random() < hitProb) {
+              const targetPt = new THREE.Vector3(
+                bestVisibleEnemy.unit.pos.x,
+                bestVisibleEnemy.unit.pos.y + 1.35,
+                bestVisibleEnemy.unit.pos.z
+              );
+              mapRenderer.spawnTracer(mEye, targetPt);
+              onDamageEnemy(
+                bestVisibleEnemy.unit,
+                m.role === 'SUPPORT' ? 10 : 12,
+                m.pos,
+                m
+              );
+            } else {
+              const missPt = new THREE.Vector3(
+                bestVisibleEnemy.unit.pos.x + (Math.random() - 0.5) * 2.2,
+                bestVisibleEnemy.unit.pos.y + 1.3 + (Math.random() - 0.5) * 1.4,
+                bestVisibleEnemy.unit.pos.z + (Math.random() - 0.5) * 2.2
+              );
+              mapRenderer.spawnTracer(mEye, missPt);
+            }
           }
         }
       }
 
-      m.rig.updateAnimation(dt, m.pos, m.yaw, moveSpeed, m.crouched, false, isAiming, false);
+      m.rig.updateAnimation(dt, m.pos, m.yaw, moveSpeed, m.crouched, false, isAiming, isReloading);
     }
 
     if (this.activeCommand === 'REGROUP' && allRegrouped && this.members.some((m) => m.alive)) {
