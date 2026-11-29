@@ -2722,7 +2722,7 @@ export class GameEngine {
 
     // Platoon Skirmish / TDM: guide toward nearest alive hostile soldier
     const hostiles = (this.aiSystem?.bots ?? []).filter(
-      (b) => !b.isAllyToPlayer && !b.isDead
+      (b) => !b.isAllyToPlayer && b.state !== 'DEAD' && b.hp > 0
     );
     if (hostiles.length > 0) {
       hostiles.sort(

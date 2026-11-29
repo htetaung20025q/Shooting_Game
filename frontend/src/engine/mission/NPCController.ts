@@ -21,6 +21,9 @@ export interface ActiveVipNpc {
   rescueHoldProgress: number; // 0.0 .. 1.0 when holding [E]
   canPlayerInteract: boolean;
   waypointIdx: number;
+  stuckTimerSec: number;
+  lastProgressX: number;
+  lastProgressZ: number;
 }
 
 export interface ActiveDefenseTarget {
@@ -116,6 +119,9 @@ export class NPCController {
       rescueHoldProgress: 0,
       canPlayerInteract: false,
       waypointIdx: 0,
+      stuckTimerSec: 0,
+      lastProgressX: pos.x,
+      lastProgressZ: pos.z,
     };
   }
 
@@ -251,34 +257,76 @@ export class NPCController {
     }
 
     let moveSpeed = 0;
-    const crouched = underCombatFireNearVip && distToPlayer > 7.5;
+    const crouched = underCombatFireNearVip && distToPlayer > 9.5;
+    const playerDistToExtract = Math.hypot(
+      playerFeetPos.x - v.extractionPos.x,
+      playerFeetPos.z - v.extractionPos.z
+    );
 
-    // VIP advances when escorted within 19m by player
-    if (distToPlayer <= 19.5 && v.waypointIdx < v.spec.waypoints.length) {
+    // VIP advances smoothly when escorted within 36m OR when the player scouts ahead toward Extraction!
+    const shouldAdvance =
+      distToPlayer <= 36.0 || playerDistToExtract <= distToExtract + 6.0;
+
+    if (shouldAdvance && v.waypointIdx < v.spec.waypoints.length) {
       const [wx, wz] = v.spec.waypoints[v.waypointIdx];
       const dx = wx - v.pos.x;
       const dz = wz - v.pos.z;
       const dWp = Math.hypot(dx, dz);
 
-      if (dWp < 2.2 && v.waypointIdx < v.spec.waypoints.length - 1) {
+      if (dWp < 3.2 && v.waypointIdx < v.spec.waypoints.length - 1) {
         v.waypointIdx += 1;
-      } else if (dWp > 0.4) {
-        const dirX = dx / dWp;
-        const dirZ = dz / dWp;
-        const speed = underCombatFireNearVip ? 3.5 : 4.25;
-        v.yaw = Math.atan2(-dirX, -dirZ);
-        const probe = new THREE.Vector3(v.pos.x, v.pos.y + 0.95, v.pos.z);
-        if (physics.castWorldRay(probe, new THREE.Vector3(dirX, 0, dirZ), 0.95) === null) {
-          v.pos.x += dirX * speed * dt;
-          v.pos.z += dirZ * speed * dt;
-          moveSpeed = speed;
+        v.stuckTimerSec = 0;
+      } else if (dWp > 0.35) {
+        const baseDirX = dx / dWp;
+        const baseDirZ = dz / dWp;
+        const speed = underCombatFireNearVip ? 3.85 : 4.75;
+
+        // 7-ray radial obstacle avoidance around trees, stilt houses, APCs, sandbags & bridge guardrails
+        const steerAngles = [0, 0.45, -0.45, 0.92, -0.92, 1.38, -1.38] as const;
+        const probe = new THREE.Vector3(v.pos.x, v.pos.y + 1.15, v.pos.z);
+        let chosenX: number | null = null;
+        let chosenZ: number | null = null;
+
+        for (const angle of steerAngles) {
+          const cosA = Math.cos(angle);
+          const sinA = Math.sin(angle);
+          const candX = baseDirX * cosA - baseDirZ * sinA;
+          const candZ = baseDirX * sinA + baseDirZ * cosA;
+          if (physics.castWorldRay(probe, new THREE.Vector3(candX, 0, candZ), 1.05) === null) {
+            chosenX = candX;
+            chosenZ = candZ;
+            break;
+          }
         }
+
+        const stepDirX = chosenX ?? baseDirX;
+        const stepDirZ = chosenZ ?? baseDirZ;
+        const stepScale = chosenX !== null ? 1.0 : v.stuckTimerSec >= 1.1 ? 0.85 : 0.25;
+
+        v.yaw = Math.atan2(-stepDirX, -stepDirZ);
+        const stepDist = speed * stepScale * dt;
+        v.pos.x += stepDirX * stepDist;
+        v.pos.z += stepDirZ * stepDist;
+        moveSpeed = speed * stepScale;
         v.pos.y = THREE.MathUtils.damp(
           v.pos.y,
           sampleWalkableSurfaceHeight(v.pos.x, v.pos.z),
           14,
           dt
         );
+
+        // Track displacement for deterministic anti-soft-lock recovery
+        const movedSinceCheck = Math.hypot(
+          v.pos.x - v.lastProgressX,
+          v.pos.z - v.lastProgressZ
+        );
+        if (movedSinceCheck > 0.45) {
+          v.lastProgressX = v.pos.x;
+          v.lastProgressZ = v.pos.z;
+          v.stuckTimerSec = 0;
+        } else {
+          v.stuckTimerSec += dt;
+        }
       }
     }
 

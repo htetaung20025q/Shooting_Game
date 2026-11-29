@@ -12,10 +12,12 @@ from sqlalchemy.ext.asyncio import (
 
 from app.core.config import settings
 
+_is_sqlite = settings.database_url.startswith("sqlite")
 engine: AsyncEngine = create_async_engine(
     settings.database_url,
     future=True,
     pool_pre_ping=True,
+    **({} if _is_sqlite else {"pool_size": 10, "max_overflow": 20}),
 )
 
 AsyncSessionLocal = async_sessionmaker(

@@ -201,8 +201,8 @@ export function buildMissionNavigationState(params: {
           : 'UPCOMING';
 
     const spec = st.spec;
-    let wx = LANDMARKS.MILITARY_CAMP_CENTER[0];
-    let wz = LANDMARKS.MILITARY_CAMP_CENTER[1];
+    let wx: number = LANDMARKS.MILITARY_CAMP_CENTER[0];
+    let wz: number = LANDMARKS.MILITARY_CAMP_CENTER[1];
     let wrad = 10;
     let wKind: TacticalMapWaypoint['kind'] = 'OBJECTIVE';
 
@@ -266,13 +266,21 @@ export function buildMissionNavigationState(params: {
     if (idx === activeIdx) {
       if (spec.kind === 'EXTRACT_NPC' && vip && !vip.isExtracted) {
         const distToVip = Math.hypot(playerX - vip.pos.x, playerZ - vip.pos.z);
+        const vipDistToExt = Math.hypot(
+          vip.pos.x - vip.extractionPos.x,
+          vip.pos.z - vip.extractionPos.z
+        );
+        const playerDistToExt = Math.hypot(
+          playerX - vip.extractionPos.x,
+          playerZ - vip.extractionPos.z
+        );
         const remainingWps = vip.spec.waypoints.slice(vip.waypointIdx);
-        if (distToVip > 17.5) {
-          // Player wandered too far for VIP to advance — point arrow back to VIP first, then show bridge->extraction trail!
+        if (distToVip > 34.0 && playerDistToExt > vipDistToExt + 6.0) {
+          // Player moved far behind the VIP — point arrow back to VIP first, then show bridge->extraction trail!
           targetX = vip.pos.x;
           targetZ = vip.pos.z;
-          subtextEn = `STAY WITHIN 18M OF ${vip.spec.callsign} SO VIP CAN ADVANCE TO EXTRACTION`;
-          subtextMm = `${vip.spec.callsign} ဆက်လက်ချီတက်နိုင်ရန် ၁၈ မီတာအတွင်း အနီးကပ်လိုက်ပါပေးပါ`;
+          subtextEn = `MOVE WITHIN 35M OF ${vip.spec.callsign} TO ESCORT ACROSS SOUTH BRIDGE`;
+          subtextMm = `${vip.spec.callsign} အနီး ၃၅ မီတာအတွင်း လိုက်ပါ၍ တောင်တံတားကို ဖြတ်ကူးပါ`;
           activePathPoints = [
             [playerX, playerZ],
             [vip.pos.x, vip.pos.z],
@@ -282,8 +290,8 @@ export function buildMissionNavigationState(params: {
           const nextLeg = remainingWps[0] ?? [vip.extractionPos.x, vip.extractionPos.z];
           targetX = nextLeg[0];
           targetZ = nextLeg[1];
-          subtextEn = `ESCORTING ${vip.spec.callsign} — FOLLOW GOLDEN ARROW TO GREEN EXTRACTION LZ`;
-          subtextMm = `${vip.spec.callsign} အား ရွှေရောင်မြားလမ်းကြောင်းအတိုင်း အစိမ်းရောင် ကယ်ဆယ်ရေးဇုန်သို့ ပို့ဆောင်ပါ`;
+          subtextEn = `ESCORTING ${vip.spec.callsign} — FOLLOW GOLDEN ARROW ACROSS SOUTH BRIDGE TO GREEN LZ`;
+          subtextMm = `${vip.spec.callsign} အား ရွှေရောင်မြားအတိုင်း တောင်တံတားမှ ကယ်ဆယ်ရေးဇုန်သို့ ပို့ဆောင်ပါ`;
           activePathPoints = [
             [playerX, playerZ],
             [vip.pos.x, vip.pos.z],

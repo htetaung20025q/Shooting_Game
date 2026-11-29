@@ -340,3 +340,45 @@ async def test_campaign_mission_progression_and_unlock_enforcement() -> None:
         )
         assert m1_retry.status_code == 200
         assert m1_retry.json()["profile"]["credits"] == credits_after_m1
+
+
+@pytest.mark.asyncio
+async def test_railway_server_config_and_healthcheck() -> None:
+    from app.core.config import (
+        Settings,
+        normalize_async_database_url,
+        parse_cors_origins_value,
+    )
+
+    assert (
+        normalize_async_database_url("postgresql://user:pass@postgres.railway.internal:5432/railway")
+        == "postgresql+asyncpg://user:pass@postgres.railway.internal:5432/railway"
+    )
+    assert (
+        normalize_async_database_url("postgres://user:pass@host:5432/db")
+        == "postgresql+asyncpg://user:pass@host:5432/db"
+    )
+    assert (
+        normalize_async_database_url("sqlite+aiosqlite:///./vanguard_dev.db")
+        == "sqlite+aiosqlite:///./vanguard_dev.db"
+    )
+    assert parse_cors_origins_value("https://a.up.railway.app/, http://localhost:5173") == [
+        "https://a.up.railway.app",
+        "http://localhost:5173",
+    ]
+
+    rw_settings = Settings(
+        railway_public_domain="vanguard-fps.up.railway.app",
+        cors_origins=["http://localhost:5173"],
+    )
+    assert "https://vanguard-fps.up.railway.app" in rw_settings.effective_cors_origins
+
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        h1 = await client.get("/health")
+        assert h1.status_code == 200
+        assert h1.json()["status"] == "ok"
+
+        h2 = await client.get("/api/v1/health")
+        assert h2.status_code == 200
+        assert h2.json()["status"] == "ok"

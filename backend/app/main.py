@@ -1,14 +1,22 @@
+import mimetypes
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from pathlib import Path
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 
 from app.core.config import settings
 from app.core.database import engine
 from app.models.entities import Base
 from app.routers.api_router import api_router, ws_router
+
+# Ensure 3D WebGL2 & audio binary MIME types resolve accurately on Railway Linux containers
+mimetypes.add_type("model/gltf-binary", ".glb")
+mimetypes.add_type("application/wasm", ".wasm")
+mimetypes.add_type("audio/mpeg", ".mp3")
+mimetypes.add_type("audio/wav", ".wav")
 
 
 @asynccontextmanager
@@ -29,7 +37,7 @@ app = FastAPI(
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=settings.cors_origins,
+    allow_origins=settings.effective_cors_origins,
     allow_credentials=True,
     allow_methods=["GET", "POST", "PATCH", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type", "X-CSRF-Token", "Idempotency-Key"],
@@ -42,7 +50,21 @@ async def security_headers_middleware(request: Request, call_next):  # type: ign
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
-    response.headers["Content-Security-Policy"] = "default-src 'self'; frame-ancestors 'none';"
+    if request.url.path.startswith("/api/"):
+        response.headers["Content-Security-Policy"] = (
+            "default-src 'self'; frame-ancestors 'none';"
+        )
+    else:
+        response.headers["Content-Security-Policy"] = (
+            "default-src 'self'; "
+            "script-src 'self' 'wasm-unsafe-eval'; "
+            "style-src 'self' 'unsafe-inline'; "
+            "img-src 'self' data: blob:; "
+            "media-src 'self' data: blob:; "
+            "connect-src 'self' ws: wss: https:; "
+            "font-src 'self' data:; "
+            "frame-ancestors 'none';"
+        )
     return response
 
 
@@ -57,5 +79,29 @@ async def sanitized_unhandled_exception_handler(
     )
 
 
+@app.get("/health")
+@app.get("/api/v1/health")
+async def health_check() -> dict[str, str]:
+    return {"status": "ok", "environment": settings.environment}
+
+
 app.include_router(api_router)
 app.include_router(ws_router)
+
+# Unified Single-Service Railway SPA Static Hosting (active when STATIC_DIR contains built frontend)
+_static_root = Path(settings.static_dir).resolve() if settings.static_dir else None
+if _static_root and (_static_root / "index.html").is_file():
+
+    @app.get("/{full_path:path}", include_in_schema=False)
+    async def serve_spa(full_path: str) -> FileResponse:
+        if full_path.startswith("api/") or full_path.startswith("ws/"):
+            raise HTTPException(status_code=404, detail="Not found")
+
+        requested = (_static_root / full_path).resolve()
+        if full_path and requested.is_relative_to(_static_root) and requested.is_file():
+            headers: dict[str, str] = {}
+            if full_path.startswith("assets/"):
+                headers["Cache-Control"] = "public, max-age=2592000, immutable"
+            return FileResponse(requested, headers=headers)
+
+        return FileResponse(_static_root / "index.html")

@@ -69,8 +69,10 @@ export class MultiplayerClient {
 
   public connect(matchId: string, ticket: string): void {
     this.disconnect();
+    const wsBase = (import.meta.env.VITE_WS_BASE_URL ?? '').replace(/\/+$/, '');
     const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const url = `${proto}//${window.location.host}/ws/match/${encodeURIComponent(matchId)}?ticket=${encodeURIComponent(ticket)}`;
+    const origin = wsBase || `${proto}//${window.location.host}`;
+    const url = `${origin}/ws/match/${encodeURIComponent(matchId)}?ticket=${encodeURIComponent(ticket)}`;
     const socket = new WebSocket(url);
     this.ws = socket;
 

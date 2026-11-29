@@ -500,4 +500,115 @@ describe('Tactical Mission-Based FPS Gameplay System — 10 Acceptance Tests', (
     expect(targetEnemy.fsm.state).toBe('DEFEATED');
     expect(squadKills).toBeGreaterThanOrEqual(1);
   });
+
+  it('computes step-by-step map arrow routes across river bridges, multi-sector clearance, and OP-04 VIP escort', () => {
+    const { mapDef, physics, mapRenderer, audio, tracker, manager } = createMissionTestHarness();
+
+    // 1. OP-01 cross-river Step 1 routes across wooden bridge (3 path points: Player -> Bridge -> Camp)
+    const m1 = manager.startMission('op_01_river_outpost', 'VETERAN', 'EAO');
+    const navM1 = manager.getNavigationState(m1.playerSpawn.x, m1.playerSpawn.z);
+    expect(navM1.activeStepNumber).toBe(1);
+    expect(navM1.totalSteps).toBe(3);
+    expect(navM1.activePathPoints.length).toBe(3);
+    expect(navM1.stepWaypoints).toHaveLength(3);
+
+    void tracker.recordMissionVictory({
+      missionId: 'op_01_river_outpost',
+      difficulty: 'RECRUIT',
+      durationSec: 120,
+      kills: 8,
+      headshots: 2,
+      optionalCompleted: false,
+      squadSurvivedRatio: 1,
+    });
+    void tracker.recordMissionVictory({
+      missionId: 'op_02_bridge_defense',
+      difficulty: 'RECRUIT',
+      durationSec: 140,
+      kills: 10,
+      headshots: 2,
+      optionalCompleted: false,
+      squadSurvivedRatio: 1,
+    });
+
+    // 2. OP-03 နယ်မြေရှင်းလင်းရေး orders 3 sectors step-by-step and advances when a sector completes
+    manager.startMission('op_03_valley_sweep', 'VETERAN', 'TATMADAW');
+    const navM3 = manager.getNavigationState(-40, 15);
+    expect(navM3.stepWaypoints).toHaveLength(3);
+    expect(navM3.activeStepNumber).toBe(1);
+    expect(navM3.stepWaypoints.filter((w) => w.status === 'ACTIVE')).toHaveLength(1);
+
+    void tracker.recordMissionVictory({
+      missionId: 'op_03_valley_sweep',
+      difficulty: 'RECRUIT',
+      durationSec: 160,
+      kills: 12,
+      headshots: 3,
+      optionalCompleted: true,
+      squadSurvivedRatio: 1,
+    });
+
+    // 3. OP-04 Rescue Step 1 -> Step 2 [E] -> Step 3 South Bridge & Extraction LZ arrow chain
+    manager.startMission('op_04_village_rescue', 'VETERAN', 'EAO');
+    const vip = manager.npc.vip!;
+    const minimapEnts = manager.npc.getMinimapEntities();
+    expect(minimapEnts.some((e) => e.type === 'VIP')).toBe(true);
+    expect(minimapEnts.some((e) => e.type === 'EXTRACT')).toBe(true);
+
+    const navStep1 = manager.getNavigationState(-66, -24);
+    expect(navStep1.activeStepNumber).toBe(1);
+    expect(navStep1.totalSteps).toBe(3);
+
+    // Move beside KESTREL-04 and rescue him to advance to Step 3 (Escort Across South Bridge)
+    const besideVip = new THREE.Vector3(vip.pos.x + 1, vip.pos.y, vip.pos.z);
+    const eyePos = besideVip.clone().add(new THREE.Vector3(0, 1.65, 0));
+    for (let i = 0; i < 18; i++) {
+      manager.update(0.12, besideVip, eyePos, 0, false, true, true, mapDef, physics, audio, mapRenderer, () => {}, () => {}, () => {});
+    }
+    expect(vip.isRescued).toBe(true);
+
+    // Escorting within 18m leads Player -> VIP -> South Bridge -> Extraction LZ
+    const navEscortClose = manager.getNavigationState(vip.pos.x + 2, vip.pos.z);
+    expect(navEscortClose.activeStepNumber).toBe(3);
+    expect(navEscortClose.activePathPoints.length).toBeGreaterThanOrEqual(4);
+
+    // If player wanders far behind VIP (> 34m and further from extraction), primary target redirects back to VIP!
+    const navEscortFar = manager.getNavigationState(vip.pos.x - 45, vip.pos.z - 45);
+    expect(navEscortFar.targetX).toBeCloseTo(vip.pos.x, 1);
+    expect(navEscortFar.targetZ).toBeCloseTo(vip.pos.z, 1);
+
+    // Real Rapier3D physics escort walk: neutralize enemies and verify KESTREL-04 walks all the way
+    // from Teak Village across the South Wooden Bridge into the Extraction Zone without ever getting stuck!
+    for (const u of manager.enemyAI.units) {
+      manager.enemyAI.applyDamage(u, 9999, 'HEAD', vip.pos, mapDef, physics);
+    }
+    const extractFeet = vip.extractionPos.clone();
+    const extractEye = extractFeet.clone().add(new THREE.Vector3(0, 1.65, 0));
+    let completedEscort = false;
+    for (let step = 0; step < 300; step++) {
+      const res = manager.update(
+        0.1,
+        extractFeet,
+        extractEye,
+        0,
+        false,
+        true,
+        false,
+        mapDef,
+        physics,
+        audio,
+        mapRenderer,
+        () => {},
+        () => {},
+        () => {}
+      );
+      if (res.justCompleted) {
+        completedEscort = true;
+        break;
+      }
+    }
+    expect(vip.isExtracted).toBe(true);
+    expect(completedEscort).toBe(true);
+    expect(manager.status).toBe('COMPLETED');
+  });
 });

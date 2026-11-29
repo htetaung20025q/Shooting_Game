@@ -757,3 +757,4 @@ export const FullScreenTacticalMap: React.FC = () => {
     </div>
   );
 };
+

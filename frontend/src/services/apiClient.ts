@@ -76,10 +76,11 @@ class ApiClientService {
       headers.set('Idempotency-Key', this.makeIdempotencyKey());
     }
 
-    const resp = await fetch(`/api/v1${path}`, {
+    const apiBase = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/+$/, '');
+    const resp = await fetch(`${apiBase}/api/v1${path}`, {
       ...init,
       headers,
-      credentials: 'same-origin',
+      credentials: apiBase ? 'include' : 'same-origin',
     });
 
     const json: unknown = await resp.json().catch(() => ({}));

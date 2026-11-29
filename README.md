@@ -1,25 +1,35 @@
-# VANGUARD // SECTOR ZERO — AAA 3D Browser First-Person Shooter
+# VANGUARD // MYANMAR FOREST WARFARE — 3D Browser Tactical FPS
 
-A full-stack, modern urban tactical 3D First-Person Shooter running natively in modern desktop WebGL2 browsers, built with **React + TypeScript + Three.js / React Three Fiber + Rapier3D WASM Physics** on the frontend and an authoritative **FastAPI + SQLAlchemy 2.x + PostgreSQL + Redis + WebSocket** backend.
+A full-stack 3D Tactical First-Person Shooter built with **React + TypeScript + Three.js + Rapier3D WASM** on the frontend and an authoritative **FastAPI + SQLAlchemy 2.x + PostgreSQL + Redis + 20 Hz WebSocket** backend.
 
-## Architecture Overview
+## Key Features
 
-- **Decoupled 3D Simulation Core (`frontend/src/engine/`)**:
-  - **Renderer & Shaders (`renderer/`)**: ACES Filmic PBR pipeline, PMREM environment IBL, 2-level `THREE.LOD`, frustum culling, `ObjectPool` recycling for decals/casings/tracers/debris, custom GLSL volumetric smoke, starburst muzzle flashes, and atmospheric sky dome, plus **Low / Medium / High / Ultra** graphics presets.
-  - **Offline CAD `.glb` & PBR Asset Compiler (`scripts/build_glb_assets.mjs`)**: Generates 11 multi-node articulated GLTF 2.0 Binary (`.glb`) 3D models (`m4a1_tactical.glb`, `mp7_pdw.glb`, `awm_sniper.glb`, `m1014_shotgun.glb`, `usp45_pistol.glb`, `tactical_operator.glb`, `apc_vehicle.glb`, `shipping_container.glb`, `jersey_barrier.glb`, `destructible_crate.glb`, `explosive_barrel.glb`) and 15 tileable PBR Albedo/Normal/Roughness PNG textures.
-  - **Physics & Controller (`physics/`, `player/`, `camera/`)**: Fixed `60 Hz` Rapier3D WASM world, swept kinematic capsule with stair auto-stepping (`12`-step multi-story Command HQ & Warehouse catwalk), smooth acceleration/friction, stamina sprint, crouch height transition, jump + landing spring, figure-8 head-bob, and true 3D optical `ADS_Anchor` sight alignment.
-  - **Combat & Enemy AI (`combat/`, `ai/`)**: 3-zone analytical ray-hitbox detection (`HEAD`, `TORSO`, `LIMB`), destructible crates & chain-reaction AOE explosive barrels, and structured state-machine AI (`PATROL -> INVESTIGATE -> SEEK_COVER -> ATTACK -> RELOAD -> DEAD`) with line-of-sight raycasts and acoustic gunfire/footstep perception.
-  - **Spatial Web Audio (`audio/`, `scripts/build_audio_assets.py`)**: 21 synthesized `44.1kHz` `.wav` assets, 3D HRTF `PannerNode` attenuation, and roof-raycast **Indoor vs. Outdoor** convolution reverb switching.
-- **3-Tier Authoritative Backend (`backend/app/`)**:
-  - `routers/` (HTTP & WS boundary validation) $\rightarrow$ `services/` (Auth, Progression, Matchmaking, `20 Hz` lag-compensated `AuthoritativeMatchHub`) $\rightarrow$ `repositories/` & `models/` (SQLAlchemy 2.x ACID transactions, atomic conditional updates preventing credit/capacity race conditions, `Idempotency-Key` deduplication, single-use WS tickets).
+- **Bago Yoma 360m × 360m Rainforest Valley:** Buttress Dipterocarp forest, winding river, North & South wooden bridges, Teak-Stilt Village, Fortified Forward Camp, Ancient Brick Ruins, war-torn shell craters, and waving Myanmar Army / EAO faction flags.
+- **Bilingual (`English / မြန်မာ`) Tactical Campaign:** 6 progressive operations including **`နယ်မြေရှင်းလင်းရေး`** (Area Clearance), Outpost Capture, Bridge Defense, Hostage Rescue, Convoy Escort, and Ruins Last Stand — with animated step-by-step map arrows and an interactive **`[M]` Full-Screen Tactical Command Map**.
+- **14 Articulated PBR Weapons + Optical Scopes + EAO Bomber Drone:** Magazine removal/insertion reload animations, precision scopes (`AWM`, `SVD`, `RPG-7`, `M4A1`, `M249`, `MP7`), and 20v20 permadeath squad warfare.
+- **3-Tier Authoritative Backend (`backend/app/`):** Strict `routers/` → `services/` → `repositories/` separation, ACID transactions, `Idempotency-Key` deduplication, single-use WebSocket tickets, and persistent campaign/leaderboard progression.
 
-## Quick Start
+---
 
-### 1. Local Development
+## Deploying to Railway (`railway.app`)
+
+### Option 1 — Single-Service Full-Stack Deploy (Recommended)
+The root `Dockerfile` and `railway.json` build the React + Three.js frontend and serve it together with the FastAPI REST API and WebSocket hub on Railway's dynamic `$PORT`.
+
+1. Push this repository to GitHub.
+2. In **Railway**, click **New Project → Deploy from GitHub Repo** and select this repository.
+3. Railway automatically detects [railway.json](railway.json) and the root [Dockerfile](Dockerfile) (healthcheck: `/health`).
+4. Click **+ New → Database → Add PostgreSQL** (and optionally **Add Redis**).
+5. Open your Web Service → **Variables** and set:
+   - `ENVIRONMENT=production`
+   - `COOKIE_SECURE=true`
+   - `JWT_SECRET_KEY=<generate a 48+ char random secret>`
+   - `DATABASE_URL=${{Postgres.DATABASE_URL}}` *(automatically converted from `postgresql://` to `postgresql+asyncpg://`)*
+   - `REDIS_URL=${{Redis.REDIS_URL}}` *(optional — falls back cleanly to in-memory lock store if omitted)*
+6. Under **Settings → Networking**, click **Generate Domain** (`https://<your-app>.up.railway.app`). `RAILWAY_PUBLIC_DOMAIN` is automatically trusted for CORS and WebSockets (`wss://`).
+
+### Option 2 — Local Development
 ```bash
-# Compile 3D GLB models, PBR maps, and WAV audio
-npm --prefix frontend run assets
-
 # Start FastAPI Authoritative Server (port 8000)
 cd backend && ./.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000
 
@@ -27,7 +37,7 @@ cd backend && ./.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000
 npm --prefix frontend run dev
 ```
 
-### 2. Production Container Deployment
+### Option 3 — Local Docker Compose
 ```bash
 docker compose up --build
 ```
