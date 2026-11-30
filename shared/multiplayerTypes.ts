@@ -155,14 +155,3 @@ export interface PlayerMatchHistoryItem {
   readonly durationSec: number;
   readonly endedAt: string;
 }
-
-export function isHeavySlotRestrictedInMode(mode: MultiplayerMode): boolean {
-  return mode === 'DUEL_1V1';
-}
-
-export function isWeaponCategoryAllowedInMode(mode: MultiplayerMode, category: string): boolean {
-  if (mode === 'DUEL_1V1' && category === 'HEAVY LAUNCHER') {
-    return false;
-  }
-  return true;
-}

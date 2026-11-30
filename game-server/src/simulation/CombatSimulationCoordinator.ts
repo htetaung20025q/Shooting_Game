@@ -1,10 +1,8 @@
 import type { Client } from '@colyseus/core';
 import type { Logger } from 'pino';
 import {
-  isHeavySlotRestrictedInMode,
   SIMULATION_CONSTANTS,
   type HitboxZone,
-  type MultiplayerMode,
   type PlayerStance,
 } from '../../../shared/multiplayerTypes.js';
 import { SHARED_WEAPON_SPECS, type SharedWeaponId } from '../../../shared/weaponSpecs.js';
@@ -77,9 +75,6 @@ export class CombatSimulationCoordinator {
     state.players.forEach((p) => {
       this.movement.initPlayer(p.playerId);
       this.weapons.refillAllAmmo(p);
-      if (isHeavySlotRestrictedInMode(state.mode)) {
-        this.weapons.selectSlot(p, 0, state.mode);
-      }
       this.snapshots.recordPlayerSample(p.playerId, {
         timestampMs: nowMs,
         serverTick: state.serverTick,
@@ -99,12 +94,7 @@ export class CombatSimulationCoordinator {
     return this.weapons.setLoadout(player, parsed.primaryId, parsed.secondaryId, parsed.heavyId);
   }
 
-  public handleMoveInput(
-    player: PlayerState,
-    raw: unknown,
-    nowMs = Date.now(),
-    mode?: MultiplayerMode
-  ): void {
+  public handleMoveInput(player: PlayerState, raw: unknown, nowMs = Date.now()): void {
     if (!this.antiCheat.checkInputRateLimit(player.playerId, nowMs)) {
       return;
     }
@@ -118,11 +108,7 @@ export class CombatSimulationCoordinator {
     }
 
     const cmd = validated.cmd;
-    if (!this.weapons.selectSlot(player, cmd.weaponSlot, mode) && mode && isHeavySlotRestrictedInMode(mode)) {
-      this.antiCheat.recordViolation(player.playerId, 'LAUNCHER_RESTRICTED_IN_DUEL', {
-        weaponSlot: cmd.weaponSlot,
-      });
-    }
+    this.weapons.selectSlot(player, cmd.weaponSlot);
 
     if (!player.alive) {
       player.lastAckSeq = cmd.seq;
@@ -177,18 +163,12 @@ export class CombatSimulationCoordinator {
       return;
     }
 
-    const shotCheck = this.weapons.validateAndConsumeShot(
-      attacker,
-      cmd.weaponId,
-      nowMs,
-      state.mode
-    );
+    const shotCheck = this.weapons.validateAndConsumeShot(attacker, cmd.weaponId, nowMs);
     if (!shotCheck.ok) {
       const violationMap = {
         PLAYER_DEAD: 'INVALID_FIRE_STATE',
         RELOADING: 'RELOAD_IN_PROGRESS_FIRE',
         WEAPON_MISMATCH: 'WEAPON_MISMATCH',
-        LAUNCHER_RESTRICTED: 'LAUNCHER_RESTRICTED_IN_DUEL',
         FIRE_RATE_EXCEEDED: 'FIRE_RATE_EXCEEDED',
         EMPTY_MAGAZINE: 'EMPTY_MAG_FIRE_ATTEMPT',
       } as const;

@@ -382,10 +382,6 @@ export class GameEngine {
           this.resetCommonMatchState();
           this.scoreLimit = scoreLimit;
           this.matchTimerSec = durationSec;
-          if (mode === 'DUEL_1V1' && this.weapons.activeSlotIndex === 2) {
-            this.weapons.switchSlot(0);
-            this.viewModel.equipWeapon(this.weapons.activeConfig);
-          }
           this.viewModel.setFaction(localTeam);
           this.player.resetAt([spawnX, spawnY, spawnZ], this.physics);
           this.fpCamera.yaw = spawnYaw;
@@ -776,14 +772,9 @@ export class GameEngine {
     this.interactHeld = held;
   }
 
-  private isDuelHeavySlotRestricted(): boolean {
-    return this.isPrivateColyseusMp && this.privateLobbyState?.mode === 'DUEL_1V1';
-  }
-
   public switchToWeaponSlot(slotIdx: 0 | 1 | 2): void {
     void this.audio.unlockAndInit();
     if (this.screenState !== 'IN_GAME') return;
-    if (slotIdx === 2 && this.isDuelHeavySlotRestricted()) return;
     if (this.isDroneFpActive) this.exitDroneFpMode();
     if (this.weapons.switchSlot(slotIdx)) {
       this.viewModel.equipWeapon(this.weapons.activeConfig);
@@ -972,7 +963,6 @@ export class GameEngine {
         }
         break;
       case 'Digit3':
-        if (this.isDuelHeavySlotRestricted()) break;
         if (this.isDroneFpActive) this.exitDroneFpMode();
         if (this.weapons.switchSlot(2)) {
           this.viewModel.equipWeapon(this.weapons.activeConfig);
@@ -1086,12 +1076,8 @@ export class GameEngine {
 
   private onWheel = (e: WheelEvent): void => {
     if (this.screenState !== 'IN_GAME' || this.isFullMapOpen) return;
-    const slotCount = this.isDuelHeavySlotRestricted() ? 2 : 3;
     const dir = e.deltaY > 0 ? 1 : -1;
-    const nextSlot = (((this.weapons.activeSlotIndex + dir) % slotCount) + slotCount) % slotCount as
-      | 0
-      | 1
-      | 2;
+    const nextSlot = (((this.weapons.activeSlotIndex + dir) % 3) + 3) % 3 as 0 | 1 | 2;
     if (this.weapons.switchSlot(nextSlot)) {
       this.viewModel.equipWeapon(this.weapons.activeConfig);
       this.emitSnapshot();
@@ -3481,7 +3467,6 @@ export class GameEngine {
       primaryWeaponId: this.weapons.slots[0].weaponId,
       secondaryWeaponId: this.weapons.slots[1].weaponId,
       heavyWeaponId: this.weapons.slots[2].weaponId,
-      isHeavySlotRestricted: this.isDuelHeavySlotRestricted(),
       crosshairSpreadPx,
       lastHitmarker:
         this.lastHitmarker && now - this.lastHitmarker.timestamp < 240 ? this.lastHitmarker : null,
@@ -3537,7 +3522,7 @@ export class GameEngine {
       isMultiplayerConnected: this.isPrivateColyseusMp
         ? (this.colyseusMp?.connected ?? false)
         : this.isMultiplayer && (this.netClient?.connected ?? false),
-      respawnCountdownSec: Number(this.respawnCountdown.toFixed(1)),
+      respawnCountdownSec: Number((this.respawnCountdown ?? 0).toFixed(1)),
       winnerText: this.winnerText,
       scoreboard,
       damageIndicators: this.damageIndicators.filter((d) => now - d.timestamp < 1300),

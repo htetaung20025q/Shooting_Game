@@ -105,9 +105,9 @@ const SOLO_MODES: ReadonlyArray<{ id: GameModeId; title: string; subtitle: strin
   },
   {
     id: 'PRACTICE_RANGE',
-    title: 'JUNGLE LIVE-FIRE & 18-WEAPON / DRONE TEST RANGE',
+    title: 'JUNGLE LIVE-FIRE & 14-WEAPON / DRONE TEST RANGE',
     subtitle:
-      'Test all 18 weapons, Bomber Drone [X], RPG-7 & M79 vehicle explosions, and press [0] to cycle.',
+      'Test all 14 weapons, Bomber Drone [X], RPG-7 & M79 vehicle explosions, and press [0] to cycle.',
     badge: 'LIVE FIRE',
   },
 ];
@@ -607,7 +607,7 @@ export const MainMenuHub: React.FC = () => {
               <p className="font-mono text-[10px] text-text-muted mt-0.5 font-myanmar hidden sm:block">
                 {lang === 'MM'
                   ? 'ပဲခူးရိုးမ သစ်တောတောင်ကြား • တပ်စိတ်တိုက်ပွဲ'
-                  : 'BAGO YOMA VALLEY • 18 PBR WEAPONS • TACTICAL FPS'}
+                  : 'BAGO YOMA VALLEY • 14 PBR WEAPONS • TACTICAL FPS'}
               </p>
             </div>
           </div>
@@ -844,7 +844,7 @@ export const MainMenuHub: React.FC = () => {
                   size="md"
                   onClick={() => setActiveTab('ARMORY')}
                 >
-                  INSPECT 18 WEAPONS
+                  INSPECT 14 WEAPONS
                 </Button>
               </div>
             </Card>
@@ -987,7 +987,7 @@ export const MainMenuHub: React.FC = () => {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h2 className="font-display text-2xl uppercase">
-                    18-WEAPON & UAV PHOTOGRAPHIC ARMORY
+                    14-WEAPON & UAV PHOTOGRAPHIC ARMORY
                   </h2>
                   <p className="text-xs text-text-secondary">
                     Every firearm, heavy launcher & bomber drone is studio-rendered from its exact 3D PBR model. Click any card to inspect in 360°.
@@ -1001,7 +1001,7 @@ export const MainMenuHub: React.FC = () => {
               <div className="flex flex-wrap gap-1.5">
                 {(
                   [
-                    { id: 'ALL', label: 'ALL (18)' },
+                    { id: 'ALL', label: 'ALL (14)' },
                     { id: 'ASSAULT RIFLE', label: 'ASSAULT RIFLES' },
                     { id: 'LIGHT MACHINE GUN', label: 'MACHINE GUNS' },
                     { id: 'SNIPER RIFLE', label: 'SNIPER / DMR' },

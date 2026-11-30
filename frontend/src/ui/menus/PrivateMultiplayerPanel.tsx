@@ -113,7 +113,7 @@ export const PrivateMultiplayerPanel: React.FC<PrivateMultiplayerPanelProps> = (
               <Wifi className="w-3.5 h-3.5" />
               <span>
                 PRIVATE AUTHORITATIVE LOBBY //{' '}
-                {privateLobby.mode === 'DUEL_1V1' ? '1v1 DUEL (NO LAUNCHERS)' : '5v5 TEAM BATTLE'}
+                {privateLobby.mode === 'DUEL_1V1' ? '1v1 DUEL' : '5v5 TEAM BATTLE'}
               </span>
             </div>
             <h2 className="font-display text-2xl uppercase tracking-wider text-text-primary mt-0.5 font-myanmar">
@@ -376,21 +376,18 @@ export const PrivateMultiplayerPanel: React.FC<PrivateMultiplayerPanelProps> = (
               }`}
             >
               <div className="space-y-1.5">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    <Badge variant="accent">MODE A // 2 MAX</Badge>
-                    <Badge variant="warning">NO LAUNCHERS</Badge>
-                  </div>
-                  <Swords className="w-4 h-4 text-accent shrink-0" />
+                <div className="flex items-center justify-between">
+                  <Badge variant="accent">MODE A // 2 MAX</Badge>
+                  <Swords className="w-4 h-4 text-accent" />
                 </div>
                 <h3 className="font-display text-xl uppercase text-text-primary">1v1 DUEL</h3>
                 <p className="text-xs text-text-secondary">
-                  Private 2-player head-to-head showdown across South Bridge. Primary & Sidearm only
-                  (Heavy Launchers disabled). First to {duelScoreLimit} kills wins.
+                  Private 2-player head-to-head showdown across South Bridge. First to {duelScoreLimit}{' '}
+                  kills or highest score when timer expires wins.
                 </p>
               </div>
               <div className="font-mono text-2xs text-accent">
-                FIRST TO 10 KILLS • NO LAUNCHERS • SCOREBOARD
+                FIRST TO 10 KILLS • 4s RESPAWN • SCOREBOARD
               </div>
             </button>
 

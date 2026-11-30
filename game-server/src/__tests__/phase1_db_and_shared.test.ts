@@ -81,7 +81,7 @@ function hashRoomCode(code: string): string {
 }
 
 describe('Phase 1: Shared Deterministic Core & PostgreSQL Schema/Repositories', () => {
-  it('shares exact Sector Zero terrain math, bridge walkable deck heights, colliders & 18 weapons', () => {
+  it('shares exact Sector Zero terrain math, bridge walkable deck heights, colliders & 14 weapons', () => {
     const bridgeX = sampleRiverCenterX(LANDMARKS.SOUTH_BRIDGE_Z);
     expect(sampleTerrainHeight(bridgeX, LANDMARKS.SOUTH_BRIDGE_Z)).toBeLessThan(0);
     expect(sampleWalkableSurfaceHeight(bridgeX, LANDMARKS.SOUTH_BRIDGE_Z)).toBeCloseTo(0.72, 2);
@@ -98,7 +98,7 @@ describe('Phase 1: Shared Deterministic Core & PostgreSQL Schema/Repositories', 
     expect(teamSpawns.filter((s) => s.team === 'TATMADAW')).toHaveLength(6);
     expect(teamSpawns.filter((s) => s.team === 'EAO')).toHaveLength(6);
 
-    expect(ALL_SHARED_WEAPON_IDS).toHaveLength(18);
+    expect(ALL_SHARED_WEAPON_IDS).toHaveLength(14);
     for (const id of ALL_SHARED_WEAPON_IDS) {
       expect(SHARED_WEAPON_SPECS[id].id).toBe(id);
       expect(SHARED_WEAPON_SPECS[id].damage).toBeGreaterThan(0);

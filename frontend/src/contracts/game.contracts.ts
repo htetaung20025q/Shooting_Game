@@ -4,18 +4,14 @@ export const WeaponIdSchema = z.enum([
   'ma1_carbine',
   'ak47_kalashnikov',
   'm4a1_tactical',
-  'scar_h_battle',
   'm249_saw',
   'pkm_mg',
   'mp7_pdw',
-  'vector_kriss_smg',
   'awm_sniper',
   'svd_marksman',
   'm1014_shotgun',
-  'spas12_shotgun',
   'usp45_pistol',
   'glock19_pistol',
-  'deagle_50_pistol',
   'rpg7_launcher',
   'm79_launcher',
   'drone_bomber',
@@ -285,7 +281,6 @@ export interface HudTelemetrySnapshot {
   readonly primaryWeaponId: WeaponId;
   readonly secondaryWeaponId: WeaponId;
   readonly heavyWeaponId: WeaponId;
-  readonly isHeavySlotRestricted: boolean;
   readonly crosshairSpreadPx: number;
   readonly lastHitmarker: { readonly timestamp: number; readonly headshot: boolean; readonly fatal: boolean } | null;
   readonly scoreNotification: { readonly text: string; readonly bonus: string | null; readonly timestamp: number } | null;
