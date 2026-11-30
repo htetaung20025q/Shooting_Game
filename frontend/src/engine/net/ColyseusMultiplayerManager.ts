@@ -19,7 +19,11 @@ import { OperatorRigVisual } from '../combat/OperatorRigVisual';
 import { ObjectPool } from '../core/ObjectPool';
 import type { AssetRegistry } from '../renderer/AssetRegistry';
 import { WEAPON_REGISTRY } from '../weapons/WeaponRegistry';
-import { ReconciliationBuffer, type KinematicReplayStep } from './ReconciliationBuffer';
+import {
+  createClientKinematicReplayStep,
+  ReconciliationBuffer,
+  type KinematicReplayStep,
+} from './ReconciliationBuffer';
 import {
   RemoteInterpolationBuffer,
   type InterpolatedEntityPose,
@@ -321,6 +325,10 @@ export class ColyseusMultiplayerManager {
   private pingIntervalId: number | null = null;
   private reconnectToken: string | null = null;
   private interpBufferMs: number = SIMULATION_CONSTANTS.DEFAULT_INTERP_BUFFER_MS;
+  private lastPatchArrivalMs = 0;
+  private smoothedPatchIntervalMs = 1000 / SIMULATION_CONSTANTS.SNAPSHOT_RATE_HZ;
+  private smoothedPatchJitterMs = 6;
+  private pendingAckDirty = false;
 
   private readonly reconciliation = new ReconciliationBuffer(128);
   private readonly eventDedup = new EventDeduplicator(256);
@@ -339,10 +347,14 @@ export class ColyseusMultiplayerManager {
   ) {}
 
   public setInterpolationBufferMs(ms: number): void {
-    this.interpBufferMs = Math.max(40, Math.min(250, ms));
+    this.interpBufferMs = Math.max(35, Math.min(250, ms));
     for (const slot of this.remoteSlots.values()) {
       slot.interp.setBufferMs(this.interpBufferMs);
     }
+  }
+
+  public getInterpolationBufferMs(): number {
+    return this.interpBufferMs;
   }
 
   private getOrCreatePool(team: 'TATMADAW' | 'EAO'): ObjectPool<OperatorRigVisual> {
@@ -387,6 +399,11 @@ export class ColyseusMultiplayerManager {
     this.selfPlayerId = params.playerId;
     this.lastError = null;
     this.seq = 0;
+    this.lastPatchArrivalMs = 0;
+    this.smoothedPatchIntervalMs = 1000 / SIMULATION_CONSTANTS.SNAPSHOT_RATE_HZ;
+    this.smoothedPatchJitterMs = 6;
+    this.interpBufferMs = SIMULATION_CONSTANTS.DEFAULT_INTERP_BUFFER_MS;
+    this.pendingAckDirty = false;
     this.reconciliation.clear();
     this.eventDedup.clear();
 
@@ -416,17 +433,20 @@ export class ColyseusMultiplayerManager {
     if (this.pingIntervalId !== null) {
       window.clearInterval(this.pingIntervalId);
     }
-    this.pingIntervalId = window.setInterval(() => {
+    const sendPingSample = (): void => {
       if (this.room && this.connected) {
         this.room.send('net:ping', {
           clientTs: Math.round(performance.now()),
           lastRttMs: this.pingMs,
         });
       }
-    }, 2000);
+    };
+    sendPingSample();
+    this.pingIntervalId = window.setInterval(sendPingSample, 1500);
 
     room.onMessage('net:pong', (pkt: { clientTs: number }) => {
-      this.pingMs = Math.max(1, Math.round(performance.now() - pkt.clientTs));
+      const sample = Math.max(1, Math.round(performance.now() - pkt.clientTs));
+      this.pingMs = this.pingMs <= 0 ? sample : Math.round(this.pingMs * 0.65 + sample * 0.35);
     });
 
     room.onMessage('room:welcome', (pkt: { playerId: string; team?: TeamSide }) => {
@@ -632,9 +652,24 @@ export class ColyseusMultiplayerManager {
 
   private onAuthoritativeStatePatch(state: ColyseusGameStateLike): void {
     const nowMs = performance.now();
+    if (this.lastPatchArrivalMs > 0) {
+      const deltaMs = Math.max(5, Math.min(250, nowMs - this.lastPatchArrivalMs));
+      const diff = Math.abs(deltaMs - this.smoothedPatchIntervalMs);
+      this.smoothedPatchIntervalMs = this.smoothedPatchIntervalMs * 0.85 + deltaMs * 0.15;
+      this.smoothedPatchJitterMs = this.smoothedPatchJitterMs * 0.85 + diff * 0.15;
+      // Adaptive interpolation buffer: ~50ms on clean 30Hz LAN/low-jitter links, scales smoothly under jitter
+      const adaptiveTarget = Math.max(
+        48,
+        Math.min(135, Math.round(this.smoothedPatchIntervalMs * 1.35 + this.smoothedPatchJitterMs * 2.0))
+      );
+      this.interpBufferMs = this.interpBufferMs * 0.8 + adaptiveTarget * 0.2;
+    }
+    this.lastPatchArrivalMs = nowMs;
+
     const self = state.players?.get(this.selfPlayerId);
 
     if (self) {
+      this.pendingAckDirty = true;
       this.selfTeam = self.team ?? this.selfTeam;
       this.callbacks.onAuthoritativeSelfSync({
         hp: Number.isFinite(self.hp) ? self.hp : 100,
@@ -717,11 +752,15 @@ export class ColyseusMultiplayerManager {
         }
       }
 
+      slot.interp.setBufferMs(this.interpBufferMs);
       slot.interp.pushSnapshot({
         timestampMs: nowMs,
         x: p.x,
         y: p.y,
         z: p.z,
+        vx: Number.isFinite(p.vx) ? p.vx : undefined,
+        vy: Number.isFinite(p.vy) ? p.vy : undefined,
+        vz: Number.isFinite(p.vz) ? p.vz : undefined,
         yaw: p.yaw,
         stance: p.stance,
         alive: p.alive,
@@ -747,11 +786,20 @@ export class ColyseusMultiplayerManager {
 
   public reconcileLocalPlayer(
     currentFeetPos: THREE.Vector3,
+    weaponSlotIds?: readonly [SharedWeaponId, SharedWeaponId, SharedWeaponId],
     replayStep?: KinematicReplayStep
   ): void {
+    if (!this.pendingAckDirty) return;
+    this.pendingAckDirty = false;
     const state = this.room?.state;
     const self = state?.players?.get(this.selfPlayerId);
     if (!self || !self.alive || state?.status !== 'IN_PROGRESS') return;
+
+    const effectiveReplay =
+      replayStep ??
+      (weaponSlotIds
+        ? createClientKinematicReplayStep(self.vx, self.vy, self.vz, weaponSlotIds)
+        : undefined);
 
     const adj = this.reconciliation.reconcile(
       self.lastAckSeq,
@@ -761,7 +809,7 @@ export class ColyseusMultiplayerManager {
       currentFeetPos.x,
       currentFeetPos.y,
       currentFeetPos.z,
-      replayStep
+      effectiveReplay
     );
     if (adj.shouldCorrect) {
       this.callbacks.onServerReconcilePosition(
@@ -802,7 +850,53 @@ export class ColyseusMultiplayerManager {
       pitch,
       ads,
       weaponId,
+      interpDelayMs: Math.round(this.interpBufferMs),
     });
+  }
+
+  public raycastRemotePlayers(
+    origin: THREE.Vector3,
+    dir: THREE.Vector3,
+    maxDist: number
+  ): { distance: number; point: THREE.Vector3; region: HitboxRegion; playerId: string } | null {
+    let closest: {
+      distance: number;
+      point: THREE.Vector3;
+      region: HitboxRegion;
+      playerId: string;
+    } | null = null;
+    for (const slot of this.remoteSlots.values()) {
+      if (!slot.poseScratch.alive || slot.team === this.selfTeam) continue;
+      const hit = slot.rig.intersectRay(
+        origin,
+        dir,
+        closest ? closest.distance : maxDist,
+        slot.poseScratch.crouched
+      );
+      if (hit && (!closest || hit.distance < closest.distance)) {
+        closest = { ...hit, playerId: slot.playerId };
+      }
+    }
+    return closest;
+  }
+
+  public getNearestHostile(
+    fromX: number,
+    fromZ: number
+  ): { x: number; z: number; callsign: string; count: number } | null {
+    let best: { x: number; z: number; callsign: string; distSq: number } | null = null;
+    let count = 0;
+    for (const slot of this.remoteSlots.values()) {
+      if (!slot.poseScratch.alive || slot.team === this.selfTeam) continue;
+      count += 1;
+      const dx = slot.poseScratch.x - fromX;
+      const dz = slot.poseScratch.z - fromZ;
+      const d2 = dx * dx + dz * dz;
+      if (!best || d2 < best.distSq) {
+        best = { x: slot.poseScratch.x, z: slot.poseScratch.z, callsign: slot.callsign, distSq: d2 };
+      }
+    }
+    return best ? { x: best.x, z: best.z, callsign: best.callsign, count } : null;
   }
 
   public sendReloadCommand(weaponId: WeaponId): void {
@@ -949,6 +1043,9 @@ export class ColyseusMultiplayerManager {
     this.connected = false;
     this.reconnectToken = null;
     this.lastSeatMeta = null;
+    this.lastPatchArrivalMs = 0;
+    this.pendingAckDirty = false;
+    this.interpBufferMs = SIMULATION_CONSTANTS.DEFAULT_INTERP_BUFFER_MS;
     this.reconciliation.clear();
     this.eventDedup.clear();
 

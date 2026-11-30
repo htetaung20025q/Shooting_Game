@@ -6,6 +6,9 @@ export interface RemoteEntitySnapshot {
   readonly x: number;
   readonly y: number;
   readonly z: number;
+  readonly vx?: number;
+  readonly vy?: number;
+  readonly vz?: number;
   readonly yaw: number;
   readonly stance: PlayerStance;
   readonly alive: boolean;
@@ -26,6 +29,9 @@ export interface InterpolatedEntityPose {
   weaponId: WeaponId;
 }
 
+const MAX_EXTRAPOLATION_MS = 45;
+const TELEPORT_SNAP_DIST_SQ = 225; // >15m jump in one patch (e.g., respawn) snaps immediately without sliding
+
 function wrapAngleDelta(fromYaw: number, toYaw: number): number {
   let diff = (toYaw - fromYaw) % (Math.PI * 2);
   if (diff > Math.PI) diff -= Math.PI * 2;
@@ -34,21 +40,21 @@ function wrapAngleDelta(fromYaw: number, toYaw: number): number {
 }
 
 /**
- * Configurable Snapshot Interpolation Buffer with zero per-frame heap allocations.
+ * Adaptive Snapshot Interpolation Buffer with bounded velocity extrapolation & zero per-frame allocations.
  */
 export class RemoteInterpolationBuffer {
   private readonly snapshots: RemoteEntitySnapshot[] = [];
   private interpBufferMs: number;
 
   public constructor(
-    bufferMs = 100,
+    bufferMs = 60,
     private readonly maxSnapshots = 24
   ) {
-    this.interpBufferMs = Math.max(40, Math.min(250, bufferMs));
+    this.interpBufferMs = Math.max(35, Math.min(250, bufferMs));
   }
 
   public setBufferMs(bufferMs: number): void {
-    this.interpBufferMs = Math.max(40, Math.min(250, bufferMs));
+    this.interpBufferMs = Math.max(35, Math.min(250, bufferMs));
   }
 
   public getBufferMs(): number {
@@ -86,7 +92,7 @@ export class RemoteInterpolationBuffer {
       out.y = first.y;
       out.z = first.z;
       out.yaw = first.yaw;
-      out.horizontalSpeed = 0;
+      out.horizontalSpeed = Math.hypot(first.vx ?? 0, first.vz ?? 0);
       out.crouched = first.stance === 'CROUCH';
       out.sprinting = first.stance === 'SPRINT';
       out.alive = first.alive;
@@ -98,11 +104,21 @@ export class RemoteInterpolationBuffer {
     if (renderTs >= last.timestampMs) {
       const prev = this.snapshots[len - 2];
       const dtSec = Math.max(0.016, (last.timestampMs - prev.timestampMs) / 1000);
-      out.x = last.x;
-      out.y = last.y;
-      out.z = last.z;
+      const extrapSec = Math.min(MAX_EXTRAPOLATION_MS, renderTs - last.timestampMs) / 1000;
+      const vx = last.vx !== undefined ? last.vx : (last.x - prev.x) / dtSec;
+      const vy = last.vy !== undefined ? last.vy : (last.y - prev.y) / dtSec;
+      const vz = last.vz !== undefined ? last.vz : (last.z - prev.z) / dtSec;
+      const canExtrap =
+        last.alive &&
+        prev.alive &&
+        (last.x - prev.x) * (last.x - prev.x) + (last.z - prev.z) * (last.z - prev.z) <=
+          TELEPORT_SNAP_DIST_SQ;
+
+      out.x = canExtrap ? last.x + vx * extrapSec : last.x;
+      out.y = canExtrap ? last.y + vy * extrapSec * 0.5 : last.y;
+      out.z = canExtrap ? last.z + vz * extrapSec : last.z;
       out.yaw = last.yaw;
-      out.horizontalSpeed = Math.hypot(last.x - prev.x, last.z - prev.z) / dtSec;
+      out.horizontalSpeed = canExtrap ? Math.hypot(vx, vz) : 0;
       out.crouched = last.stance === 'CROUCH';
       out.sprinting = last.stance === 'SPRINT';
       out.alive = last.alive;
@@ -117,11 +133,23 @@ export class RemoteInterpolationBuffer {
       if (renderTs >= a.timestampMs && renderTs <= b.timestampMs) {
         const spanMs = Math.max(1, b.timestampMs - a.timestampMs);
         const alpha = (renderTs - a.timestampMs) / spanMs;
-        out.x = a.x + (b.x - a.x) * alpha;
-        out.y = a.y + (b.y - a.y) * alpha;
-        out.z = a.z + (b.z - a.z) * alpha;
-        out.yaw = a.yaw + wrapAngleDelta(a.yaw, b.yaw) * alpha;
-        out.horizontalSpeed = Math.hypot(b.x - a.x, b.z - a.z) / (spanMs / 1000);
+        const dx = b.x - a.x;
+        const dz = b.z - a.z;
+        const isTeleport = dx * dx + dz * dz > TELEPORT_SNAP_DIST_SQ || (!a.alive && b.alive);
+
+        if (isTeleport) {
+          out.x = b.x;
+          out.y = b.y;
+          out.z = b.z;
+          out.yaw = b.yaw;
+          out.horizontalSpeed = 0;
+        } else {
+          out.x = a.x + dx * alpha;
+          out.y = a.y + (b.y - a.y) * alpha;
+          out.z = a.z + dz * alpha;
+          out.yaw = a.yaw + wrapAngleDelta(a.yaw, b.yaw) * alpha;
+          out.horizontalSpeed = Math.hypot(dx, dz) / (spanMs / 1000);
+        }
         out.crouched = (alpha < 0.5 ? a.stance : b.stance) === 'CROUCH';
         out.sprinting = (alpha < 0.5 ? a.stance : b.stance) === 'SPRINT';
         out.alive = a.alive && b.alive ? true : b.alive;

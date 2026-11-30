@@ -72,10 +72,14 @@ export function bootstrapGameServer(deps: {
   });
 
   const httpServer = createServer(expressApp);
+  httpServer.on('connection', (socket) => {
+    socket.setNoDelay(true);
+  });
   const transport = new WebSocketTransport({
     server: httpServer,
     pingInterval: 5000,
     pingMaxRetries: 3,
+    perMessageDeflate: false,
   });
 
   const gameServer = new Server({

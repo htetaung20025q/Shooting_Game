@@ -205,6 +205,8 @@ export class GameEngine {
 
   private physicsAccumulator = 0;
   private netSendAccumulator = 0;
+  private mpSteppedPhysicsDt = 0;
+  private mpCapturedJump = false;
   private hudPublishAccumulator = 0;
   private fpsFrames = 0;
   private fpsTimer = 0;
@@ -248,10 +250,17 @@ export class GameEngine {
       }
     );
 
-    // Synchronize HUD ammo display & foley immediately on weapon animation keyframe events!
+    // Synchronize HUD ammo display, foley & authoritative multiplayer reload packet immediately!
     this.weapons.onAnimationEvent((ev) => {
       if (ev.type === 'RELOAD_STARTED') {
         this.audio.voiceEvents.onPlayerReloadStarted();
+        if (this.isPrivateColyseusMp && this.colyseusMp?.connected) {
+          this.flushPrivateMpMoveInput(false);
+          this.colyseusMp.sendReloadCommand(ev.weaponId);
+        } else if (this.isMultiplayer && this.netClient?.connected) {
+          this.netClient.sendReloadEvent(ev.weaponId);
+        }
+        this.emitSnapshot();
       } else if (ev.type === 'WEAPON_SWITCH_STARTED') {
         this.audio.play2D('weapon_switch', 0.52, 0.04);
       } else if (
@@ -380,6 +389,10 @@ export class GameEngine {
           this.activeMode = mode === 'DUEL_1V1' ? 'SOLO_SKIRMISH' : 'TDM';
           this.playerFaction = localTeam;
           this.resetCommonMatchState();
+          // Use the exact same clean Bago Yoma Mission Battlefield visual presentation (no artificial floor rings)
+          this.configureObjectiveVisuals('CAMPAIGN_MISSION');
+          this.mpSteppedPhysicsDt = 0;
+          this.mpCapturedJump = false;
           this.scoreLimit = scoreLimit;
           this.matchTimerSec = durationSec;
           this.viewModel.setFaction(localTeam);
@@ -393,18 +406,9 @@ export class GameEngine {
           this.requestPointerLock();
           this.emitSnapshot();
         },
-        onServerReconcilePosition: (x, y, z, hardSnap) => {
-          if (hardSnap) {
-            this.player.feetPos.set(x, y, z);
-            this.physics.setPlayerPosition(x, y, z);
-          } else {
-            this.player.feetPos.lerp(new THREE.Vector3(x, y, z), 0.5);
-            this.physics.setPlayerPosition(
-              this.player.feetPos.x,
-              this.player.feetPos.y,
-              this.player.feetPos.z
-            );
-          }
+        onServerReconcilePosition: (x, y, z) => {
+          this.player.feetPos.set(x, y, z);
+          this.physics.setPlayerPosition(x, y, z);
         },
         onAuthoritativeSelfSync: (sync) => {
           if (!this.isPrivateColyseusMp) return;
@@ -421,12 +425,15 @@ export class GameEngine {
           this.localDeaths = sync.deaths;
           this.localHeadshots = sync.headshots;
           this.localScore = sync.score;
-          this.weapons.syncAuthoritativeSlotState(
+          const slotChanged = this.weapons.syncAuthoritativeSlotState(
             sync.activeWeaponId,
             sync.ammoInMag,
             sync.ammoReserve,
             sync.isReloading
           );
+          if (slotChanged && this.viewModel) {
+            this.viewModel.equipWeapon(this.weapons.activeConfig);
+          }
         },
         onRemoteShotFx: (fx) => {
           const wCfg = WEAPON_REGISTRY[fx.weaponId];
@@ -758,11 +765,6 @@ export class GameEngine {
     void this.audio.unlockAndInit();
     if (this.screenState !== 'IN_GAME' || this.isDroneFpActive) return;
     if (this.weapons.startReload()) {
-      if (this.isPrivateColyseusMp) {
-        this.colyseusMp.sendReloadCommand(this.weapons.activeConfig.id);
-      } else {
-        this.netClient.sendReloadEvent(this.weapons.activeConfig.id);
-      }
       this.emitSnapshot();
     }
   }
@@ -778,6 +780,7 @@ export class GameEngine {
     if (this.isDroneFpActive) this.exitDroneFpMode();
     if (this.weapons.switchSlot(slotIdx)) {
       this.viewModel.equipWeapon(this.weapons.activeConfig);
+      if (this.isPrivateColyseusMp) this.flushPrivateMpMoveInput(true);
       this.emitSnapshot();
     }
   }
@@ -928,11 +931,6 @@ export class GameEngine {
         break;
       case 'KeyR':
         if (!this.isDroneFpActive && this.weapons.startReload()) {
-          if (this.isPrivateColyseusMp) {
-            this.colyseusMp.sendReloadCommand(this.weapons.activeConfig.id);
-          } else {
-            this.netClient.sendReloadEvent(this.weapons.activeConfig.id);
-          }
           this.emitSnapshot();
         }
         break;
@@ -952,6 +950,7 @@ export class GameEngine {
         if (this.isDroneFpActive) this.exitDroneFpMode();
         if (this.weapons.switchSlot(0)) {
           this.viewModel.equipWeapon(this.weapons.activeConfig);
+          if (this.isPrivateColyseusMp) this.flushPrivateMpMoveInput(true);
           this.emitSnapshot();
         }
         break;
@@ -959,6 +958,7 @@ export class GameEngine {
         if (this.isDroneFpActive) this.exitDroneFpMode();
         if (this.weapons.switchSlot(1)) {
           this.viewModel.equipWeapon(this.weapons.activeConfig);
+          if (this.isPrivateColyseusMp) this.flushPrivateMpMoveInput(true);
           this.emitSnapshot();
         }
         break;
@@ -966,6 +966,7 @@ export class GameEngine {
         if (this.isDroneFpActive) this.exitDroneFpMode();
         if (this.weapons.switchSlot(2)) {
           this.viewModel.equipWeapon(this.weapons.activeConfig);
+          if (this.isPrivateColyseusMp) this.flushPrivateMpMoveInput(true);
           this.emitSnapshot();
         }
         break;
@@ -1080,6 +1081,7 @@ export class GameEngine {
     const nextSlot = (((this.weapons.activeSlotIndex + dir) % 3) + 3) % 3 as 0 | 1 | 2;
     if (this.weapons.switchSlot(nextSlot)) {
       this.viewModel.equipWeapon(this.weapons.activeConfig);
+      if (this.isPrivateColyseusMp) this.flushPrivateMpMoveInput(true);
       this.emitSnapshot();
     }
   };
@@ -1095,6 +1097,9 @@ export class GameEngine {
     this.weapons.configureLoadout(primary, secondary, heavy);
     if (this.viewModel) {
       this.viewModel.equipWeapon(this.weapons.activeConfig);
+    }
+    if (this.colyseusMp?.connected) {
+      this.colyseusMp.sendSelectLoadout(primary, secondary, heavy);
     }
     this.emitSnapshot();
   }
@@ -1528,13 +1533,13 @@ export class GameEngine {
       }
     }
 
-    let capturedJump = false;
     const FIXED_STEP = 1 / 60;
     this.physicsAccumulator = Math.min(0.12, this.physicsAccumulator + dt);
     while (this.physicsAccumulator >= FIXED_STEP) {
       this.physicsAccumulator -= FIXED_STEP;
       if (activePlay && this.health > 0 && !this.isDroneFpActive) {
-        if (this.player.input.jumpQueued) capturedJump = true;
+        if (this.player.input.jumpQueued) this.mpCapturedJump = true;
+        this.mpSteppedPhysicsDt += FIXED_STEP;
         this.player.stepPhysics(
           FIXED_STEP,
           this.fpCamera.yaw,
@@ -1624,30 +1629,13 @@ export class GameEngine {
 
     if (this.isPrivateColyseusMp) {
       this.colyseusMp.updateRemoteRendering(dt, this.camera.position);
-      this.netSendAccumulator += dt;
-      if (this.netSendAccumulator >= 1 / 30) {
-        const sendDt = Math.min(0.08, Math.max(1 / 60, this.netSendAccumulator));
-        this.netSendAccumulator = 0;
-        this.colyseusMp.sendMoveInputFrame(
-          {
-            dt: sendDt,
-            forward: this.player.input.forward,
-            backward: this.player.input.backward,
-            left: this.player.input.left,
-            right: this.player.input.right,
-            analogX: this.player.input.analogMoveX,
-            analogZ: this.player.input.analogMoveZ,
-            sprint: this.player.input.sprint,
-            crouch: this.player.input.crouch,
-            jump: capturedJump,
-            ads: this.viewModel.adsBlend > 0.5,
-            yaw: this.fpCamera.yaw,
-            pitch: this.fpCamera.pitch,
-            weaponSlot: this.weapons.activeSlotIndex,
-          },
-          this.player.feetPos
-        );
-        this.colyseusMp.reconcileLocalPlayer(this.player.feetPos);
+      this.colyseusMp.reconcileLocalPlayer(this.player.feetPos, [
+        this.weapons.slots[0].weaponId,
+        this.weapons.slots[1].weaponId,
+        this.weapons.slots[2].weaponId,
+      ]);
+      if (this.mpSteppedPhysicsDt >= 1 / 30 - 0.001) {
+        this.flushPrivateMpMoveInput(false);
       }
     } else if (this.isMultiplayer) {
       this.netClient.updateRemoteInterpolation(dt);
@@ -1675,6 +1663,43 @@ export class GameEngine {
       this.hudPublishAccumulator = 0;
       this.emitSnapshot();
     }
+  }
+
+  private flushPrivateMpMoveInput(forceEvenIfZeroDt: boolean): void {
+    if (
+      !this.isPrivateColyseusMp ||
+      !this.colyseusMp?.connected ||
+      this.screenState !== 'IN_GAME' ||
+      this.health <= 0
+    ) {
+      return;
+    }
+    const rawDt = this.mpSteppedPhysicsDt;
+    if (rawDt < 0.004 && !forceEvenIfZeroDt) return;
+    const sendDt = Math.min(0.08, Math.max(0.005, rawDt >= 0.004 ? rawDt : 1 / 60));
+    const jump = this.mpCapturedJump;
+    this.mpSteppedPhysicsDt = 0;
+    this.mpCapturedJump = false;
+
+    this.colyseusMp.sendMoveInputFrame(
+      {
+        dt: sendDt,
+        forward: this.player.input.forward,
+        backward: this.player.input.backward,
+        left: this.player.input.left,
+        right: this.player.input.right,
+        analogX: this.player.input.analogMoveX,
+        analogZ: this.player.input.analogMoveZ,
+        sprint: this.player.input.sprint,
+        crouch: this.player.input.crouch,
+        jump,
+        ads: this.viewModel.adsBlend > 0.5,
+        yaw: this.fpCamera.yaw,
+        pitch: this.fpCamera.pitch,
+        weaponSlot: this.weapons.activeSlotIndex,
+      },
+      this.player.feetPos
+    );
   }
 
   private incrementFactionScore(faction: FactionId, points = 1): void {
@@ -1779,6 +1804,8 @@ export class GameEngine {
     }
 
     if (this.isPrivateColyseusMp) {
+      // Flush latest movement/slot state immediately so server raycasts from exact shooter position
+      this.flushPrivateMpMoveInput(false);
       this.colyseusMp.sendFireCommand(
         this.fpCamera.yaw,
         this.fpCamera.pitch,
@@ -1787,11 +1814,15 @@ export class GameEngine {
       );
       for (const ray of rays) {
         const worldHit = this.physics.castWorldRay(eyeOrigin, ray.direction, cfg.maxRangeMeters);
-        const endPt = worldHit
-          ? worldHit.point
-          : eyeOrigin.clone().addScaledVector(ray.direction, 55);
+        const maxEntityDist = worldHit ? worldHit.distance : cfg.maxRangeMeters;
+        const remHit = this.colyseusMp.raycastRemotePlayers(eyeOrigin, ray.direction, maxEntityDist);
+        const endPt = remHit
+          ? remHit.point
+          : worldHit
+            ? worldHit.point
+            : eyeOrigin.clone().addScaledVector(ray.direction, 55);
         this.mapRenderer.spawnTracer(muzzleWorld, endPt);
-        if (worldHit) {
+        if (!remHit && worldHit) {
           this.mapRenderer.spawnBulletDecal(worldHit.point, worldHit.normal, worldHit.surfaceType);
           this.audio.play3D(
             worldHit.surfaceType === 'metal' ? 'impact_metal' : 'impact_concrete',
@@ -1800,6 +1831,7 @@ export class GameEngine {
           );
         }
       }
+      this.emitSnapshot();
       return;
     }
 
@@ -3201,6 +3233,123 @@ export class GameEngine {
     this.emitSnapshot();
   }
 
+  private buildMultiplayerNavigationState(): TacticalNavigationState | null {
+    if (this.screenState === 'MAIN_MENU' || !this.colyseusMp) return null;
+    const px = this.player.feetPos.x;
+    const pz = this.player.feetPos.z;
+    const [vilX, vilZ] = LANDMARKS.VILLAGE_CENTER;
+    const [campX, campZ] = LANDMARKS.MILITARY_CAMP_CENTER;
+    const [ruinX, ruinZ] = LANDMARKS.RUINS_CENTER;
+    const southBridgeX = sampleRiverCenterX(LANDMARKS.SOUTH_BRIDGE_Z);
+    const northBridgeX = sampleRiverCenterX(LANDMARKS.NORTH_BRIDGE_Z);
+
+    const nearest = this.colyseusMp.getNearestHostile(px, pz);
+    const fallbackTarget =
+      this.playerFaction === 'TATMADAW'
+        ? { x: vilX, z: vilZ, labelEn: 'EAO TEAK VILLAGE', labelMm: 'EAO ကျွန်းသစ်ရွာ' }
+        : { x: campX, z: campZ, labelEn: 'FORWARD MILITARY CAMP', labelMm: 'ရှေ့တန်းစစ်စခန်း' };
+
+    const targetX = nearest ? nearest.x : fallbackTarget.x;
+    const targetZ = nearest ? nearest.z : fallbackTarget.z;
+    const dist = Math.round(Math.hypot(targetX - px, targetZ - pz));
+    const bearingDeg = computeBearingDeg(px, pz, targetX, targetZ);
+
+    const stepWaypoints: TacticalMapWaypoint[] = [
+      {
+        id: 'mp_wp_south_bridge',
+        stepNumber: 1,
+        x: southBridgeX,
+        z: LANDMARKS.SOUTH_BRIDGE_Z,
+        radiusMeters: 12,
+        labelEn: 'SOUTH RIVER BRIDGE CROSSING',
+        labelMm: 'တောင်ဘက် မြစ်ကူးတံတား',
+        status: !nearest ? 'UPCOMING' : 'COMPLETED',
+        kind: 'OBJECTIVE',
+      },
+      {
+        id: 'mp_wp_village',
+        stepNumber: 2,
+        x: vilX,
+        z: vilZ,
+        radiusMeters: 16,
+        labelEn: 'WEST VALLEY // RURAL TEAK VILLAGE',
+        labelMm: 'အနောက်ဘက် // ကျွန်းသစ်ရွာ',
+        status: !nearest && this.playerFaction === 'TATMADAW' ? 'ACTIVE' : 'UPCOMING',
+        kind: 'OBJECTIVE',
+      },
+      {
+        id: 'mp_wp_camp',
+        stepNumber: 3,
+        x: campX,
+        z: campZ,
+        radiusMeters: 16,
+        labelEn: 'EAST CLEARING // FORWARD MILITARY CAMP',
+        labelMm: 'အရှေ့ဘက် // ရှေ့တန်းစစ်စခန်း',
+        status: !nearest && this.playerFaction === 'EAO' ? 'ACTIVE' : 'UPCOMING',
+        kind: 'OBJECTIVE',
+      },
+      {
+        id: 'mp_wp_ruins',
+        stepNumber: 4,
+        x: ruinX,
+        z: ruinZ,
+        radiusMeters: 14,
+        labelEn: 'ANCIENT JUNGLE RUINS',
+        labelMm: 'ရှေးဟောင်းဘုရားပျက်',
+        status: 'UPCOMING',
+        kind: 'OBJECTIVE',
+      },
+      {
+        id: 'mp_wp_north_bridge',
+        stepNumber: 5,
+        x: northBridgeX,
+        z: LANDMARKS.NORTH_BRIDGE_Z,
+        radiusMeters: 12,
+        labelEn: 'NORTH RIVER BRIDGE FLANK',
+        labelMm: 'မြောက်ဘက် မြစ်ကူးတံတား',
+        status: 'UPCOMING',
+        kind: 'OBJECTIVE',
+      },
+    ];
+
+    if (nearest) {
+      stepWaypoints.unshift({
+        id: 'mp_wp_active_contact',
+        stepNumber: 1,
+        x: nearest.x,
+        z: nearest.z,
+        radiusMeters: 10,
+        labelEn: `HOSTILE CONTACT: ${nearest.callsign}`,
+        labelMm: `ရန်သူ့တည်နေရာ - ${nearest.callsign}`,
+        status: 'ACTIVE',
+        kind: 'COMBAT',
+      });
+    }
+    const numberedWaypoints: TacticalMapWaypoint[] = stepWaypoints.map((wp, idx) => ({
+      ...wp,
+      stepNumber: idx + 1,
+    }));
+
+    return {
+      activeStepNumber: 1,
+      totalSteps: numberedWaypoints.length,
+      headlineEn: nearest
+        ? `ENGAGE HOSTILE: ${nearest.callsign} (${nearest.count} ACTIVE)`
+        : `ADVANCE TO ${fallbackTarget.labelEn}`,
+      headlineMm: nearest
+        ? `ရန်သူ ${nearest.callsign} အား ချေမှုန်းပါ (ရန်သူ ${nearest.count} ဦး)`
+        : `${fallbackTarget.labelMm} သို့ ချီတက်ပါ`,
+      subtextEn: 'BAGO YOMA MISSION BATTLEFIELD // FOLLOW ROUTE ACROSS BRIDGES',
+      subtextMm: 'ပဲခူးရိုးမ စစ်မြေပြင် // မြားလမ်းကြောင်းအတိုင်း ချီတက်ပါ',
+      targetX,
+      targetZ,
+      distanceMeters: dist,
+      bearingDeg,
+      activePathPoints: buildRiverAwarePath(px, pz, targetX, targetZ),
+      stepWaypoints: numberedWaypoints,
+    };
+  }
+
   private buildSoloNavigationState(
     objectives: readonly ObjectiveMarker[]
   ): TacticalNavigationState | null {
@@ -3427,7 +3576,9 @@ export class GameEngine {
               this.player.feetPos.x,
               this.player.feetPos.z
             )
-          : this.buildSoloNavigationState(objectives);
+          : this.isPrivateColyseusMp
+            ? this.buildMultiplayerNavigationState()
+            : this.buildSoloNavigationState(objectives);
 
     return {
       isEngineReady: this.initialized,

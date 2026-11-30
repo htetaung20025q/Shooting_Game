@@ -66,7 +66,7 @@ const gameServerEnv = {
   ROOM_CODE_SECRET: roomCodeSecret,
   MIGRATIONS_DIR: '/app/game-server/migrations',
   SIM_TICK_RATE_HZ: process.env.SIM_TICK_RATE_HZ || '30',
-  SNAPSHOT_RATE_HZ: process.env.SNAPSHOT_RATE_HZ || '20',
+  SNAPSHOT_RATE_HZ: process.env.SNAPSHOT_RATE_HZ || '30',
   RECONNECT_GRACE_SEC: process.env.RECONNECT_GRACE_SEC || '30',
   CORS_ORIGINS: corsOrigins,
   ...(hasPostgres

@@ -51,7 +51,7 @@ export function loadServerConfig(env: NodeJS.ProcessEnv = process.env): GameServ
   }
 
   const tickRateHz = Math.min(60, Math.max(20, Number(env.SIM_TICK_RATE_HZ ?? 30) || 30));
-  const snapshotRateHz = Math.min(30, Math.max(10, Number(env.SNAPSHOT_RATE_HZ ?? 20) || 20));
+  const snapshotRateHz = Math.min(60, Math.max(15, Number(env.SNAPSHOT_RATE_HZ ?? 30) || 30));
   const reconnectGraceSec = Math.min(120, Math.max(5, Number(env.RECONNECT_GRACE_SEC ?? 30) || 30));
 
   return {

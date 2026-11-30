@@ -5,7 +5,10 @@ import {
   EventDeduplicator,
   formatLobbySnapshotHash,
 } from '../net/ColyseusMultiplayerManager';
-import { ReconciliationBuffer } from '../net/ReconciliationBuffer';
+import {
+  createClientKinematicReplayStep,
+  ReconciliationBuffer,
+} from '../net/ReconciliationBuffer';
 import {
   RemoteInterpolationBuffer,
   type InterpolatedEntityPose,
@@ -137,5 +140,98 @@ describe('Phase 4: Client Prediction Reconciliation, Interpolation Buffer, Weapo
     expect(snap.matchTimerSec).toBeGreaterThan(0);
     expect(() => formatLobbySnapshotHash(snap)).not.toThrow();
     expect(formatLobbySnapshotHash(snap)).toContain('|0.0|');
+  });
+
+  it('preserves local reload during in-flight stale server patches and finalizes after server reload completes', () => {
+    const weapons = new WeaponSystem('ma1_carbine', 'usp45_pistol', 'rpg7_launcher');
+    const reloadEvents: string[] = [];
+    weapons.onAnimationEvent((ev) => {
+      if (ev.type === 'RELOAD_STARTED') reloadEvents.push(ev.weaponId);
+    });
+
+    // Simulate spending 10 rounds then pressing reload
+    weapons.activeState.ammoInMag = 25;
+    expect(weapons.startReload()).toBe(true);
+    expect(reloadEvents).toEqual(['ma1_carbine']);
+    expect(weapons.activeState.isReloading).toBe(true);
+
+    // Stale in-flight patch arrives with isReloading=false before server processed combat:reload
+    weapons.syncAuthoritativeSlotState('ma1_carbine', 25, 175, false);
+    expect(weapons.activeState.isReloading).toBe(true);
+
+    // Server confirms reload started
+    weapons.syncAuthoritativeSlotState('ma1_carbine', 25, 175, true);
+    expect(weapons.activeState.isReloading).toBe(true);
+
+    // Server finishes reload and refills magazine
+    weapons.syncAuthoritativeSlotState('ma1_carbine', 35, 165, false);
+    expect(weapons.activeState.isReloading).toBe(false);
+    expect(weapons.activeState.ammoInMag).toBe(35);
+    expect(weapons.activeState.ammoReserve).toBe(165);
+
+    // Auto-reload on empty magazine must also emit RELOAD_STARTED for multiplayer sync
+    weapons.activeState.ammoInMag = 0;
+    weapons.update(0.016, () => undefined, false, false);
+    expect(weapons.activeState.isReloading).toBe(true);
+    expect(reloadEvents).toEqual(['ma1_carbine', 'ma1_carbine']);
+  });
+
+  it('extrapolates smoothly across small jitter gaps and snaps cleanly on respawn teleports', () => {
+    const interp = new RemoteInterpolationBuffer(60);
+    interp.pushSnapshot({
+      timestampMs: 1000,
+      x: 0,
+      y: 1,
+      z: 0,
+      vx: 5,
+      vy: 0,
+      vz: 0,
+      yaw: 0,
+      stance: 'STAND',
+      alive: true,
+      isReloading: false,
+      weaponId: 'ma1_carbine',
+    });
+    interp.pushSnapshot({
+      timestampMs: 1033,
+      x: 0.165,
+      y: 1,
+      z: 0,
+      vx: 5,
+      vy: 0,
+      vz: 0,
+      yaw: 0,
+      stance: 'STAND',
+      alive: true,
+      isReloading: false,
+      weaponId: 'ma1_carbine',
+    });
+
+    const pose: InterpolatedEntityPose = {
+      x: 0,
+      y: 0,
+      z: 0,
+      yaw: 0,
+      horizontalSpeed: 0,
+      crouched: false,
+      sprinting: false,
+      alive: true,
+      reloading: false,
+      weaponId: 'ma1_carbine',
+    };
+
+    // Sample slightly past last snapshot (renderTs = 1053 -> 20ms extrapolation at 5m/s = +0.10m)
+    expect(interp.sampleInto(1113, pose)).toBe(true);
+    expect(pose.x).toBeGreaterThan(0.24);
+    expect(pose.x).toBeLessThan(0.32);
+
+    // Kinematic replay stepper advances forward along -Z when forward=true at yaw=0
+    const stepper = createClientKinematicReplayStep(0, 0, -5, [
+      'ma1_carbine',
+      'usp45_pistol',
+      'rpg7_launcher',
+    ]);
+    const stepped = stepper(0, 1, 0, makeCmd(1, true));
+    expect(stepped.z).toBeLessThan(-0.1);
   });
 });

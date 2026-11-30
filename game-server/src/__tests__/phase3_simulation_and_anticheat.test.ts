@@ -215,8 +215,21 @@ describe('Phase 3: Authoritative Combat Simulation, Physics, Respawn & Security 
     expect(p1.ammoInMag).toBe(35);
     expect(p1.ammoReserve).toBe(172);
 
+    // 3b. Verify reload succeeds seamlessly even when switching slots in the same tick
+    sim.weapons.selectSlot(p1, 1);
+    sim.handleFire(state, p1, { seq: 2, shotId: 'pistol_s1', yaw, pitch, ads: true, weaponId: 'usp45_pistol' }, t0 + 3600);
+    expect(p1.ammoInMag).toBe(11);
+    // Switch back to slot 0 locally without yet sending move input, then request pistol reload
+    sim.weapons.selectSlot(p1, 0);
+    sim.handleReload(p1, { weaponId: 'usp45_pistol' }, t0 + 3700);
+    expect(p1.activeSlot).toBe(1);
+    expect(p1.isReloading).toBe(true);
+    sim.stepSimulation(state, 1 / 30, controller, t0 + 6000);
+    expect(p1.isReloading).toBe(false);
+    expect(p1.ammoInMag).toBe(12);
+
     // 4. Advance simulation 4.5s -> victim P2 respawns with full HP & spawn protection
-    sim.stepSimulation(state, 4.5, controller, t0 + 8000);
+    sim.stepSimulation(state, 4.5, controller, t0 + 10500);
     expect(p2.alive).toBe(true);
     expect(p2.hp).toBe(100);
     expect(p2.spawnProtectSec).toBeGreaterThan(0);

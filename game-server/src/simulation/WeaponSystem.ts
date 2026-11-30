@@ -114,13 +114,26 @@ export class WeaponSystem {
     if (!player.alive) return false;
     const rt = this.perPlayer.get(player.playerId);
     if (!rt) return false;
+    if (rt.slots[rt.activeSlot].weaponId !== weaponId) {
+      const matchedIdx = rt.slots.findIndex((s) => s.weaponId === weaponId);
+      if (matchedIdx < 0) return false;
+      rt.activeSlot = matchedIdx as 0 | 1 | 2;
+      rt.isReloading = false;
+      rt.reloadEndsAtMs = 0;
+    }
     const slot = rt.slots[rt.activeSlot];
-    if (slot.weaponId !== weaponId || rt.isReloading) return false;
+    if (rt.isReloading) return false;
     const spec = SHARED_WEAPON_SPECS[slot.weaponId];
     if (slot.ammoInMag >= spec.magazineSize || slot.ammoReserve <= 0) return false;
 
+    const needed = Math.min(spec.magazineSize - slot.ammoInMag, slot.ammoReserve);
+    const reloadDurationSec =
+      spec.category === 'SHOTGUN'
+        ? Math.max(1.15, 0.55 + needed * 0.34)
+        : spec.reloadDurationSec;
+
     rt.isReloading = true;
-    rt.reloadEndsAtMs = nowMs + spec.reloadDurationSec * 1000;
+    rt.reloadEndsAtMs = nowMs + reloadDurationSec * 1000;
     this.syncSchema(player, rt);
     return true;
   }
@@ -167,7 +180,7 @@ export class WeaponSystem {
       return { ok: false, reason: 'RELOADING' };
     }
     const spec = SHARED_WEAPON_SPECS[slot.weaponId];
-    const minIntervalMs = (60_000 / spec.rpm) * 0.92;
+    const minIntervalMs = (60_000 / spec.rpm) * 0.86;
     if (rt.lastFireTsMs > 0 && nowMs - rt.lastFireTsMs < minIntervalMs) {
       return { ok: false, reason: 'FIRE_RATE_EXCEEDED' };
     }

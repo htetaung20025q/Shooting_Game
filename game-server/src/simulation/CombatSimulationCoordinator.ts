@@ -190,7 +190,8 @@ export class CombatSimulationCoordinator {
     );
     const centerDir = forwardVectorFromAngles(cmd.yaw, cmd.pitch);
 
-    const rewindMs = Math.max(0, Math.min(220, attacker.pingMs * 0.5));
+    const interpRewindMs = cmd.interpDelayMs ?? SIMULATION_CONSTANTS.DEFAULT_INTERP_BUFFER_MS;
+    const rewindMs = Math.max(0, Math.min(250, attacker.pingMs * 0.5 + interpRewindMs));
     const enemyTargets = this.collectLagCompensatedTargets(state, attacker, nowMs, rewindMs);
     const colliders = this.movement.getWorldColliders();
 

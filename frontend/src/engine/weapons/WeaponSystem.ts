@@ -20,6 +20,10 @@ export class WeaponSystem {
   private fireCooldown = 0;
   private dynamicBloomRad = 0;
   private burstShotsQueued = 0;
+  private pendingReloadStartUntilMs = 0;
+  private serverConfirmedReload = false;
+  private lastLocalFireMs = 0;
+  private lastSlotSwitchMs = 0;
 
   public constructor(
     primaryId: WeaponId = 'ma1_carbine',
@@ -74,6 +78,10 @@ export class WeaponSystem {
     this.fireCooldown = 0;
     this.dynamicBloomRad = 0;
     this.burstShotsQueued = 0;
+    this.pendingReloadStartUntilMs = 0;
+    this.serverConfirmedReload = false;
+    this.lastLocalFireMs = 0;
+    this.lastSlotSwitchMs = 0;
   }
 
   public equipSpecificWeapon(weaponId: WeaponId): void {
@@ -101,6 +109,9 @@ export class WeaponSystem {
     this.fireCooldown = 0.22;
     this.dynamicBloomRad = 0;
     this.burstShotsQueued = 0;
+    this.pendingReloadStartUntilMs = 0;
+    this.serverConfirmedReload = false;
+    this.lastSlotSwitchMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
     return true;
   }
 
@@ -118,11 +129,20 @@ export class WeaponSystem {
 
   public startReload(): boolean {
     this.burstShotsQueued = 0;
-    return this.stateManager.startReload();
+    const started = this.stateManager.startReload();
+    if (started) {
+      const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      this.pendingReloadStartUntilMs = now + 1000;
+      this.serverConfirmedReload = false;
+    }
+    return started;
   }
 
   public refillAllAmmo(): void {
     this.stateManager.refillAllAmmo();
+    this.pendingReloadStartUntilMs = 0;
+    this.serverConfirmedReload = false;
+    this.lastLocalFireMs = 0;
   }
 
   public syncAuthoritativeSlotState(
@@ -130,18 +150,62 @@ export class WeaponSystem {
     ammoInMag: number,
     ammoReserve: number,
     isReloading: boolean
-  ): void {
-    const active = this.stateManager.activeSlot;
-    if (active.weaponId !== weaponId) return;
-    if (!active.isReloading && !isReloading) {
-      active.ammoInMag = Math.max(0, ammoInMag);
-      active.ammoReserve = Math.max(0, ammoReserve);
-    } else if (!isReloading && active.isReloading) {
-      active.ammoInMag = Math.max(0, ammoInMag);
-      active.ammoReserve = Math.max(0, ammoReserve);
+  ): boolean {
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    let active = this.stateManager.activeSlot;
+    let slotChanged = false;
+
+    if (active.weaponId !== weaponId) {
+      if (this.stateManager.switchPhase !== 'NONE' || now - this.lastSlotSwitchMs < 350) {
+        return false;
+      }
+      const matchedIdx = this.stateManager.slots.findIndex((s) => s.weaponId === weaponId);
+      if (matchedIdx < 0) return false;
+      this.stateManager.activeSlotIndex = matchedIdx as 0 | 1 | 2;
+      this.stateManager.visualWeaponId = weaponId;
+      active = this.stateManager.activeSlot;
+      this.pendingReloadStartUntilMs = 0;
+      this.serverConfirmedReload = false;
+      slotChanged = true;
+    }
+
+    const safeMag = Math.max(0, ammoInMag);
+    const safeReserve = Math.max(0, ammoReserve);
+
+    if (isReloading) {
+      this.serverConfirmedReload = true;
+      active.ammoReserve = safeReserve;
+      if (!active.isReloading && !active.ammoCommittedInCurrentReload) {
+        active.ammoInMag = safeMag;
+        this.stateManager.startReload();
+      }
+      return slotChanged;
+    }
+
+    if (active.isReloading) {
+      // Do NOT cancel a freshly initiated local reload when a stale in-flight server patch
+      // arrives with isReloading=false before the server has processed combat:reload!
+      if (!this.serverConfirmedReload && now < this.pendingReloadStartUntilMs) {
+        return slotChanged;
+      }
+      active.ammoInMag = safeMag;
+      active.ammoReserve = safeReserve;
       active.isReloading = false;
       active.reloadElapsed = 0;
+      active.ammoCommittedInCurrentReload = false;
+      this.serverConfirmedReload = false;
+      this.pendingReloadStartUntilMs = 0;
+      this.stateManager.handlingState = 'IDLE';
+      return slotChanged;
     }
+
+    // Normal non-reloading sync: avoid snapping ammo UP during rapid-fire prediction window
+    active.ammoReserve = safeReserve;
+    const withinFirePredictionWindow = this.lastLocalFireMs > 0 && now - this.lastLocalFireMs < 280;
+    if (!withinFirePredictionWindow || safeMag <= active.ammoInMag) {
+      active.ammoInMag = safeMag;
+    }
+    return slotChanged;
   }
 
   public computeCurrentSpreadRad(adsBlend: number, horizontalSpeed: number, crouched: boolean): number {
@@ -225,6 +289,7 @@ export class WeaponSystem {
     }
 
     st.ammoInMag -= 1;
+    this.lastLocalFireMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
     this.stateManager.notifyWeaponFired();
 
     if (mode === 'BURST') {

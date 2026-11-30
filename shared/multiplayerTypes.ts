@@ -10,8 +10,8 @@ export type HitboxZone = 'HEAD' | 'TORSO' | 'LIMB';
 export const SIMULATION_CONSTANTS = {
   TICK_RATE_HZ: 30,
   FIXED_DT_SEC: 1 / 30,
-  SNAPSHOT_RATE_HZ: 20,
-  DEFAULT_INTERP_BUFFER_MS: 100,
+  SNAPSHOT_RATE_HZ: 30,
+  DEFAULT_INTERP_BUFFER_MS: 60,
   DUEL_MAX_PLAYERS: 2,
   DUEL_DEFAULT_SCORE_LIMIT: 10,
   TEAM_BATTLE_MAX_PLAYERS: 10,
@@ -37,7 +37,7 @@ export const SIMULATION_CONSTANTS = {
   AIR_ACCEL: 3.6,
   JUMP_VELOCITY: 7.9,
   GRAVITY: 22.0,
-  WORLD_BOUNDS_HALF: 168,
+  WORLD_BOUNDS_HALF: 162,
   MAX_HISTORY_FRAMES: 64,
   RECONNECT_GRACE_SEC: 30,
 } as const;
@@ -74,6 +74,7 @@ export interface ClientFireCommand {
   readonly pitch: number;
   readonly ads: boolean;
   readonly weaponId: SharedWeaponId;
+  readonly interpDelayMs?: number;
 }
 
 export interface ClientReloadCommand {

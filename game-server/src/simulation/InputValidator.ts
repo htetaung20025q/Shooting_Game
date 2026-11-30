@@ -30,6 +30,7 @@ const FireCommandSchema = z.object({
   pitch: z.number().finite().min(-Math.PI).max(Math.PI),
   ads: z.boolean(),
   weaponId: WeaponIdEnum,
+  interpDelayMs: z.number().finite().min(0).max(160).optional(),
 });
 
 const ReloadCommandSchema = z.object({
