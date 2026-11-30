@@ -7,6 +7,8 @@ interface ImportMetaEnv {
   readonly VITE_MP_WS_URL?: string;
 }
 
+declare const __ASSET_VERSION__: string | undefined;
+
 interface ImportMeta {
   readonly env: ImportMetaEnv;
 }

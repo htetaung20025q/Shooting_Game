@@ -114,6 +114,8 @@ export class GameEngine {
     attackerFaction: FactionId;
     attackerCallsign: string;
     isPlayerAttacker: boolean;
+    forcedTargetPos?: THREE.Vector3;
+    remainingDist?: number;
   }> = [];
 
   // Autonomous Tactical Quadcopter Bomber Drones (deployed by BOTH factions so enemies also strike from the sky!)
@@ -161,6 +163,7 @@ export class GameEngine {
   private activeMode: GameModeId = 'SOLO_SKIRMISH';
   private isMultiplayer = false;
   private pointerLocked = false;
+  private pointerLockAcquiredAtMs = 0;
   private isFullMapOpen = false;
 
   // Player & Squad Warfare State
@@ -397,8 +400,7 @@ export class GameEngine {
           this.matchTimerSec = durationSec;
           this.viewModel.setFaction(localTeam);
           this.player.resetAt([spawnX, spawnY, spawnZ], this.physics);
-          this.fpCamera.yaw = spawnYaw;
-          this.fpCamera.pitch = 0;
+          this.fpCamera.setOrientation(spawnYaw, 0);
           this.screenState = 'IN_GAME';
           this.viewModel.rig.visible = true;
           void this.audio.unlockAndInit();
@@ -437,12 +439,68 @@ export class GameEngine {
         },
         onRemoteShotFx: (fx) => {
           const wCfg = WEAPON_REGISTRY[fx.weaponId];
-          this.mapRenderer.spawnTracer(fx.origin, fx.endPoint);
           if (wCfg) {
             this.audio.play3D(
               wCfg.audioFire as Parameters<SpatialAudioEngine['play2D']>[0],
               fx.origin,
-              0.82
+              wCfg.isRocketLauncher ? 1.05 : 0.82
+            );
+          }
+
+          // Explosive ordnance (RPG-7, M79 40mm Grenade, UAV Drone Bomber) -> 3D flying projectile + full fireball explosion!
+          if (fx.isExplosive || wCfg?.isRocketLauncher) {
+            const dist = fx.origin.distanceTo(fx.endPoint);
+            if (fx.weaponId === 'drone_bomber' || dist < 6.0) {
+              const upNormal = new THREE.Vector3(0, 1, 0);
+              this.detonateExplosiveOrdnance(
+                fx.weaponId,
+                fx.endPoint,
+                upNormal,
+                null,
+                fx.team,
+                'HOSTILE',
+                false
+              );
+            } else {
+              const dir = fx.endPoint.clone().sub(fx.origin).normalize();
+              const isGrenade = wCfg?.projectileType === 'GRENADE';
+              this.spawnOrdnanceProjectile(
+                fx.weaponId,
+                isGrenade,
+                fx.origin.clone().addScaledVector(dir, 0.55),
+                dir,
+                fx.team,
+                'HOSTILE',
+                false,
+                fx.endPoint.clone()
+              );
+            }
+            return;
+          }
+
+          this.mapRenderer.spawnTracer(fx.origin, fx.endPoint);
+          // Render bullet impact sparks/decals & 3D impact sound for enemy/allied gunfire
+          const worldCheck = this.physics.castWorldRay(
+            fx.origin,
+            fx.dir,
+            fx.origin.distanceTo(fx.endPoint) + 1.5
+          );
+          if (worldCheck) {
+            this.mapRenderer.spawnBulletDecal(
+              worldCheck.point,
+              worldCheck.normal,
+              worldCheck.surfaceType
+            );
+            this.audio.play3D(
+              worldCheck.surfaceType === 'metal' ? 'impact_metal' : 'impact_concrete',
+              worldCheck.point,
+              0.46
+            );
+          } else {
+            this.mapRenderer.spawnBulletDecal(
+              fx.endPoint,
+              fx.dir.clone().negate(),
+              'dirt'
             );
           }
         },
@@ -485,8 +543,7 @@ export class GameEngine {
         },
         onPlayerRespawned: (pos, yaw) => {
           this.player.resetAt([pos.x, pos.y, pos.z], this.physics);
-          this.fpCamera.yaw = yaw;
-          this.fpCamera.pitch = 0;
+          this.fpCamera.setOrientation(yaw, 0);
           this.health = this.maxHealth;
           this.respawnCountdown = 0;
           this.weapons.refillAllAmmo();
@@ -714,11 +771,14 @@ export class GameEngine {
 
   public applyTouchLook(dx: number, dy: number): void {
     if (this.screenState !== 'IN_GAME' || this.isFullMapOpen) return;
+    const adsBlend = this.viewModel?.adsBlend ?? 0;
     this.fpCamera.consumeMouseLook(
-      dx * 1.35,
-      dy * 1.15,
+      dx * 1.45,
+      dy * 1.25,
       this.settings,
-      this.viewModel?.adsBlend > 0.5
+      adsBlend > 0.5,
+      adsBlend,
+      this.camera?.fov
     );
   }
 
@@ -803,6 +863,9 @@ export class GameEngine {
   private onPointerLockChange = (): void => {
     const wasLocked = this.pointerLocked;
     this.pointerLocked = document.pointerLockElement === this.canvasEl;
+    if (!wasLocked && this.pointerLocked) {
+      this.pointerLockAcquiredAtMs = performance.now();
+    }
     if (
       wasLocked &&
       !this.pointerLocked &&
@@ -836,9 +899,26 @@ export class GameEngine {
     if (this.isTouchActive) return;
     if (this.canvasEl && document.pointerLockElement !== this.canvasEl) {
       try {
-        void this.canvasEl.requestPointerLock();
+        // Request raw unadjusted mouse movement (disables OS mouse acceleration for smooth FPS aiming)
+        const lockEl = this.canvasEl as HTMLCanvasElement & {
+          requestPointerLock(options?: { unadjustedMovement?: boolean }): Promise<void> | void;
+        };
+        const result = lockEl.requestPointerLock({ unadjustedMovement: true });
+        if (result && typeof (result as Promise<void>).catch === 'function') {
+          void (result as Promise<void>).catch(() => {
+            try {
+              void this.canvasEl?.requestPointerLock();
+            } catch {
+              // Headless browser fallback
+            }
+          });
+        }
       } catch {
-        // Headless browser fallback
+        try {
+          void this.canvasEl.requestPointerLock();
+        } catch {
+          // Headless browser fallback
+        }
       }
     }
   }
@@ -1067,11 +1147,16 @@ export class GameEngine {
 
   private onMouseMove = (e: MouseEvent): void => {
     if (this.screenState !== 'IN_GAME' || !this.pointerLocked) return;
+    // Ignore bogus browser jump deltas fired immediately when pointer lock engages
+    if (performance.now() - this.pointerLockAcquiredAtMs < 35) return;
+    const adsBlend = this.viewModel?.adsBlend ?? 0;
     this.fpCamera.consumeMouseLook(
       e.movementX,
       e.movementY,
       this.settings,
-      this.viewModel?.adsBlend > 0.5
+      adsBlend > 0.5,
+      adsBlend,
+      this.camera?.fov
     );
   };
 
@@ -1753,12 +1838,32 @@ export class GameEngine {
     // Playable Tactical Quadcopter Bomber Drone Launch!
     if (cfg.id === 'drone_bomber' && rays.length > 0) {
       if (this.isPrivateColyseusMp) {
+        this.flushPrivateMpMoveInput(false);
         this.colyseusMp.sendFireCommand(
           this.fpCamera.yaw,
           this.fpCamera.pitch,
           this.viewModel.adsBlend > 0.5,
           cfg.id
         );
+        const worldHit = this.physics.castWorldRay(eyeOrigin, rays[0].direction, cfg.maxRangeMeters);
+        const maxDist = worldHit ? worldHit.distance : cfg.maxRangeMeters;
+        const remHit = this.colyseusMp.raycastRemotePlayers(eyeOrigin, rays[0].direction, maxDist);
+        const strikePt = remHit
+          ? remHit.point
+          : worldHit
+            ? worldHit.point
+            : eyeOrigin.clone().addScaledVector(rays[0].direction, 55);
+        const strikeNormal = worldHit && !remHit ? worldHit.normal : new THREE.Vector3(0, 1, 0);
+        this.detonateExplosiveOrdnance(
+          cfg.id,
+          strikePt,
+          strikeNormal,
+          null,
+          this.playerFaction,
+          this.localCallsign,
+          true
+        );
+        this.emitSnapshot();
       } else if (this.isMultiplayer) {
         this.netClient.sendFireEvent(
           eyeOrigin,
@@ -1791,12 +1896,14 @@ export class GameEngine {
         true
       );
       if (this.isPrivateColyseusMp) {
+        this.flushPrivateMpMoveInput(false);
         this.colyseusMp.sendFireCommand(
           this.fpCamera.yaw,
           this.fpCamera.pitch,
           this.viewModel.adsBlend > 0.5,
           cfg.id
         );
+        this.emitSnapshot();
       } else if (this.isMultiplayer) {
         this.netClient.sendFireEvent(eyeOrigin, dir, cfg.id, this.viewModel.adsBlend > 0.5);
       }
@@ -2137,22 +2244,26 @@ export class GameEngine {
     dir: THREE.Vector3,
     attackerFaction: FactionId,
     attackerCallsign: string,
-    isPlayerAttacker: boolean
+    isPlayerAttacker: boolean,
+    forcedTargetPos?: THREE.Vector3
   ): void {
     const group = this.mapRenderer.createRocketProjectileGroup(isGrenade);
     group.position.copy(startPos);
     group.lookAt(startPos.clone().add(dir));
+    const speed = forcedTargetPos ? (isGrenade ? 72.0 : 95.0) : isGrenade ? 46.0 : 68.0;
     this.activeRockets.push({
       weaponId,
       isGrenade,
       group,
       pos: startPos.clone(),
-      vel: dir.clone().multiplyScalar(isGrenade ? 46.0 : 68.0),
+      vel: dir.clone().multiplyScalar(speed),
       age: 0,
       smokeTimer: 0,
       attackerFaction,
       attackerCallsign,
       isPlayerAttacker,
+      forcedTargetPos,
+      remainingDist: forcedTargetPos ? startPos.distanceTo(forcedTargetPos) : undefined,
     });
   }
 
@@ -2531,6 +2642,41 @@ export class GameEngine {
         continue;
       }
 
+      // Authoritative remote MP rocket/grenade flies straight to server blast coordinates & ALWAYS detonates visibly
+      if (r.forcedTargetPos && r.remainingDist !== undefined) {
+        const stepVec = r.vel.clone().multiplyScalar(dt);
+        const stepDist = stepVec.length();
+        const stepDir = stepVec.clone().divideScalar(Math.max(stepDist, 1e-5));
+        r.remainingDist -= stepDist;
+
+        if (r.remainingDist <= 0.45) {
+          this.detonateExplosiveOrdnance(
+            r.weaponId,
+            r.forcedTargetPos,
+            new THREE.Vector3(0, 1, 0),
+            null,
+            r.attackerFaction,
+            r.attackerCallsign,
+            false
+          );
+          this.mapRenderer.removeRocketProjectileGroup(r.group);
+          this.activeRockets.splice(i, 1);
+          continue;
+        }
+
+        r.pos.add(stepVec);
+        r.group.position.copy(r.pos);
+        r.group.lookAt(r.forcedTargetPos);
+        r.smokeTimer += dt;
+        const puffInterval = r.isGrenade ? 0.045 : 0.018;
+        if (r.smokeTimer >= puffInterval) {
+          r.smokeTimer = 0;
+          this.mapRenderer.spawnRocketSmokePuff(r.pos.clone(), r.isGrenade ? 0.24 : 0.45);
+        }
+        void stepDir;
+        continue;
+      }
+
       if (r.isGrenade) {
         r.vel.y -= 13.5 * dt;
       } else {
@@ -2549,7 +2695,13 @@ export class GameEngine {
       let impactPoint: THREE.Vector3 | null = worldHit ? worldHit.point : null;
       let impactNormal: THREE.Vector3 = worldHit ? worldHit.normal : new THREE.Vector3(0, 1, 0);
 
-      if (!this.isMultiplayer && !impactPoint) {
+      if (this.isPrivateColyseusMp && !impactPoint) {
+        const remHit = this.colyseusMp.raycastRemotePlayers(r.pos, stepDir, stepDist + 0.4);
+        if (remHit) {
+          impactPoint = remHit.point;
+          impactNormal = stepDir.clone().negate();
+        }
+      } else if (!this.isMultiplayer && !impactPoint) {
         if (this.activeMode === 'CAMPAIGN_MISSION' && this.missionManager) {
           for (const u of this.missionManager.enemyAI.units) {
             if (u.fsm.state === 'DEFEATED' || u.faction === r.attackerFaction) continue;
@@ -2641,27 +2793,29 @@ export class GameEngine {
       this.fpCamera.triggerLandingImpulse(12.0 * shakeScale);
     }
 
-    // Universal Explosion: Blow up ANY car, APC, truck, container, bunker, tent, crate, or barrel in blast radius!
-    if (directPropId) {
-      this.damageDestructibleProp(
-        directPropId,
-        maxDmg * 1.35,
-        attackerFaction,
-        attackerCallsign,
-        isPlayerAttacker
-      );
-    }
-    for (const p of this.mapDef.props) {
-      if (!p.destructible) continue;
-      const pPos = new THREE.Vector3(p.pos[0], p.pos[1], p.pos[2]);
-      if (pPos.distanceTo(impactPoint) <= radius * 0.95) {
+    // Universal Explosion: Blow up destructible props in solo/campaign (keep static colliders synced in authoritative MP)
+    if (!this.isPrivateColyseusMp) {
+      if (directPropId) {
         this.damageDestructibleProp(
-          p.id,
-          maxDmg * 1.25,
+          directPropId,
+          maxDmg * 1.35,
           attackerFaction,
           attackerCallsign,
           isPlayerAttacker
         );
+      }
+      for (const p of this.mapDef.props) {
+        if (!p.destructible) continue;
+        const pPos = new THREE.Vector3(p.pos[0], p.pos[1], p.pos[2]);
+        if (pPos.distanceTo(impactPoint) <= radius * 0.95) {
+          this.damageDestructibleProp(
+            p.id,
+            maxDmg * 1.25,
+            attackerFaction,
+            attackerCallsign,
+            isPlayerAttacker
+          );
+        }
       }
     }
 

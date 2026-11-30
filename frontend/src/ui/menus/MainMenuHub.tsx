@@ -323,7 +323,7 @@ export const SettingsModal: React.FC<{
             </label>
             <input
               type="range"
-              min={0.2}
+              min={0.1}
               max={3.0}
               step={0.05}
               value={draft.mouseSensitivity}
@@ -337,8 +337,8 @@ export const SettingsModal: React.FC<{
             </label>
             <input
               type="range"
-              min={0.25}
-              max={1.0}
+              min={0.2}
+              max={1.2}
               step={0.05}
               value={draft.adsSensitivityMultiplier}
               onChange={(e) => apply({ adsSensitivityMultiplier: Number(e.target.value) })}

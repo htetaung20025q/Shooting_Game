@@ -15,6 +15,13 @@ export type PbrSurfaceName =
   | 'forest_floor'
   | 'human_warface';
 
+function withAssetVersion(url: string): string {
+  const ver = typeof __ASSET_VERSION__ === 'string' ? __ASSET_VERSION__ : '';
+  if (!ver) return url;
+  const sep = url.includes('?') ? '&' : '?';
+  return `${url}${sep}v=${encodeURIComponent(ver)}`;
+}
+
 export class AssetRegistry {
   private readonly gltfLoader = new GLTFLoader();
   private readonly texLoader = new THREE.TextureLoader();
@@ -110,7 +117,7 @@ export class AssetRegistry {
 
     await Promise.all([
       ...modelPaths.map(async (p) => {
-        const gltf = await this.gltfLoader.loadAsync(p);
+        const gltf = await this.gltfLoader.loadAsync(withAssetVersion(p));
         gltf.scene.traverse((obj) => {
           if (obj instanceof THREE.Mesh) {
             obj.castShadow = true;
@@ -121,9 +128,9 @@ export class AssetRegistry {
       }),
       ...surfaces.map(async (surf) => {
         const [albedo, normal, roughness] = await Promise.all([
-          this.texLoader.loadAsync(`/assets/textures/${surf}_albedo.png`),
-          this.texLoader.loadAsync(`/assets/textures/${surf}_normal.png`),
-          this.texLoader.loadAsync(`/assets/textures/${surf}_roughness.png`),
+          this.texLoader.loadAsync(withAssetVersion(`/assets/textures/${surf}_albedo.png`)),
+          this.texLoader.loadAsync(withAssetVersion(`/assets/textures/${surf}_normal.png`)),
+          this.texLoader.loadAsync(withAssetVersion(`/assets/textures/${surf}_roughness.png`)),
         ]);
         albedo.colorSpace = THREE.SRGBColorSpace;
         for (const t of [albedo, normal, roughness]) {
@@ -144,13 +151,13 @@ export class AssetRegistry {
         this.materials.set(surf, mat);
       }),
       ...decalFiles.map(async ([key, url]) => {
-        const tex = await this.texLoader.loadAsync(url);
+        const tex = await this.texLoader.loadAsync(withAssetVersion(url));
         tex.colorSpace = THREE.SRGBColorSpace;
         tex.anisotropy = anisotropy;
         this.decalTextures.set(key, tex);
       }),
       ...flagFiles.map(async ([factionKey, url]) => {
-        const tex = await this.texLoader.loadAsync(url);
+        const tex = await this.texLoader.loadAsync(withAssetVersion(url));
         tex.colorSpace = THREE.SRGBColorSpace;
         tex.wrapS = THREE.ClampToEdgeWrapping;
         tex.wrapT = THREE.ClampToEdgeWrapping;

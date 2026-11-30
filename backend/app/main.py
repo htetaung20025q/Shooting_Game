@@ -103,7 +103,13 @@ if _static_root and (_static_root / "index.html").is_file():
         requested = (_static_root / full_path).resolve()
         if full_path and requested.is_relative_to(_static_root) and requested.is_file():
             headers: dict[str, str] = {}
-            if full_path.startswith("assets/"):
+            if (
+                full_path.startswith("assets/models/")
+                or full_path.startswith("assets/textures/")
+                or full_path.startswith("assets/audio/")
+            ):
+                headers["Cache-Control"] = "public, no-cache"
+            elif full_path.startswith("assets/"):
                 headers["Cache-Control"] = "public, max-age=2592000, immutable"
             elif full_path in {"sw.js", "manifest.webmanifest"}:
                 headers["Cache-Control"] = "no-cache"

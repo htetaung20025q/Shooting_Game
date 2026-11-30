@@ -153,7 +153,9 @@ export interface ColyseusCallbacks {
   onRemoteShotFx: (fx: {
     eventId: number;
     attackerId: string;
+    team: TeamSide;
     weaponId: WeaponId;
+    isExplosive: boolean;
     origin: THREE.Vector3;
     dir: THREE.Vector3;
     endPoint: THREE.Vector3;
@@ -493,7 +495,9 @@ export class ColyseusMultiplayerManager {
       (pkt: {
         eventId: number;
         attackerId: string;
+        team?: TeamSide;
         weaponId: WeaponId;
+        isExplosive?: boolean;
         origin: [number, number, number];
         dir: [number, number, number];
         endPoint: [number, number, number];
@@ -511,7 +515,9 @@ export class ColyseusMultiplayerManager {
         this.callbacks.onRemoteShotFx({
           eventId: pkt.eventId,
           attackerId: pkt.attackerId,
+          team: pkt.team ?? shooterSlot?.team ?? 'TATMADAW',
           weaponId: pkt.weaponId,
+          isExplosive: Boolean(pkt.isExplosive ?? SHARED_WEAPON_SPECS[pkt.weaponId]?.isRocketLauncher),
           origin: this.tmpVecA.clone(),
           dir: this.tmpVecB.clone(),
           endPoint: this.tmpVecC.clone(),

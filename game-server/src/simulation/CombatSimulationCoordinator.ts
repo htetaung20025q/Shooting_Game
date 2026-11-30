@@ -202,6 +202,14 @@ export class CombatSimulationCoordinator {
       spec.maxRangeMeters
     );
 
+    // For explosive ordnance (RPG-7, M79, Drone Bomber), detonate on direct player hits too!
+    if (spec.isRocketLauncher) {
+      const directHit = this.hitDetection.raycastPlayers(origin, centerDir, worldRayDist, enemyTargets);
+      if (directHit && directHit.distance < worldRayDist) {
+        worldRayDist = directHit.distance;
+      }
+    }
+
     const fxEndPoint: Vec3 = {
       x: origin.x + centerDir.x * worldRayDist,
       y: origin.y + centerDir.y * worldRayDist,
@@ -213,6 +221,7 @@ export class CombatSimulationCoordinator {
       attackerId: attacker.playerId,
       team: attacker.team,
       weaponId: cmd.weaponId,
+      isExplosive: Boolean(spec.isRocketLauncher),
       origin: [origin.x, origin.y, origin.z],
       dir: [centerDir.x, centerDir.y, centerDir.z],
       endPoint: [fxEndPoint.x, fxEndPoint.y, fxEndPoint.z],

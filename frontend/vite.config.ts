@@ -1,8 +1,16 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 
+const assetVersion =
+  process.env.RAILWAY_GIT_COMMIT_SHA?.slice(0, 10) ||
+  process.env.GITHUB_SHA?.slice(0, 10) ||
+  String(Date.now());
+
 export default defineConfig({
   plugins: [react()],
+  define: {
+    __ASSET_VERSION__: JSON.stringify(assetVersion),
+  },
   server: {
     host: '0.0.0.0',
     port: 5173,

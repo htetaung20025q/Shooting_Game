@@ -1,9 +1,17 @@
 import * as THREE from 'three';
 import type { GameSettings } from '../../contracts/game.contracts';
 
+const BASE_RAD_PER_PX = 0.00145;
+const MAX_EVENT_DELTA_PX = 160;
+const RENDER_SMOOTH_LAMBDA = 72; // Ultra-fast micro-smoothing: eliminates 125Hz polling judder with <15ms settling
+
 export class FirstPersonCamera {
   public yaw = 0;
   public pitch = 0;
+
+  private renderYaw = 0;
+  private renderPitch = 0;
+  private renderInitialized = false;
 
   private recoilPitchOffset = 0;
   private recoilYawOffset = 0;
@@ -22,24 +30,66 @@ export class FirstPersonCamera {
   public lastMouseDeltaX = 0;
   public lastMouseDeltaY = 0;
 
+  public setOrientation(yaw: number, pitch = 0): void {
+    const clampedPitch = THREE.MathUtils.clamp(pitch, -Math.PI * 0.485, Math.PI * 0.485);
+    this.yaw = yaw;
+    this.pitch = clampedPitch;
+    this.renderYaw = yaw;
+    this.renderPitch = clampedPitch;
+    this.renderInitialized = true;
+    this.recoilPitchOffset = 0;
+    this.recoilYawOffset = 0;
+    this.recoilPitchVel = 0;
+    this.recoilYawVel = 0;
+    this.lastMouseDeltaX = 0;
+    this.lastMouseDeltaY = 0;
+  }
+
   public consumeMouseLook(
     dx: number,
     dy: number,
     settings: GameSettings,
-    isAds: boolean
+    isAds: boolean,
+    adsBlend?: number,
+    currentFovDeg?: number
   ): void {
-    const baseRadPerPx = 0.0021 * settings.mouseSensitivity;
-    const scale = isAds ? baseRadPerPx * settings.adsSensitivityMultiplier : baseRadPerPx;
+    if (!Number.isFinite(dx) || !Number.isFinite(dy)) return;
+    // Reject browser PointerLock glitch spikes (e.g., Chromium/Linux sudden +/-400px jump frames)
+    const clampedDx = THREE.MathUtils.clamp(dx, -MAX_EVENT_DELTA_PX, MAX_EVENT_DELTA_PX);
+    const clampedDy = THREE.MathUtils.clamp(dy, -MAX_EVENT_DELTA_PX, MAX_EVENT_DELTA_PX);
+
+    const effectiveAdsBlend =
+      adsBlend !== undefined ? THREE.MathUtils.clamp(adsBlend, 0, 1) : isAds ? 1 : 0;
+
+    // Continuous FOV-proportional scaling keeps sniper scopes & red dots smooth and consistent
+    let fovScale = 1.0;
+    if (currentFovDeg !== undefined && Number.isFinite(currentFovDeg) && currentFovDeg > 5) {
+      const baseTan = Math.tan(THREE.MathUtils.degToRad(settings.fov * 0.5));
+      const curTan = Math.tan(THREE.MathUtils.degToRad(currentFovDeg * 0.5));
+      if (baseTan > 1e-4) {
+        fovScale = THREE.MathUtils.clamp(curTan / baseTan, 0.16, 1.25);
+      }
+    }
+
+    const adsMult = THREE.MathUtils.lerp(1.0, settings.adsSensitivityMultiplier, effectiveAdsBlend);
+    const scale = BASE_RAD_PER_PX * settings.mouseSensitivity * adsMult * fovScale;
     const ySign = settings.invertY ? 1 : -1;
 
-    this.yaw -= dx * scale;
+    this.yaw -= clampedDx * scale;
     this.pitch = THREE.MathUtils.clamp(
-      this.pitch + dy * scale * ySign,
+      this.pitch + clampedDy * scale * ySign,
       -Math.PI * 0.485,
       Math.PI * 0.485
     );
-    this.lastMouseDeltaX = dx;
-    this.lastMouseDeltaY = dy;
+    if (!this.renderInitialized) {
+      this.renderYaw = this.yaw;
+      this.renderPitch = this.pitch;
+      this.renderInitialized = true;
+    }
+
+    // Accumulate sub-frame deltas for smooth weapon sway on 500–1000 Hz gaming mice
+    this.lastMouseDeltaX = THREE.MathUtils.clamp(this.lastMouseDeltaX + clampedDx * 0.55, -60, 60);
+    this.lastMouseDeltaY = THREE.MathUtils.clamp(this.lastMouseDeltaY + clampedDy * 0.55, -60, 60);
   }
 
   public applyWeaponRecoil(pitchDeg: number, yawDegSigned: number): void {
@@ -69,6 +119,19 @@ export class FirstPersonCamera {
     baseFov: number,
     adsFov: number
   ): void {
+    if (!this.renderInitialized) {
+      this.renderYaw = this.yaw;
+      this.renderPitch = this.pitch;
+      this.renderInitialized = true;
+    } else if (Math.abs(this.yaw - this.renderYaw) > 1.2 || Math.abs(this.pitch - this.renderPitch) > 1.2) {
+      // Snap cleanly on programmatic teleport/spawn yaw changes
+      this.renderYaw = this.yaw;
+      this.renderPitch = this.pitch;
+    } else {
+      this.renderYaw = THREE.MathUtils.damp(this.renderYaw, this.yaw, RENDER_SMOOTH_LAMBDA, dt);
+      this.renderPitch = THREE.MathUtils.damp(this.renderPitch, this.pitch, RENDER_SMOOTH_LAMBDA, dt);
+    }
+
     // 1. Damped Spring Recoil Simulation
     this.recoilPitchOffset += this.recoilPitchVel * dt;
     this.recoilYawOffset += this.recoilYawVel * dt;
@@ -89,7 +152,6 @@ export class FirstPersonCamera {
       this.bobPhase += dt * freq * Math.min(1.22, horizontalSpeed / 5.2);
       const ampScale = isAds ? 0.14 : isSprinting ? 1.28 : 0.76;
       const lateralStep = Math.sin(this.bobPhase * 0.5);
-      // Natural heel-strike dip + smooth mid-stance rise
       const verticalStep = Math.pow(Math.abs(Math.sin(this.bobPhase * 0.5)), 0.78) * 2 - 1;
       this.bobOffset.set(
         lateralStep * 0.024 * ampScale,
@@ -115,11 +177,11 @@ export class FirstPersonCamera {
 
     // 5. Apply Final Camera Transform (YXZ Euler Order for FPS)
     const finalPitch = THREE.MathUtils.clamp(
-      this.pitch + this.recoilPitchOffset,
+      this.renderPitch + this.recoilPitchOffset,
       -Math.PI * 0.49,
       Math.PI * 0.49
     );
-    const finalYaw = this.yaw + this.recoilYawOffset;
+    const finalYaw = this.renderYaw + this.recoilYawOffset;
     camera.rotation.order = 'YXZ';
     camera.rotation.set(finalPitch, finalYaw, this.damageRoll + this.strideRoll);
 
