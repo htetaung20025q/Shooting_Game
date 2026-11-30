@@ -314,11 +314,16 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({ hud, m
             <span className="text-text-muted text-[10px]">/{hud.ammoReserve}</span>
           </div>
           {(
-            [
-              { slot: 0 as const, id: hud.primaryWeaponId, tag: '1' },
-              { slot: 1 as const, id: hud.secondaryWeaponId, tag: '2' },
-              { slot: 2 as const, id: hud.heavyWeaponId, tag: '3' },
-            ] as const
+            hud.isHeavySlotRestricted
+              ? ([
+                  { slot: 0 as const, id: hud.primaryWeaponId, tag: '1' },
+                  { slot: 1 as const, id: hud.secondaryWeaponId, tag: '2' },
+                ] as const)
+              : ([
+                  { slot: 0 as const, id: hud.primaryWeaponId, tag: '1' },
+                  { slot: 1 as const, id: hud.secondaryWeaponId, tag: '2' },
+                  { slot: 2 as const, id: hud.heavyWeaponId, tag: '3' },
+                ] as const)
           ).map((s) => (
             <button
               key={s.tag}

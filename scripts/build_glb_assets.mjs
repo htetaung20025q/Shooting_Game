@@ -1672,6 +1672,235 @@ function buildGlock19Pistol() {
   s.writeGlb(path.join(MODELS_DIR, 'glock19_pistol.glb'));
 }
 
+function buildSCARHBattleRifle() {
+  // FN SCAR-H 7.62x51mm NATO Battle Rifle in Flat Dark Earth (FDE) w/ Folding Boot Stock & Elcan Optic
+  const s = new GlbSceneBuilder();
+  const m = createWeaponMaterials(s);
+
+  const fde = new MeshPartBuilder();
+  const polymer = new MeshPartBuilder();
+  const metal = new MeshPartBuilder();
+  const steel = new MeshPartBuilder();
+  const glass = new MeshPartBuilder();
+  const reticle = new MeshPartBuilder();
+
+  // Monolithic FDE Upper Receiver & Continuous Top Picatinny Rail
+  fde.addChamferBox(0, 0.028, -0.11, 0.044, 0.046, 0.36, 0.004);
+  metal.addChamferBox(0, 0.055, -0.10, 0.022, 0.010, 0.34, 0.0015);
+  // Polymer Lower Receiver + Magwell
+  polymer.addChamferBox(0, -0.008, 0.01, 0.040, 0.036, 0.16, 0.004);
+  polymer.addChamferBox(0, -0.032, -0.048, 0.036, 0.038, 0.068, 0.003);
+  // Side Quad Rails & Angled Tactical Foregrip
+  metal.addChamferBox(-0.026, 0.020, -0.21, 0.010, 0.018, 0.14, 0.001);
+  metal.addChamferBox(0.026, 0.020, -0.21, 0.010, 0.018, 0.14, 0.001);
+  polymer.addChamferBox(0, -0.030, -0.21, 0.028, 0.052, 0.036, 0.004, 0.14, 0, 0);
+  // Heavy Fluted Barrel + Gas Block + Tri-Prong Flash Hider
+  steel.addCylinder(0, 0.020, -0.37, 0.012, 0.012, 0.32, 20, 'z', 0.62);
+  metal.addChamferBox(0, 0.026, -0.31, 0.026, 0.030, 0.042, 0.003);
+  steel.addCylinder(0, 0.020, -0.545, 0.0145, 0.0145, 0.045, 16, 'z', 0.68);
+  // Pistol Grip & SCAR FDE Boot Stock
+  polymer.addChamferBox(0, -0.074, 0.068, 0.033, 0.094, 0.042, 0.005, 0.27, 0, 0);
+  polymer.addChamferBox(0, -0.044, 0.022, 0.014, 0.006, 0.048, 0.0015);
+  fde.addChamferBox(0, 0.022, 0.175, 0.042, 0.062, 0.19, 0.006);
+  fde.addChamferBox(0, -0.002, 0.258, 0.044, 0.118, 0.075, 0.005);
+  polymer.addChamferBox(0, -0.006, 0.302, 0.046, 0.122, 0.020, 0.004);
+  // Compact Battle Red-Dot + Magnifier Mount (centered at Y = 0.082)
+  metal.addChamferBox(0, 0.064, -0.02, 0.036, 0.016, 0.095, 0.003);
+  metal.addCylinder(0, 0.082, -0.02, 0.020, 0.022, 0.088, 22, 'z', 0.72);
+  glass.addCylinder(0, 0.082, -0.060, 0.016, 0.016, 0.003, 18, 'z');
+  reticle.addCylinder(0, 0.082, -0.056, 0.0014, 0.0014, 0.002, 10, 'z');
+
+  const bolt = new MeshPartBuilder();
+  bolt.addChamferBox(0.024, 0.026, -0.01, 0.012, 0.016, 0.056, 0.001);
+  bolt.addChamferBox(-0.032, 0.028, -0.09, 0.028, 0.011, 0.016, 0.002);
+
+  const mag = new MeshPartBuilder();
+  mag.addChamferBox(0, -0.066, -0.048, 0.029, 0.145, 0.066, 0.003, 0.06, 0, 0);
+  const brass = new MeshPartBuilder();
+  brass.addCylinder(0, -0.006, -0.048, 0.006, 0.006, 0.052, 10, 'z');
+
+  const trig = new MeshPartBuilder();
+  trig.addChamferBox(0, -0.030, 0.025, 0.006, 0.022, 0.008, 0.001, 0.25, 0, 0);
+
+  const boltIdx = s.addNode('SlideOrBolt', [{ part: bolt, material: m.chromeBolt }], { isRoot: false });
+  const magIdx = s.addNode('Magazine', [
+    { part: mag, material: m.fdeTan },
+    { part: brass, material: m.brass },
+  ], { isRoot: false });
+  const trigIdx = s.addNode('Trigger', [{ part: trig, material: m.darkSteel }], { isRoot: false });
+  const muzzleIdx = s.addNode('Muzzle', [], { translation: [0, 0.020, -0.57], isRoot: false });
+  const adsIdx = s.addNode('ADS_Anchor', [], { translation: [0, 0.082, 0.13], isRoot: false });
+
+  s.addNode('Receiver', [
+    { part: fde, material: m.fdeTan },
+    { part: polymer, material: m.polymer },
+    { part: metal, material: m.gunmetal },
+    { part: steel, material: m.darkSteel },
+    { part: glass, material: m.opticGlass },
+    { part: reticle, material: m.reticleGlow },
+  ], { children: [boltIdx, magIdx, trigIdx, muzzleIdx, adsIdx] });
+
+  s.writeGlb(path.join(MODELS_DIR, 'scar_h_battle.glb'));
+}
+
+function buildVectorKrissSMG() {
+  // KRISS Vector Super-V CQB .45 ACP SMG with Low-Bore Shroud & Extended Magazine
+  const s = new GlbSceneBuilder();
+  const m = createWeaponMaterials(s);
+
+  const poly = new MeshPartBuilder();
+  const fde = new MeshPartBuilder();
+  const metal = new MeshPartBuilder();
+  const steel = new MeshPartBuilder();
+  const glass = new MeshPartBuilder();
+  const reticle = new MeshPartBuilder();
+
+  // Signature Vector Low-Bore Monolithic Chassis
+  poly.addChamferBox(0, 0.020, -0.055, 0.038, 0.042, 0.245, 0.004);
+  fde.addChamferBox(0, -0.026, -0.105, 0.036, 0.068, 0.135, 0.004, -0.14, 0, 0);
+  // Barrel & Compact Flash Suppressor
+  steel.addCylinder(0, 0.004, -0.225, 0.014, 0.014, 0.115, 18, 'z', 0.65);
+  metal.addCylinder(0, 0.004, -0.295, 0.018, 0.018, 0.068, 18, 'z', 0.72);
+  // Pistol Grip & Compact Folding Stock
+  poly.addChamferBox(0, -0.066, 0.048, 0.032, 0.088, 0.040, 0.004, 0.24, 0, 0);
+  poly.addChamferBox(0, -0.036, 0.010, 0.014, 0.006, 0.044, 0.0015);
+  metal.addChamferBox(0, 0.018, 0.148, 0.022, 0.024, 0.165, 0.003);
+  poly.addChamferBox(0, -0.004, 0.232, 0.034, 0.108, 0.024, 0.004);
+  // Micro Reflex Optic (Y = 0.064)
+  metal.addChamferBox(0, 0.048, -0.04, 0.032, 0.016, 0.054, 0.002);
+  metal.addChamferBox(0, 0.064, -0.04, 0.030, 0.024, 0.036, 0.002);
+  glass.addChamferBox(0, 0.064, -0.04, 0.024, 0.018, 0.002, 0.0003);
+  reticle.addCylinder(0, 0.064, -0.041, 0.0013, 0.0013, 0.001, 10, 'z');
+
+  const bolt = new MeshPartBuilder();
+  bolt.addChamferBox(-0.022, 0.022, -0.06, 0.014, 0.012, 0.036, 0.001);
+
+  const mag = new MeshPartBuilder();
+  mag.addChamferBox(0, -0.095, -0.098, 0.026, 0.165, 0.036, 0.003, -0.22, 0, 0);
+
+  const trig = new MeshPartBuilder();
+  trig.addChamferBox(0, -0.024, 0.012, 0.005, 0.018, 0.007, 0.001, 0.24, 0, 0);
+
+  const boltIdx = s.addNode('SlideOrBolt', [{ part: bolt, material: m.darkSteel }], { isRoot: false });
+  const magIdx = s.addNode('Magazine', [{ part: mag, material: m.polymer }], { isRoot: false });
+  const trigIdx = s.addNode('Trigger', [{ part: trig, material: m.darkSteel }], { isRoot: false });
+  const muzzleIdx = s.addNode('Muzzle', [], { translation: [0, 0.004, -0.335], isRoot: false });
+  const adsIdx = s.addNode('ADS_Anchor', [], { translation: [0, 0.064, 0.11], isRoot: false });
+
+  s.addNode('Receiver', [
+    { part: poly, material: m.polymer },
+    { part: fde, material: m.fdeTan },
+    { part: metal, material: m.gunmetal },
+    { part: steel, material: m.darkSteel },
+    { part: glass, material: m.opticGlass },
+    { part: reticle, material: m.reticleGlow },
+  ], { children: [boltIdx, magIdx, trigIdx, muzzleIdx, adsIdx] });
+
+  s.writeGlb(path.join(MODELS_DIR, 'vector_kriss_smg.glb'));
+}
+
+function buildSPAS12Shotgun() {
+  // Franchi SPAS-12 Combat Shotgun w/ Perforated Heatshield & Top-Folding Cage Stock
+  const s = new GlbSceneBuilder();
+  const m = createWeaponMaterials(s);
+
+  const receiver = new MeshPartBuilder();
+  const steel = new MeshPartBuilder();
+  const poly = new MeshPartBuilder();
+  const trit = new MeshPartBuilder();
+
+  // Steel Receiver + Over-Barrel Heatshield
+  receiver.addChamferBox(0, 0.015, -0.05, 0.042, 0.056, 0.22, 0.004);
+  steel.addChamferBox(0, 0.030, -0.28, 0.036, 0.028, 0.26, 0.004);
+  // Heavy 12G Barrel + Under-Barrel 8-Round Tube Magazine
+  steel.addCylinder(0, 0.024, -0.34, 0.014, 0.014, 0.44, 20, 'z', 0.65);
+  steel.addCylinder(0, -0.004, -0.32, 0.0125, 0.0125, 0.40, 18, 'z', 0.65);
+  // Ribbed Polymer Pump Forend
+  poly.addChamferBox(0, -0.010, -0.26, 0.044, 0.040, 0.16, 0.005);
+  // SPAS Pistol Grip & Top-Folded Metallic Wire Stock Hook
+  poly.addChamferBox(0, -0.066, 0.075, 0.034, 0.095, 0.042, 0.005, 0.30, 0, 0);
+  steel.addChamferBox(0, 0.052, 0.03, 0.036, 0.010, 0.24, 0.002);
+  steel.addChamferBox(0, 0.062, 0.155, 0.038, 0.042, 0.016, 0.002);
+  // Ghost-Ring Rear + High-Vis Tritium Front Sight (Y = 0.056)
+  receiver.addChamferBox(-0.007, 0.052, 0.02, 0.005, 0.012, 0.014, 0.001);
+  receiver.addChamferBox(0.007, 0.052, 0.02, 0.005, 0.012, 0.014, 0.001);
+  steel.addChamferBox(0, 0.052, -0.52, 0.006, 0.016, 0.014, 0.001);
+  trit.addCylinder(0, 0.056, -0.515, 0.002, 0.002, 0.002, 8, 'z');
+
+  const bolt = new MeshPartBuilder();
+  bolt.addChamferBox(0.021, 0.020, -0.04, 0.008, 0.015, 0.058, 0.001);
+
+  const shell = new MeshPartBuilder();
+  shell.addCylinder(0, -0.022, -0.04, 0.009, 0.009, 0.055, 12, 'z');
+
+  const trig = new MeshPartBuilder();
+  trig.addChamferBox(0, -0.026, 0.032, 0.006, 0.020, 0.008, 0.001, 0.25, 0, 0);
+
+  const boltIdx = s.addNode('SlideOrBolt', [{ part: bolt, material: m.chromeBolt }], { isRoot: false });
+  const magIdx = s.addNode('Magazine', [{ part: shell, material: m.brass }], { isRoot: false });
+  const trigIdx = s.addNode('Trigger', [{ part: trig, material: m.darkSteel }], { isRoot: false });
+  const muzzleIdx = s.addNode('Muzzle', [], { translation: [0, 0.024, -0.565], isRoot: false });
+  const adsIdx = s.addNode('ADS_Anchor', [], { translation: [0, 0.056, 0.14], isRoot: false });
+
+  s.addNode('Receiver', [
+    { part: receiver, material: m.gunmetal },
+    { part: steel, material: m.darkSteel },
+    { part: poly, material: m.polymer },
+    { part: trit, material: m.tritium },
+  ], { children: [boltIdx, magIdx, trigIdx, muzzleIdx, adsIdx] });
+
+  s.writeGlb(path.join(MODELS_DIR, 'spas12_shotgun.glb'));
+}
+
+function buildDesertEaglePistol() {
+  // Desert Eagle .50 AE Brushed Chrome & Black Grip Heavy Sidearm
+  const s = new GlbSceneBuilder();
+  const m = createWeaponMaterials(s);
+
+  const frame = new MeshPartBuilder();
+  const grip = new MeshPartBuilder();
+  const slide = new MeshPartBuilder();
+  const barrel = new MeshPartBuilder();
+  const trit = new MeshPartBuilder();
+
+  // Full-Length Dust Cover Frame & Rubber Wraparound Grip
+  frame.addChamferBox(0, -0.002, -0.045, 0.032, 0.022, 0.205, 0.0025);
+  grip.addChamferBox(0, -0.068, 0.028, 0.034, 0.112, 0.052, 0.005, 0.24, 0, 0);
+  frame.addChamferBox(0, -0.028, -0.022, 0.015, 0.006, 0.052, 0.001);
+  frame.addChamferBox(0, -0.017, -0.048, 0.015, 0.025, 0.006, 0.001);
+  // Iconic Triangular Fixed Barrel Shroud + Heavy Muzzle
+  barrel.addChamferBox(0, 0.022, -0.095, 0.031, 0.030, 0.115, 0.003);
+  barrel.addCylinder(0, 0.022, -0.148, 0.0095, 0.0095, 0.035, 16, 'z', 0.72);
+  // Brushed Chrome Reciprocating Rear Slide + Combat Sights (Y = 0.042)
+  slide.addChamferBox(0, 0.022, -0.008, 0.032, 0.029, 0.135, 0.003);
+  slide.addChamferBox(-0.006, 0.040, 0.045, 0.005, 0.009, 0.010, 0.0005);
+  slide.addChamferBox(0.006, 0.040, 0.045, 0.005, 0.009, 0.010, 0.0005);
+  barrel.addChamferBox(0, 0.040, -0.142, 0.004, 0.009, 0.011, 0.0005);
+  trit.addCylinder(0, 0.042, -0.137, 0.0018, 0.0018, 0.001, 8, 'z');
+
+  const mag = new MeshPartBuilder();
+  mag.addChamferBox(0, -0.072, 0.028, 0.024, 0.112, 0.040, 0.002, 0.24, 0, 0);
+  mag.addChamferBox(0, -0.128, 0.042, 0.033, 0.010, 0.054, 0.002, 0.24, 0, 0);
+
+  const trig = new MeshPartBuilder();
+  trig.addChamferBox(0, -0.016, -0.014, 0.005, 0.020, 0.007, 0.001, 0.22, 0, 0);
+
+  const slideIdx = s.addNode('SlideOrBolt', [{ part: slide, material: m.chromeBolt }], { isRoot: false });
+  const magIdx = s.addNode('Magazine', [{ part: mag, material: m.darkSteel }], { isRoot: false });
+  const trigIdx = s.addNode('Trigger', [{ part: trig, material: m.darkSteel }], { isRoot: false });
+  const muzzleIdx = s.addNode('Muzzle', [], { translation: [0, 0.022, -0.168], isRoot: false });
+  const adsIdx = s.addNode('ADS_Anchor', [], { translation: [0, 0.042, 0.14], isRoot: false });
+
+  s.addNode('Receiver', [
+    { part: frame, material: m.chromeBolt },
+    { part: barrel, material: m.chromeBolt },
+    { part: grip, material: m.polymer },
+    { part: trit, material: m.tritium },
+  ], { children: [slideIdx, magIdx, trigIdx, muzzleIdx, adsIdx] });
+
+  s.writeGlb(path.join(MODELS_DIR, 'deagle_50_pistol.glb'));
+}
+
 function buildSVDMarksman() {
   // Semi-Automatic SVD / Designated Marksman Sniper Rifle with PSO-1 Telescopic Optic
   const s = new GlbSceneBuilder();
@@ -4052,6 +4281,10 @@ buildSVDMarksman();
 buildM1014Shotgun();
 buildUSP45Pistol();
 buildGlock19Pistol();
+buildSCARHBattleRifle();
+buildVectorKrissSMG();
+buildSPAS12Shotgun();
+buildDesertEaglePistol();
 buildRPG7LauncherAndRocket();
 buildM79GrenadeLauncher();
 buildTacticalBomberDroneAssets();

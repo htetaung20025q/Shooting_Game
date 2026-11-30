@@ -888,10 +888,13 @@ export const TacticalHud: React.FC = () => {
                 2
               </span>
               <span
+                title={hud.isHeavySlotRestricted ? 'Launchers disabled in 1v1 Duel' : undefined}
                 className={`px-1.5 py-0.5 rounded-xs border ${
-                  hud.activeWeaponId === hud.heavyWeaponId
-                    ? 'bg-accent-muted border-accent text-accent font-bold'
-                    : 'bg-bg-elevated/75 border-surface-border text-text-muted'
+                  hud.isHeavySlotRestricted
+                    ? 'bg-bg-elevated/35 border-surface-border text-text-muted/40 line-through'
+                    : hud.activeWeaponId === hud.heavyWeaponId
+                      ? 'bg-accent-muted border-accent text-accent font-bold'
+                      : 'bg-bg-elevated/75 border-surface-border text-text-muted'
                 }`}
               >
                 3

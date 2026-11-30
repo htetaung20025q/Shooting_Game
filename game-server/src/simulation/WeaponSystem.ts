@@ -1,3 +1,8 @@
+import {
+  isHeavySlotRestrictedInMode,
+  isWeaponCategoryAllowedInMode,
+  type MultiplayerMode,
+} from '../../../shared/multiplayerTypes.js';
 import { SHARED_WEAPON_SPECS, type SharedWeaponId } from '../../../shared/weaponSpecs.js';
 import type { PlayerState } from '../state/PlayerState.js';
 
@@ -19,6 +24,7 @@ export type FireValidationFailure =
   | 'PLAYER_DEAD'
   | 'RELOADING'
   | 'WEAPON_MISMATCH'
+  | 'LAUNCHER_RESTRICTED'
   | 'FIRE_RATE_EXCEEDED'
   | 'EMPTY_MAGAZINE';
 
@@ -101,13 +107,18 @@ export class WeaponSystem {
     return SHARED_WEAPON_SPECS[rt.slots[rt.activeSlot].weaponId].moveSpeedMultiplier;
   }
 
-  public selectSlot(player: PlayerState, slotIdx: 0 | 1 | 2): void {
+  public selectSlot(player: PlayerState, slotIdx: 0 | 1 | 2, mode?: MultiplayerMode): boolean {
+    if (slotIdx === 2 && mode && isHeavySlotRestrictedInMode(mode)) {
+      return false;
+    }
     const rt = this.perPlayer.get(player.playerId);
-    if (!rt || rt.activeSlot === slotIdx) return;
+    if (!rt) return false;
+    if (rt.activeSlot === slotIdx) return true;
     rt.activeSlot = slotIdx;
     rt.isReloading = false;
     rt.reloadEndsAtMs = 0;
     this.syncSchema(player, rt);
+    return true;
   }
 
   public startReload(player: PlayerState, weaponId: SharedWeaponId, nowMs = Date.now()): boolean {
@@ -150,10 +161,15 @@ export class WeaponSystem {
   public validateAndConsumeShot(
     player: PlayerState,
     weaponId: SharedWeaponId,
-    nowMs = Date.now()
+    nowMs = Date.now(),
+    mode?: MultiplayerMode
   ): { ok: true } | { ok: false; reason: FireValidationFailure } {
     if (!player.alive) {
       return { ok: false, reason: 'PLAYER_DEAD' };
+    }
+    const spec = SHARED_WEAPON_SPECS[weaponId];
+    if (mode && !isWeaponCategoryAllowedInMode(mode, spec.category)) {
+      return { ok: false, reason: 'LAUNCHER_RESTRICTED' };
     }
     const rt = this.perPlayer.get(player.playerId);
     if (!rt) {
@@ -166,7 +182,6 @@ export class WeaponSystem {
     if (rt.isReloading) {
       return { ok: false, reason: 'RELOADING' };
     }
-    const spec = SHARED_WEAPON_SPECS[slot.weaponId];
     const minIntervalMs = (60_000 / spec.rpm) * 0.92;
     if (rt.lastFireTsMs > 0 && nowMs - rt.lastFireTsMs < minIntervalMs) {
       return { ok: false, reason: 'FIRE_RATE_EXCEEDED' };

@@ -63,19 +63,23 @@ function createMock11BoneSoldierGroup(): THREE.Group {
 }
 
 describe('Vanguard Myanmar Forest Warfare Gameplay, Physics & Weapon Mechanics', () => {
-  it('defines all 14 firearms, heavy launchers & UAV bomber drone with valid ballistics, calibers, and .glb models', () => {
+  it('defines all 18 firearms, heavy launchers & UAV bomber drone with valid ballistics, calibers, and .glb models', () => {
     expect(ALL_WEAPON_IDS).toEqual([
       'ma1_carbine',
       'ak47_kalashnikov',
       'm4a1_tactical',
+      'scar_h_battle',
       'm249_saw',
       'pkm_mg',
       'mp7_pdw',
+      'vector_kriss_smg',
       'awm_sniper',
       'svd_marksman',
       'm1014_shotgun',
+      'spas12_shotgun',
       'usp45_pistol',
       'glock19_pistol',
+      'deagle_50_pistol',
       'rpg7_launcher',
       'm79_launcher',
       'drone_bomber',
