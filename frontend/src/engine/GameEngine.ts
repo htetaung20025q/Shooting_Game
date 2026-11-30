@@ -3522,7 +3522,7 @@ export class GameEngine {
       isMultiplayerConnected: this.isPrivateColyseusMp
         ? (this.colyseusMp?.connected ?? false)
         : this.isMultiplayer && (this.netClient?.connected ?? false),
-      respawnCountdownSec: Number((this.respawnCountdown ?? 0).toFixed(1)),
+      respawnCountdownSec: Number(this.respawnCountdown.toFixed(1)),
       winnerText: this.winnerText,
       scoreboard,
       damageIndicators: this.damageIndicators.filter((d) => now - d.timestamp < 1300),
