@@ -135,6 +135,29 @@ describe('Phase 1: Shared Deterministic Core & PostgreSQL Schema/Repositories', 
       const stats = await playerRepo.getStatistics(firstIdentity.id);
       expect(stats).not.toBeNull();
       expect(stats?.totalMatches).toBe(0);
+
+      // Concurrent first-login upserts for the same UUID must never fail with 23505 players_pkey
+      const concurrentUuid = randomUUID();
+      const [r1, r2, r3] = await Promise.all([
+        playerRepo.upsertLinkedPlayer({
+          legacyUserId: concurrentUuid,
+          username: 'race_op',
+          callsign: 'RACE-01',
+        }),
+        playerRepo.upsertLinkedPlayer({
+          legacyUserId: concurrentUuid,
+          username: 'race_op',
+          callsign: 'RACE-01',
+        }),
+        playerRepo.upsertLinkedPlayer({
+          legacyUserId: concurrentUuid,
+          username: 'race_op',
+          callsign: 'RACE-01',
+        }),
+      ]);
+      expect(r1.id).toBe(concurrentUuid);
+      expect(r2.id).toBe(concurrentUuid);
+      expect(r3.id).toBe(concurrentUuid);
     } finally {
       await db.close();
     }

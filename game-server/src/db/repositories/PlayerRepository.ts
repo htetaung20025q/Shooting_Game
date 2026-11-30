@@ -67,54 +67,94 @@ export class PlayerRepository {
 
   /**
    * Bridges existing `users.id` UUIDs (from FastAPI JWTs) into `players` + `player_statistics`
-   * without duplicating player identities.
+   * without duplicating player identities, safely handling concurrent first-login requests.
    */
   public async upsertLinkedPlayer(input: {
     legacyUserId: string;
     username: string;
     callsign: string;
   }): Promise<PlayerIdentityRecord> {
-    return this.db.withTransaction(async (tx: SqlExecutor) => {
-      const existing = await tx.query<PlayerRow>(
-        `SELECT id, legacy_user_id, username, callsign, created_at, updated_at
-         FROM players
-         WHERE legacy_user_id = $1
-         LIMIT 1;`,
-        [input.legacyUserId]
-      );
+    const attemptUpsert = async (
+      username: string,
+      callsign: string
+    ): Promise<PlayerIdentityRecord> =>
+      this.db.withTransaction(async (tx: SqlExecutor) => {
+        const existing = await tx.query<PlayerRow>(
+          `SELECT id, legacy_user_id, username, callsign, created_at, updated_at
+           FROM players
+           WHERE legacy_user_id = $1
+           LIMIT 1;`,
+          [input.legacyUserId]
+        );
 
-      if (existing.rows.length > 0) {
-        const current = existing.rows[0];
-        if (current.username !== input.username || current.callsign !== input.callsign) {
-          const updated = await tx.query<PlayerRow>(
-            `UPDATE players
-             SET username = $2, callsign = $3, updated_at = NOW()
-             WHERE id = $1
-             RETURNING id, legacy_user_id, username, callsign, created_at, updated_at;`,
-            [current.id, input.username, input.callsign]
-          );
-          return mapPlayerRow(updated.rows[0]);
+        if (existing.rows.length > 0) {
+          const current = existing.rows[0];
+          if (current.username !== username || current.callsign !== callsign) {
+            const updated = await tx.query<PlayerRow>(
+              `UPDATE players
+               SET username = $2, callsign = $3, updated_at = NOW()
+               WHERE id = $1
+               RETURNING id, legacy_user_id, username, callsign, created_at, updated_at;`,
+              [current.id, username, callsign]
+            );
+            return mapPlayerRow(updated.rows[0]);
+          }
+          return mapPlayerRow(current);
         }
-        return mapPlayerRow(current);
+
+        const playerId = UUID_REGEX.test(input.legacyUserId) ? input.legacyUserId : randomUUID();
+        const upserted = await tx.query<PlayerRow>(
+          `INSERT INTO players (id, legacy_user_id, username, callsign)
+           VALUES ($1, $2, $3, $4)
+           ON CONFLICT (legacy_user_id) DO UPDATE SET
+             username = EXCLUDED.username,
+             callsign = EXCLUDED.callsign,
+             updated_at = NOW()
+           RETURNING id, legacy_user_id, username, callsign, created_at, updated_at;`,
+          [playerId, input.legacyUserId, username, callsign]
+        );
+
+        const row = upserted.rows[0];
+        await tx.query(
+          `INSERT INTO player_statistics (player_id)
+           VALUES ($1)
+           ON CONFLICT (player_id) DO NOTHING;`,
+          [row.id]
+        );
+
+        return mapPlayerRow(row);
+      });
+
+    try {
+      return await attemptUpsert(input.username, input.callsign);
+    } catch (err: unknown) {
+      const pgCode =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code?: unknown }).code)
+          : '';
+      if (pgCode !== '23505') {
+        throw err;
       }
 
-      const playerId = UUID_REGEX.test(input.legacyUserId) ? input.legacyUserId : randomUUID();
-      const inserted = await tx.query<PlayerRow>(
-        `INSERT INTO players (id, legacy_user_id, username, callsign)
-         VALUES ($1, $2, $3, $4)
-         RETURNING id, legacy_user_id, username, callsign, created_at, updated_at;`,
-        [playerId, input.legacyUserId, input.username, input.callsign]
-      );
+      // Concurrent first-login race on players_pkey or unique username/callsign:
+      // 1) If the row for this legacyUserId now exists, return it directly.
+      const raced = await this.findByLegacyUserId(input.legacyUserId);
+      if (raced) {
+        await this.db.query(
+          `INSERT INTO player_statistics (player_id)
+           VALUES ($1)
+           ON CONFLICT (player_id) DO NOTHING;`,
+          [raced.id]
+        );
+        return raced;
+      }
 
-      await tx.query(
-        `INSERT INTO player_statistics (player_id)
-         VALUES ($1)
-         ON CONFLICT (player_id) DO NOTHING;`,
-        [playerId]
-      );
-
-      return mapPlayerRow(inserted.rows[0]);
-    });
+      // 2) If a different player already owns the same username/callsign, disambiguate cleanly.
+      const suffix = input.legacyUserId.replace(/[^a-zA-Z0-9]/g, '').slice(0, 4) || '0001';
+      const safeUsername = `${input.username.slice(0, 27)}_${suffix}`;
+      const safeCallsign = `${input.callsign.slice(0, 19)}_${suffix.toUpperCase()}`;
+      return attemptUpsert(safeUsername, safeCallsign);
+    }
   }
 
   public async findById(playerId: string): Promise<PlayerIdentityRecord | null> {
