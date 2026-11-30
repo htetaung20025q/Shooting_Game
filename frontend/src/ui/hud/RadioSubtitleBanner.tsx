@@ -22,7 +22,9 @@ export const RadioSubtitleBanner: React.FC = () => {
     <div
       role="status"
       aria-live="polite"
-      className="fixed bottom-12 inset-x-0 z-30 flex justify-center px-4 pointer-events-none select-none"
+      className={`fixed inset-x-0 z-30 flex justify-center px-3 sm:px-4 pointer-events-none select-none ${
+        hud.isTouchActive ? 'top-20 sm:top-16' : 'bottom-12'
+      }`}
     >
       <div
         className={`max-w-md w-full rounded-xs px-3 py-1.5 shadow-panel border backdrop-blur-md transition-all duration-200 ${

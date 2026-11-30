@@ -66,16 +66,16 @@ const MissionTopographicPreview: React.FC<{
     const w = canvas.width;
     const h = canvas.height;
     const styles = getComputedStyle(document.documentElement);
-    const bgCol = styles.getPropertyValue('--bg-elevated').trim() || '#0c131b';
+    const bgCol = styles.getPropertyValue('--bg-elevated').trim() || 'rgb(12, 19, 27)';
     const forestCol =
       styles.getPropertyValue('--radar-forest').trim() || 'rgba(42,78,44,0.34)';
     const waterCol =
       styles.getPropertyValue('--radar-water').trim() || 'rgba(45,138,158,0.65)';
     const bridgeCol =
-      styles.getPropertyValue('--radar-bridge').trim() || '#b58d58';
-    const accentCol = styles.getPropertyValue('--accent').trim() || '#e69d24';
-    const allyCol = styles.getPropertyValue('--ally').trim() || '#38bdf8';
-    const hostileCol = styles.getPropertyValue('--hostile').trim() || '#ef4444';
+      styles.getPropertyValue('--radar-bridge').trim() || 'rgb(181, 141, 88)';
+    const accentCol = styles.getPropertyValue('--accent').trim() || 'rgb(230, 157, 36)';
+    const allyCol = styles.getPropertyValue('--ally').trim() || 'rgb(56, 189, 248)';
+    const hostileCol = styles.getPropertyValue('--hostile').trim() || 'rgb(239, 68, 68)';
     const borderCol =
       styles.getPropertyValue('--surface-border').trim() || 'rgba(148,179,204,0.16)';
 
@@ -324,7 +324,7 @@ export const MissionBriefingPanel: React.FC<{
             </Badge>
           </div>
 
-          <div className="space-y-2 max-h-[48vh] overflow-y-auto pr-1">
+          <div className="space-y-2 max-h-[38dvh] lg:max-h-[48vh] overflow-y-auto pr-1">
             {mUi.missions.map((m, idx) => {
               const unlocked = unlockedSet.has(m.id);
               const rec = completedMap.get(m.id);

@@ -7,6 +7,7 @@ import {
   Circle,
   Compass,
   Crosshair as CrosshairIcon,
+  Pause,
   Shield,
   Skull,
   Star,
@@ -30,6 +31,7 @@ import {
 import { Badge, Card, DataTable, ProgressBar } from '../primitives/Atoms';
 import { FullScreenTacticalMap } from './FullScreenTacticalMap';
 import { MinimapCanvas } from './MinimapCanvas';
+import { MobileTouchControls } from './MobileTouchControls';
 import { RadioSubtitleBanner } from './RadioSubtitleBanner';
 import { ScopeOpticOverlay } from './ScopeOpticOverlay';
 import type {
@@ -189,6 +191,7 @@ export const TacticalHud: React.FC = () => {
   return (
     <div className="fixed inset-0 z-20 pointer-events-none select-none">
       <FullScreenTacticalMap />
+      <MobileTouchControls hud={hud} mHud={mHud} />
       <RadioSubtitleBanner />
 
       {(isLowHp || hud.damageIndicators.length > 0) && (
@@ -226,8 +229,10 @@ export const TacticalHud: React.FC = () => {
             </div>
           </div>
 
-          <div className="bg-bg-primary/70 backdrop-blur-md px-4 py-1.5 rounded-xs font-mono text-xs text-text-primary">
-            [WASD] FLY • [MOUSE] AIM • [LMB] DROP BOMB • [SPACE/C] ALT • [X] EXIT
+          <div className="bg-bg-primary/70 backdrop-blur-md px-4 py-1.5 rounded-xs font-mono text-xs text-text-primary text-center">
+            {hud.isTouchActive
+              ? 'LEFT STICK FLY • DRAG RIGHT AIM • BOMB BUTTON DROP'
+              : '[WASD] FLY • [MOUSE] AIM • [LMB] DROP BOMB • [SPACE/C] ALT • [X] EXIT'}
           </div>
         </div>
       )}
@@ -235,7 +240,14 @@ export const TacticalHud: React.FC = () => {
       {/* ==================================================================== */}
       {/* TOP BAR: Compact Mini-Map + Clipped Drawers | Slim Coordination | FPS */}
       {/* ==================================================================== */}
-      <div className="absolute top-3 inset-x-3 flex items-start justify-between gap-3">
+      <div
+        className="absolute top-2.5 inset-x-2.5 sm:top-3 sm:inset-x-3 flex items-start justify-between gap-2 sm:gap-3"
+        style={{
+          paddingTop: 'var(--safe-top)',
+          paddingLeft: 'var(--safe-left)',
+          paddingRight: 'var(--safe-right)',
+        }}
+      >
         {/* TOP-LEFT: Compact Mini-Map + Collapsible Mission & Allied Edge Clips */}
         <div className="flex flex-col items-start gap-1.5">
           <MinimapCanvas
@@ -246,6 +258,7 @@ export const TacticalHud: React.FC = () => {
             objectives={hud.objectives}
             navigation={hud.navigation}
             language={lang}
+            compact={hud.isTouchActive}
             onOpenFullMap={() => gameEngineSingleton.setTacticalMapOpen(true)}
           />
 
@@ -458,16 +471,16 @@ export const TacticalHud: React.FC = () => {
         </div>
 
         {/* TOP-CENTER: Single Ultra-Slim Coordination Strip (Compass + Grid Coords + Waypoint + Clock) */}
-        <div className="flex flex-col items-center gap-1.5">
-          <div className="bg-bg-primary/60 backdrop-blur-md border border-surface-border px-3.5 py-1 rounded-xs font-mono text-[11px] text-text-secondary flex items-center gap-3 shadow-panel">
-            <span className="inline-flex items-center gap-1 text-accent font-bold">
-              <Compass className="w-3.5 h-3.5" />
+        <div className="flex flex-col items-center gap-1.5 min-w-0">
+          <div className="bg-bg-primary/60 backdrop-blur-md border border-surface-border px-2 sm:px-3.5 py-1 rounded-xs font-mono text-[10px] sm:text-[11px] text-text-secondary flex items-center gap-1.5 sm:gap-3 shadow-panel max-w-full overflow-hidden">
+            <span className="inline-flex items-center gap-1 text-accent font-bold shrink-0">
+              <Compass className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
               {String(hud.compassDeg).padStart(3, '0')}° {cardinalFromDeg(hud.compassDeg)}
             </span>
 
-            <span className="text-surface-border">|</span>
+            <span className="text-surface-border hidden sm:inline">|</span>
 
-            <span className="text-text-primary tracking-tight">
+            <span className="text-text-primary tracking-tight hidden sm:inline">
               X:{coordX >= 0 ? `+${coordX}` : coordX} Z:{coordZ >= 0 ? `+${coordZ}` : coordZ}
             </span>
 
@@ -568,20 +581,33 @@ export const TacticalHud: React.FC = () => {
           )}
         </div>
 
-        {/* TOP-RIGHT: Minimal FPS / Ping & Compact Kill Feed */}
-        <div className="flex flex-col items-end gap-1 min-w-44">
-          {gameEngineSingleton.settings.showFps && (
-            <div className="bg-bg-primary/55 backdrop-blur-md border border-surface-border px-2.5 py-0.5 rounded-xs font-mono text-[10px] text-text-secondary flex items-center gap-2.5">
-              <span>{hud.fps} FPS</span>
-              {hud.isMultiplayerConnected && (
-                <span className="inline-flex items-center gap-1 text-success">
-                  <Wifi className="w-3 h-3" /> {hud.pingMs}ms
-                </span>
-              )}
-            </div>
-          )}
+        {/* TOP-RIGHT: Pause Button (Touch), Minimal FPS / Ping & Compact Kill Feed */}
+        <div className="flex flex-col items-end gap-1 min-w-24 sm:min-w-44">
+          <div className="flex items-center gap-1.5">
+            {hud.isTouchActive && (
+              <button
+                type="button"
+                aria-label="Pause Game"
+                onClick={() => gameEngineSingleton.pauseMatch()}
+                className="pointer-events-auto bg-bg-primary/70 hover:bg-bg-primary/90 backdrop-blur-md border border-surface-border hover:border-accent px-2.5 py-1 rounded-xs font-mono text-[11px] text-text-primary inline-flex items-center gap-1"
+              >
+                <Pause className="w-3 h-3 text-accent" />
+                <span>PAUSE</span>
+              </button>
+            )}
+            {gameEngineSingleton.settings.showFps && (
+              <div className="bg-bg-primary/55 backdrop-blur-md border border-surface-border px-2 py-0.5 rounded-xs font-mono text-[10px] text-text-secondary flex items-center gap-2">
+                <span>{hud.fps} FPS</span>
+                {hud.isMultiplayerConnected && (
+                  <span className="inline-flex items-center gap-1 text-success">
+                    <Wifi className="w-3 h-3" /> {hud.pingMs}ms
+                  </span>
+                )}
+              </div>
+            )}
+          </div>
 
-          {hud.killFeed.slice(0, 4).map((kf) => (
+          {hud.killFeed.slice(0, hud.isTouchActive ? 2 : 4).map((kf) => (
             <div
               key={kf.id}
               className="bg-bg-primary/55 backdrop-blur-sm px-2.5 py-0.5 rounded-xs font-mono text-[11px] flex items-center gap-1.5"
@@ -649,8 +675,8 @@ export const TacticalHud: React.FC = () => {
         </div>
       )}
 
-      {/* Center [E] Rescue Hold Prompt */}
-      {mHud?.vipPrompt?.canInteract && (
+      {/* Center [E] Rescue Hold Prompt (desktop; MobileTouchControls provides touch button on mobile) */}
+      {mHud?.vipPrompt?.canInteract && !hud.isTouchActive && (
         <div className="fixed top-[56%] inset-x-0 flex flex-col items-center">
           <div className="bg-bg-primary/80 backdrop-blur-md px-4 py-2 rounded-sm border border-ally w-64 space-y-1.5 text-center">
             <div className="font-mono text-xs text-ally font-bold">
@@ -717,9 +743,11 @@ export const TacticalHud: React.FC = () => {
       )}
 
       {/* ==================================================================== */}
-      {/* BOTTOM BAR: Slim Vitals (Left) | Aim Lock Hint | Sleek Gun HUD (Right) */}
+      {/* BOTTOM BAR: Desktop Vitals | Aim Lock Hint | Sleek Gun HUD            */}
+      {/* (Hidden when MobileTouchControls renders the mobile touch HUD)        */}
       {/* ==================================================================== */}
-      <div className="absolute bottom-3 inset-x-3 flex items-end justify-between gap-3">
+      {!hud.isTouchActive && (
+        <div className="absolute bottom-3 inset-x-3 flex items-end justify-between gap-3">
         {/* Compact Low-Profile Vitals Strip */}
         <div className="bg-bg-primary/60 backdrop-blur-md border border-surface-border rounded-xs px-3 py-2 w-48 space-y-1.5 shadow-panel">
           <div className="flex items-baseline justify-between">
@@ -844,7 +872,8 @@ export const TacticalHud: React.FC = () => {
             </div>
           )}
         </div>
-      </div>
+        </div>
+      )}
     </div>
   );
 };

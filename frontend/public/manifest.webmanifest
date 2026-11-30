@@ -1,0 +1,28 @@
+{
+  "id": "/",
+  "name": "VANGUARD // Myanmar Forest Warfare",
+  "short_name": "VANGUARD FPS",
+  "description": "3D Tactical Rainforest First-Person Shooter with Bilingual English & Myanmar Campaigns.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "fullscreen",
+  "display_override": ["fullscreen", "standalone"],
+  "orientation": "landscape",
+  "background_color": "#070a0e",
+  "theme_color": "#070a0e",
+  "categories": ["games", "action"],
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

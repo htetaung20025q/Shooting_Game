@@ -83,6 +83,7 @@ function createMissionTestHarness() {
 
   const audio = new SpatialAudioEngine({
     language: 'EN_MM',
+    touchControls: 'AUTO',
     graphicsPreset: 'LOW',
     fov: 86,
     mouseSensitivity: 1,

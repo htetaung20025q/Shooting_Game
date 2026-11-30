@@ -11,7 +11,9 @@ import {
   sampleTerrainHeight,
   sampleWalkableSurfaceHeight,
 } from '../map/TerrainHeightfield';
+import { SettingsSchema, type GameSettings } from '../../contracts/game.contracts';
 import { SpatialAudioEngine } from '../audio/SpatialAudioEngine';
+import { FirstPersonCamera } from '../camera/FirstPersonCamera';
 import { QUALITY_PROFILES } from '../core/QualityManager';
 import { PhysicsWorld } from '../physics/PhysicsWorld';
 import { FPSController } from '../player/FPSController';
@@ -465,6 +467,7 @@ describe('Vanguard Myanmar Forest Warfare Gameplay, Physics & Weapon Mechanics',
     renderer.buildMap(scene, mapDef);
     const audio = new SpatialAudioEngine({
       language: 'EN_MM',
+      touchControls: 'AUTO',
       graphicsPreset: 'LOW',
       fov: 86,
       mouseSensitivity: 1,
@@ -577,6 +580,7 @@ describe('Vanguard Myanmar Forest Warfare Gameplay, Physics & Weapon Mechanics',
 
     const audio = new SpatialAudioEngine({
       language: 'EN_MM',
+      touchControls: 'AUTO',
       graphicsPreset: 'LOW',
       fov: 86,
       mouseSensitivity: 1,
@@ -613,5 +617,53 @@ describe('Vanguard Myanmar Forest Warfare Gameplay, Physics & Weapon Mechanics',
       ai.update(0.1, playerEye, true, mapDef, physics, audio, renderer, () => {});
     }
     expect(ai.bots.length).toBe(39);
+  });
+
+  it('supports mobile analog joystick movement, auto-sprint threshold, and touch-look aiming', async () => {
+    await PhysicsWorld.ensureInitialized();
+    const mapDef = buildSectorZeroMapDefinition();
+    const physics = new PhysicsWorld();
+    physics.buildFromMap(mapDef);
+
+    const ctrl = new FPSController();
+    const openX = LANDMARKS.VILLAGE_CENTER[0] + 4;
+    const openZ = LANDMARKS.VILLAGE_CENTER[1];
+    ctrl.resetAt([openX, sampleWalkableSurfaceHeight(openX, openZ) + 0.05, openZ], physics);
+    const startZ = ctrl.feetPos.z;
+
+    // 1. Half-push stick forward (-0.5) moves smoothly without sprinting
+    ctrl.input.analogMoveX = 0;
+    ctrl.input.analogMoveZ = -0.5;
+    for (let i = 0; i < 35; i++) {
+      ctrl.stepPhysics(1 / 60, 0, 1.0, false, physics, () => {}, () => {});
+      physics.step();
+    }
+    expect(ctrl.stance).toBe('STAND');
+    expect(ctrl.feetPos.z).toBeLessThan(startZ - 0.5);
+
+    // 2. Full push stick forward (-0.95) triggers mobile auto-sprint!
+    ctrl.input.analogMoveZ = -0.95;
+    for (let i = 0; i < 25; i++) {
+      ctrl.stepPhysics(1 / 60, 0, 1.0, false, physics, () => {}, () => {});
+      physics.step();
+    }
+    expect(ctrl.stance).toBe('SPRINT');
+
+    // 3. Touch-look swipe rotates yaw & clamps pitch safely
+    const cam = new FirstPersonCamera();
+    const touchSettings: GameSettings = SettingsSchema.parse({
+      language: 'EN_MM',
+      touchControls: 'ON',
+      graphicsPreset: 'LOW',
+      fov: 86,
+      mouseSensitivity: 1.0,
+      adsSensitivityMultiplier: 0.6,
+      masterVolume: 0,
+      invertY: false,
+      showFps: false,
+    });
+    cam.consumeMouseLook(120, -40, touchSettings, false);
+    expect(cam.yaw).toBeLessThan(0);
+    expect(cam.pitch).toBeGreaterThan(0);
   });
 });

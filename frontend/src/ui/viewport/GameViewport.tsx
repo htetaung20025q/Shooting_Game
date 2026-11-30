@@ -45,7 +45,9 @@ export const GameViewport: React.FC = () => {
     getGraphicsPreset
   );
   const profile = QUALITY_PROFILES[graphicsPreset];
-  const dpr = useMemo<[number, number]>(() => [1, profile.dprMax], [profile.dprMax]);
+  const isTouch = gameEngineSingleton.isTouchActive;
+  const maxDpr = isTouch ? Math.min(profile.dprMax, 1.45) : profile.dprMax;
+  const dpr = useMemo<[number, number]>(() => [1, maxDpr], [maxDpr]);
   const initialCamera = useMemo(
     () => ({ fov: gameEngineSingleton.settings.fov, near: 0.08, far: 1200 }),
     []

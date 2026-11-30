@@ -13,3 +13,11 @@ ReactDOM.createRoot(rootEl).render(
     <App />
   </React.StrictMode>
 );
+
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    void navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {
+      // Non-fatal if browser blocks SW in private mode
+    });
+  });
+}

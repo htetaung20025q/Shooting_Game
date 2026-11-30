@@ -120,20 +120,44 @@
   /* Shadows */
   --shadow-panel: 0 16px 40px rgba(0, 0, 0, 0.62);
   --shadow-glow: 0 0 20px rgba(230, 157, 36, 0.28);
+
+  /* Mobile Multi-Touch FPS Control Tokens & Safe-Area Insets */
+  --touch-pad-bg: rgba(13, 19, 27, 0.44);
+  --touch-pad-border: rgba(148, 179, 204, 0.36);
+  --touch-knob-bg: rgba(230, 157, 36, 0.82);
+  --touch-fire-bg: rgba(239, 68, 68, 0.32);
+  --touch-fire-border: rgba(239, 68, 68, 0.86);
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+}
+
+@media (max-width: 1024px) {
+  :root {
+    --space-hud-edge: 0.625rem;
+    --space-panel-pad: 0.75rem;
+    --space-gap-std: 0.5rem;
+  }
 }
 
 * {
   box-sizing: border-box;
   user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 
 html,
 body,
 #root {
   width: 100%;
-  height: 100%;
+  height: 100dvh;
   margin: 0;
   padding: 0;
+  overflow: hidden;
+  overscroll-behavior: none;
+  touch-action: manipulation;
   background-color: var(--bg-primary);
   color: var(--text-primary);
   font-family: var(--font-sans);
@@ -186,5 +210,30 @@ body,
       transparent 72%,
       rgba(56, 189, 248, 0.06) 100%
     );
+  }
+
+  .touch-joystick-base {
+    background-color: var(--touch-pad-bg);
+    border: 2px solid var(--touch-pad-border);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    touch-action: none;
+  }
+
+  .touch-joystick-knob {
+    background-color: var(--touch-knob-bg);
+    box-shadow: var(--shadow-glow);
+  }
+
+  .touch-fire-pad {
+    background-color: var(--touch-fire-bg);
+    border: 2px solid var(--touch-fire-border);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    touch-action: none;
+  }
+
+  .touch-action-surface {
+    touch-action: none;
   }
 }

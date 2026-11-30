@@ -17,6 +17,7 @@ interface MinimapCanvasProps {
   readonly objectives: readonly ObjectiveMarker[];
   readonly navigation: TacticalNavigationState | null;
   readonly language: LanguageMode;
+  readonly compact?: boolean;
   readonly onOpenFullMap: () => void;
 }
 
@@ -50,6 +51,7 @@ export const MinimapCanvas: React.FC<MinimapCanvasProps> = ({
   objectives,
   navigation,
   language,
+  compact = false,
   onOpenFullMap,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -60,8 +62,9 @@ export const MinimapCanvas: React.FC<MinimapCanvasProps> = ({
     entities,
     objectives,
     navigation,
+    compact,
   });
-  propsRef.current = { playerX, playerZ, playerYaw, entities, objectives, navigation };
+  propsRef.current = { playerX, playerZ, playerYaw, entities, objectives, navigation, compact };
 
   useEffect(() => {
     let rafId = 0;
@@ -98,11 +101,12 @@ export const MinimapCanvas: React.FC<MinimapCanvasProps> = ({
         entities: ents,
         objectives: objs,
         navigation: nav,
+        compact: isCompact,
       } = propsRef.current;
 
       const size = canvas.width;
       const half = size * 0.5;
-      const metersToPx = 1.05;
+      const metersToPx = isCompact ? 0.68 : 1.05;
 
       ctx.clearRect(0, 0, size, size);
       ctx.fillStyle = colBg;
@@ -294,7 +298,7 @@ export const MinimapCanvas: React.FC<MinimapCanvasProps> = ({
       // Radar concentric range rings
       ctx.strokeStyle = colBorder;
       ctx.lineWidth = 1;
-      for (const r of [42, 76]) {
+      for (const r of isCompact ? [28, 48] : [42, 76]) {
         ctx.beginPath();
         ctx.arc(half, half, r, 0, Math.PI * 2);
         ctx.stroke();
@@ -342,10 +346,16 @@ export const MinimapCanvas: React.FC<MinimapCanvasProps> = ({
     return () => cancelAnimationFrame(rafId);
   }, []);
 
+  const pxSize = compact ? 112 : 156;
+
   return (
-    <div className="bg-bg-primary/75 backdrop-blur-md border border-surface-border rounded-sm p-1 w-[164px] shadow-panel">
+    <div
+      className={`bg-bg-primary/75 backdrop-blur-md border border-surface-border rounded-sm p-1 shadow-panel ${
+        compact ? 'w-[120px]' : 'w-[164px]'
+      }`}
+    >
       <div className="relative">
-        <canvas ref={canvasRef} width={156} height={156} className="block rounded-xs" />
+        <canvas ref={canvasRef} width={pxSize} height={pxSize} className="block rounded-xs" />
         <span className="absolute top-1 left-1.5 px-1 py-0.5 rounded-xs bg-bg-primary/70 font-mono text-[10px] leading-none text-accent/90 tracking-wider">
           RADAR
         </span>
@@ -361,7 +371,7 @@ export const MinimapCanvas: React.FC<MinimapCanvasProps> = ({
           className="pointer-events-auto absolute bottom-1 left-1 px-1.5 py-0.5 rounded-xs bg-bg-primary/85 hover:bg-accent/20 border border-surface-border hover:border-accent transition-colors inline-flex items-center gap-1 font-mono text-[10px] leading-none text-text-primary cursor-pointer"
         >
           <Maximize2 className="w-2.5 h-2.5 text-accent" />
-          <span>[M]</span>
+          <span>{compact ? 'MAP' : '[M]'}</span>
         </button>
       </div>
     </div>

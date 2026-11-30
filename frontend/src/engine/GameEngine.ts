@@ -49,6 +49,7 @@ import { missionUiController } from './mission/MissionUIController';
 
 const DEFAULT_SETTINGS: GameSettings = {
   language: 'EN_MM',
+  touchControls: 'AUTO',
   graphicsPreset: 'HIGH',
   fov: 86,
   mouseSensitivity: 1.0,
@@ -473,10 +474,167 @@ export class GameEngine {
     window.addEventListener('mouseup', this.onMouseUp);
     window.addEventListener('mousemove', this.onMouseMove);
     window.addEventListener('wheel', this.onWheel, { passive: true });
+    window.addEventListener('resize', this.onViewportResize);
+    window.addEventListener('orientationchange', this.onViewportResize);
+    window.addEventListener('blur', this.onWindowBlur);
     window.addEventListener('contextmenu', (e) => {
       if (this.screenState === 'IN_GAME') e.preventDefault();
     });
     document.addEventListener('pointerlockchange', this.onPointerLockChange);
+  }
+
+  private lastDetectedTouch = false;
+  private lastDetectedPortrait = false;
+
+  private detectHardwareTouch(): boolean {
+    if (typeof window === 'undefined') return false;
+    const coarse =
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(pointer: coarse)').matches;
+    const points = typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0;
+    return coarse || points || window.innerWidth <= 900;
+  }
+
+  public get isPortraitView(): boolean {
+    if (typeof window === 'undefined') return false;
+    return window.innerHeight > window.innerWidth;
+  }
+
+  public get isTouchActive(): boolean {
+    if (this.settings.touchControls === 'ON') return true;
+    if (this.settings.touchControls === 'OFF') return false;
+    return this.detectHardwareTouch();
+  }
+
+  private onViewportResize = (): void => {
+    const nowTouch = this.detectHardwareTouch();
+    const nowPortrait = this.isPortraitView;
+    if (nowTouch !== this.lastDetectedTouch || nowPortrait !== this.lastDetectedPortrait) {
+      this.lastDetectedTouch = nowTouch;
+      this.lastDetectedPortrait = nowPortrait;
+      this.emitSnapshot();
+    }
+  };
+
+  public async requestLandscapeFullscreen(): Promise<void> {
+    if (typeof document === 'undefined') return;
+    try {
+      const docEl = document.documentElement;
+      if (!document.fullscreenElement && typeof docEl.requestFullscreen === 'function') {
+        await docEl.requestFullscreen();
+      }
+      const scr = window.screen as Screen & {
+        readonly orientation?: { lock?: (mode: string) => Promise<void> };
+      };
+      if (scr.orientation && typeof scr.orientation.lock === 'function') {
+        await scr.orientation.lock('landscape');
+      }
+    } catch {
+      // iOS Safari or non-fullscreen contexts deny programmatic orientation lock gracefully
+    } finally {
+      this.emitSnapshot();
+    }
+  }
+
+  private onWindowBlur = (): void => {
+    this.clearTransientInputs();
+    this.emitSnapshot();
+  };
+
+  // ===========================================================================
+  // Multi-Touch Mobile Controls API (Decoupled from DOM touch events)
+  // ===========================================================================
+  public setTouchMoveVector(analogX: number, analogZ: number): void {
+    this.player.input.analogMoveX = THREE.MathUtils.clamp(analogX, -1, 1);
+    this.player.input.analogMoveZ = THREE.MathUtils.clamp(analogZ, -1, 1);
+  }
+
+  public applyTouchLook(dx: number, dy: number): void {
+    if (this.screenState !== 'IN_GAME' || this.isFullMapOpen) return;
+    this.fpCamera.consumeMouseLook(
+      dx * 1.35,
+      dy * 1.15,
+      this.settings,
+      this.viewModel?.adsBlend > 0.5
+    );
+  }
+
+  public setTouchFire(held: boolean): void {
+    void this.audio.unlockAndInit();
+    if (this.screenState !== 'IN_GAME' || this.isFullMapOpen) {
+      this.player.input.fireHeld = false;
+      return;
+    }
+    if (held && !this.player.input.fireHeld) {
+      this.player.input.fireJustPressed = true;
+    }
+    this.player.input.fireHeld = held;
+  }
+
+  public setTouchAds(held: boolean): void {
+    void this.audio.unlockAndInit();
+    if (this.screenState !== 'IN_GAME' || this.isFullMapOpen) {
+      this.player.input.adsHeld = false;
+      return;
+    }
+    this.player.input.adsHeld = held;
+    this.emitSnapshot();
+  }
+
+  public toggleTouchAds(): void {
+    this.setTouchAds(!this.player.input.adsHeld);
+  }
+
+  public triggerTouchJump(): void {
+    void this.audio.unlockAndInit();
+    if (this.screenState !== 'IN_GAME') return;
+    this.player.input.jumpQueued = true;
+  }
+
+  public toggleTouchCrouch(): void {
+    void this.audio.unlockAndInit();
+    if (this.screenState !== 'IN_GAME') return;
+    this.player.input.crouch = !this.player.input.crouch;
+    this.emitSnapshot();
+  }
+
+  public triggerTouchReload(): void {
+    void this.audio.unlockAndInit();
+    if (this.screenState !== 'IN_GAME' || this.isDroneFpActive) return;
+    if (this.weapons.startReload()) {
+      this.netClient.sendReloadEvent(this.weapons.activeConfig.id);
+      this.emitSnapshot();
+    }
+  }
+
+  public setTouchInteract(held: boolean): void {
+    void this.audio.unlockAndInit();
+    this.interactHeld = held;
+  }
+
+  public switchToWeaponSlot(slotIdx: 0 | 1 | 2): void {
+    void this.audio.unlockAndInit();
+    if (this.screenState !== 'IN_GAME') return;
+    if (this.isDroneFpActive) this.exitDroneFpMode();
+    if (this.weapons.switchSlot(slotIdx)) {
+      this.viewModel.equipWeapon(this.weapons.activeConfig);
+      this.emitSnapshot();
+    }
+  }
+
+  public toggleDroneMode(): void {
+    void this.audio.unlockAndInit();
+    if (this.screenState !== 'IN_GAME') return;
+    if (this.isDroneFpActive) {
+      this.exitDroneFpMode();
+    } else if (
+      !this.isMultiplayer &&
+      (this.playerFaction === 'EAO' ||
+        this.activeMode === 'PRACTICE_RANGE' ||
+        this.weapons.activeConfig.id === 'drone_bomber')
+    ) {
+      this.enterDroneFpMode(2);
+    }
   }
 
   private onPointerLockChange = (): void => {
@@ -512,6 +670,7 @@ export class GameEngine {
 
   public requestPointerLock(): void {
     void this.audio.unlockAndInit();
+    if (this.isTouchActive) return;
     if (this.canvasEl && document.pointerLockElement !== this.canvasEl) {
       try {
         void this.canvasEl.requestPointerLock();
@@ -1071,6 +1230,8 @@ export class GameEngine {
     i.backward = false;
     i.left = false;
     i.right = false;
+    i.analogMoveX = 0;
+    i.analogMoveZ = 0;
     i.sprint = false;
     i.crouch = false;
     i.fireHeld = false;
@@ -1746,24 +1907,16 @@ export class GameEngine {
     const rightX = Math.cos(this.fpCamera.yaw);
     const rightZ = -Math.sin(this.fpCamera.yaw);
 
-    let mx = 0;
-    let mz = 0;
-    if (this.player.input.forward) {
-      mx += fwdX;
-      mz += fwdZ;
-    }
-    if (this.player.input.backward) {
-      mx -= fwdX;
-      mz -= fwdZ;
-    }
-    if (this.player.input.right) {
-      mx += rightX;
-      mz += rightZ;
-    }
-    if (this.player.input.left) {
-      mx -= rightX;
-      mz -= rightZ;
-    }
+    const rawForward =
+      (this.player.input.forward ? 1 : 0) -
+      (this.player.input.backward ? 1 : 0) -
+      this.player.input.analogMoveZ;
+    const rawRight =
+      (this.player.input.right ? 1 : 0) -
+      (this.player.input.left ? 1 : 0) +
+      this.player.input.analogMoveX;
+    const mx = fwdX * rawForward + rightX * rawRight;
+    const mz = fwdZ * rawForward + rightZ * rawRight;
     const mLen = Math.hypot(mx, mz);
     if (mLen > 0.001) {
       this.droneFpPos.x += (mx / mLen) * speed * dt;
@@ -3005,6 +3158,8 @@ export class GameEngine {
       language: this.settings.language,
       screen: this.screenState,
       pointerLocked: this.pointerLocked,
+      isTouchActive: this.isTouchActive,
+      isPortrait: this.isPortraitView,
       isMapOpen: this.isFullMapOpen,
       navigation,
       mode: this.activeMode,

@@ -2,12 +2,23 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#070a0e" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="VANGUARD FPS" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
+    <link rel="apple-touch-icon" href="/icons/icon-192.png" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self' blob: data:; connect-src 'self' http://127.0.0.1:8000 ws://127.0.0.1:8000 ws://localhost:5173 http://localhost:5173; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'wasm-unsafe-eval';"
+      content="default-src 'self' blob: data:; connect-src 'self' ws: wss: https: http://127.0.0.1:8000 ws://127.0.0.1:8000 ws://localhost:5173 http://localhost:5173; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'wasm-unsafe-eval'; manifest-src 'self'; worker-src 'self' blob:;"
     />
-    <title>VANGUARD // SECTOR ZERO — Tactical 3D FPS</title>
+    <title>VANGUARD // MYANMAR FOREST WARFARE — Tactical 3D FPS</title>
   </head>
   <body class="bg-bg-primary text-text-primary antialiased selection:bg-accent selection:text-accent-contrast overflow-hidden">
     <div id="root"></div>

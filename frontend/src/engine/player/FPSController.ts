@@ -6,6 +6,8 @@ export interface PlayerInputState {
   backward: boolean;
   left: boolean;
   right: boolean;
+  analogMoveX: number; // -1 (left) .. +1 (right) for virtual joystick
+  analogMoveZ: number; // -1 (forward) .. +1 (backward) for virtual joystick
   sprint: boolean;
   crouch: boolean;
   jumpQueued: boolean;
@@ -37,6 +39,8 @@ export class FPSController {
     backward: false,
     left: false,
     right: false,
+    analogMoveX: 0,
+    analogMoveZ: 0,
     sprint: false,
     crouch: false,
     jumpQueued: false,
@@ -70,27 +74,33 @@ export class FPSController {
     const prevGrounded = this.grounded;
     const prevVy = this.velocity.y;
 
-    // 1. Compute Wish Direction on XZ Plane
-    const moveZ = (this.input.backward ? 1 : 0) - (this.input.forward ? 1 : 0);
-    const moveX = (this.input.right ? 1 : 0) - (this.input.left ? 1 : 0);
-    const wishDir = new THREE.Vector3(moveX, 0, moveZ);
+    // 1. Compute Combined Digital (WASD) + Analog (Touch Thumbstick) Wish Direction on XZ Plane
+    const digitalZ = (this.input.backward ? 1 : 0) - (this.input.forward ? 1 : 0);
+    const digitalX = (this.input.right ? 1 : 0) - (this.input.left ? 1 : 0);
+    const rawMoveX = THREE.MathUtils.clamp(digitalX + this.input.analogMoveX, -1, 1);
+    const rawMoveZ = THREE.MathUtils.clamp(digitalZ + this.input.analogMoveZ, -1, 1);
+    const analogMagnitude = Math.min(1, Math.hypot(rawMoveX, rawMoveZ));
+
+    const wishDir = new THREE.Vector3(rawMoveX, 0, rawMoveZ);
     if (wishDir.lengthSq() > 0.001) {
       wishDir.normalize().applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
     }
 
-    // 2. Determine Stance & Speed
+    // 2. Determine Stance & Speed (pushing touch stick far forward triggers auto-sprint!)
     const wantsCrouch = this.input.crouch;
+    const forwardRequested = this.input.forward || this.input.analogMoveZ < -0.25;
+    const touchAutoSprint = this.input.analogMoveZ <= -0.82 && Math.abs(this.input.analogMoveX) < 0.65;
     const canSprint =
-      this.input.sprint &&
+      (this.input.sprint || touchAutoSprint) &&
       !wantsCrouch &&
       !isAds &&
-      this.input.forward &&
+      forwardRequested &&
       this.stamina > 6;
 
     let maxSpeed = 5.3 * weaponMoveMultiplier;
     if (wantsCrouch) {
       this.stance = 'CROUCH';
-      maxSpeed = 2.85 * weaponMoveMultiplier;
+      maxSpeed = 2.85 * weaponMoveMultiplier * Math.max(0.35, analogMagnitude);
       this.stamina = Math.min(100, this.stamina + 24 * dt);
     } else if (canSprint && wishDir.lengthSq() > 0.1) {
       this.stance = 'SPRINT';
@@ -99,6 +109,9 @@ export class FPSController {
     } else {
       this.stance = 'STAND';
       if (isAds) maxSpeed *= 0.68;
+      if (analogMagnitude > 0.02 && analogMagnitude < 0.98) {
+        maxSpeed *= Math.max(0.28, analogMagnitude);
+      }
       this.stamina = Math.min(100, this.stamina + 18 * dt);
     }
 

@@ -47,6 +47,9 @@ export type GraphicsPreset = z.infer<typeof GraphicsPresetSchema>;
 export const LanguageModeSchema = z.enum(['EN_MM', 'MM', 'EN']);
 export type LanguageMode = z.infer<typeof LanguageModeSchema>;
 
+export const TouchControlsModeSchema = z.enum(['AUTO', 'ON', 'OFF']);
+export type TouchControlsMode = z.infer<typeof TouchControlsModeSchema>;
+
 export const GameModeIdSchema = z.enum([
   'CAMPAIGN_MISSION',
   'PRACTICE_RANGE',
@@ -146,6 +149,7 @@ export interface WeaponConfig {
 
 export const SettingsSchema = z.object({
   language: LanguageModeSchema.default('EN_MM'),
+  touchControls: TouchControlsModeSchema.default('AUTO'),
   graphicsPreset: GraphicsPresetSchema,
   fov: z.number().min(65).max(110),
   mouseSensitivity: z.number().min(0.1).max(4.0),
@@ -254,6 +258,8 @@ export interface HudTelemetrySnapshot {
     | 'MISSION_COMPLETE'
     | 'MISSION_FAILED';
   readonly pointerLocked: boolean;
+  readonly isTouchActive: boolean;
+  readonly isPortrait: boolean;
   readonly isMapOpen: boolean;
   readonly navigation: TacticalNavigationState | null;
   readonly mode: GameModeId;

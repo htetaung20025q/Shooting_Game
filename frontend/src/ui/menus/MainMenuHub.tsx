@@ -37,6 +37,7 @@ import type {
   LanguageMode,
   RoomSummaryDto,
   SoldierRole,
+  TouchControlsMode,
   WeaponId,
 } from '../../contracts/game.contracts';
 import type { LeaderboardEntryDto } from '../../services/apiClient';
@@ -281,6 +282,34 @@ export const SettingsModal: React.FC<{
         </div>
 
         <div>
+          <label className="block font-mono text-xs text-accent font-semibold mb-2 font-myanmar">
+            {tText(
+              'MOBILE MULTI-TOUCH JOYSTICK & BUTTONS',
+              'ဖုန်း မျက်နှာပြင် ထိန်းချုပ်ခလုတ်များ (TOUCH CONTROLS)',
+              draft.language
+            )}
+          </label>
+          <div className="grid grid-cols-3 gap-2">
+            {(
+              [
+                { id: 'AUTO' as TouchControlsMode, label: 'AUTO (PHONE)' },
+                { id: 'ON' as TouchControlsMode, label: 'ALWAYS ON' },
+                { id: 'OFF' as TouchControlsMode, label: 'DESKTOP ONLY' },
+              ] as const
+            ).map((opt) => (
+              <Button
+                key={opt.id}
+                variant={draft.touchControls === opt.id ? 'primary' : 'secondary'}
+                size="sm"
+                onClick={() => apply({ touchControls: opt.id })}
+              >
+                {opt.label}
+              </Button>
+            ))}
+          </div>
+        </div>
+
+        <div>
           <label className="block font-mono text-xs text-text-secondary mb-2">
             GRAPHICS QUALITY PRESET (FOLIAGE DENSITY, SHADOWS, RIVER SHADER, HDR BLOOM)
           </label>
@@ -474,6 +503,8 @@ export const SettingsModal: React.FC<{
 export const MainMenuHub: React.FC = () => {
   const hud = useHudTelemetry();
   const lobby = useLobbyState();
+  const pwa = usePwaInstall();
+  const [iosTipOpen, setIosTipOpen] = useState(false);
 
   const [activeTab, setActiveTab] = useState<MenuTab>('CAMPAIGN');
 
@@ -577,29 +608,44 @@ export const MainMenuHub: React.FC = () => {
   };
 
   return (
-    <div className="fixed inset-0 z-30 flex flex-col justify-between p-4 bg-gradient-to-b from-bg-primary/50 via-transparent to-bg-primary/60 overflow-y-auto">
+    <div
+      className="fixed inset-0 z-30 flex flex-col justify-between p-2 sm:p-4 bg-gradient-to-b from-bg-primary/50 via-transparent to-bg-primary/60 overflow-y-auto"
+      style={{ paddingTop: 'max(0.5rem, var(--safe-top))', paddingBottom: 'max(0.5rem, var(--safe-bottom))' }}
+    >
       {/* Top Navigation Command Bar */}
-      <header className="max-w-[1340px] w-full mx-auto bg-bg-primary/90 backdrop-blur-lg border border-surface-border rounded-sm px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 shadow-panel">
-        <div className="flex items-center gap-3">
-          <div className="w-1.5 h-8 bg-accent rounded-xs" />
-          <div>
-            <div className="flex items-baseline gap-2.5">
-              <h1 className="font-display text-xl tracking-widest uppercase text-text-primary leading-none">
-                VANGUARD
-              </h1>
-              <span className="font-mono text-xs text-accent tracking-wide font-myanmar">
-                {lang === 'MM' ? 'မြန်မာ့သစ်တော စစ်ဆင်ရေး' : 'MYANMAR FOREST WARFARE'}
-              </span>
+      <header className="max-w-[1340px] w-full mx-auto bg-bg-primary/90 backdrop-blur-lg border border-surface-border rounded-sm px-3 sm:px-4 py-2 sm:py-2.5 flex flex-col md:flex-row md:items-center md:justify-between gap-2.5 shadow-panel">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5">
+            <div className="w-1.5 h-7 sm:h-8 bg-accent rounded-xs shrink-0" />
+            <div>
+              <div className="flex flex-wrap items-baseline gap-2">
+                <h1 className="font-display text-lg sm:text-xl tracking-widest uppercase text-text-primary leading-none">
+                  VANGUARD
+                </h1>
+                <span className="font-mono text-[11px] sm:text-xs text-accent tracking-wide font-myanmar">
+                  {lang === 'MM' ? 'မြန်မာ့သစ်တော စစ်ဆင်ရေး' : 'MYANMAR FOREST WARFARE'}
+                </span>
+              </div>
+              <p className="font-mono text-[10px] text-text-muted mt-0.5 font-myanmar hidden sm:block">
+                {lang === 'MM'
+                  ? 'ပဲခူးရိုးမ သစ်တောတောင်ကြား • တပ်စိတ်တိုက်ပွဲ'
+                  : 'BAGO YOMA VALLEY • 14 PBR WEAPONS • TACTICAL FPS'}
+              </p>
             </div>
-            <p className="font-mono text-[10px] text-text-muted mt-0.5 font-myanmar">
-              {lang === 'MM'
-                ? 'ပဲခူးရိုးမ သစ်တောတောင်ကြား • တပ်စိတ်တိုက်ပွဲ'
-                : 'BAGO YOMA VALLEY • 14 PBR WEAPONS • TACTICAL FPS'}
-            </p>
           </div>
+
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => setSettingsOpen(true)}
+            title="Settings"
+            className="md:hidden shrink-0"
+          >
+            <Settings className="w-4 h-4" />
+          </Button>
         </div>
 
-        <nav className="flex flex-wrap items-center gap-1.5">
+        <nav className="flex items-center gap-1.5 overflow-x-auto pb-0.5 md:pb-0 md:flex-wrap">
           {(
             [
               {
@@ -669,11 +715,51 @@ export const MainMenuHub: React.FC = () => {
             size="sm"
             onClick={() => setSettingsOpen(true)}
             title="Settings"
+            className="hidden md:inline-flex"
           >
             <Settings className="w-4 h-4" />
           </Button>
+
+          {!pwa.isStandalone && (pwa.canInstallPrompt || pwa.isIosSafari) && (
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => {
+                if (pwa.canInstallPrompt) {
+                  void pwa.installApp();
+                } else {
+                  setIosTipOpen((v) => !v);
+                }
+              }}
+            >
+              <Download className="w-3.5 h-3.5 text-accent" />
+              <span className="font-myanmar">
+                {lang === 'MM' ? 'APP ထည့်သွင်းရန်' : 'INSTALL APP'}
+              </span>
+            </Button>
+          )}
         </nav>
       </header>
+
+      {iosTipOpen && (
+        <div className="max-w-[1340px] w-full mx-auto mt-2 bg-bg-primary/90 border border-accent/60 rounded-sm px-3 py-2 flex items-center justify-between gap-2 text-xs font-mono text-text-primary font-myanmar">
+          <span className="inline-flex items-center gap-2">
+            <Smartphone className="w-4 h-4 text-accent shrink-0" />
+            {tText(
+              'iPhone/iPad: Tap Safari Share button (↑) and select "Add to Home Screen" for fullscreen landscape play.',
+              'iPhone တွင် Share (↑) ကိုနှိပ်ပြီး "Add to Home Screen" ရွေး၍ App အဖြစ် အလျားလိုက် ဆော့နိုင်ပါသည်။',
+              lang
+            )}
+          </span>
+          <button
+            type="button"
+            onClick={() => setIosTipOpen(false)}
+            className="text-accent font-bold px-2"
+          >
+            ✕
+          </button>
+        </div>
+      )}
 
       {/* Main Content Panels */}
       <main className="my-auto py-4 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -1425,16 +1511,25 @@ export const MainMenuHub: React.FC = () => {
       </main>
 
       {/* Bottom Controls Hint Bar */}
-      <footer className="max-w-[1340px] w-full mx-auto bg-bg-primary/90 backdrop-blur-md border border-surface-border rounded-sm px-4 py-1.5 flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] text-text-secondary">
-        <div className="flex flex-wrap items-center gap-3">
-          <span><strong className="text-text-primary">WASD</strong> Move</span>
-          <span><strong className="text-text-primary">SHIFT</strong> Sprint</span>
-          <span><strong className="text-text-primary">RMB</strong> Aim</span>
-          <span><strong className="text-text-primary">R</strong> Reload</span>
-          <span><strong className="text-text-primary">1–3</strong> Weapons</span>
-          <span><strong className="text-text-primary">X</strong> UAV</span>
-          <span><strong className="text-text-primary">M</strong> Map</span>
-        </div>
+      <footer className="max-w-[1340px] w-full mx-auto bg-bg-primary/90 backdrop-blur-md border border-surface-border rounded-sm px-3 sm:px-4 py-1.5 flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] text-text-secondary">
+        {hud.isTouchActive ? (
+          <div className="flex flex-wrap items-center gap-3">
+            <span><strong className="text-text-primary">LEFT STICK</strong> Move / Sprint</span>
+            <span><strong className="text-text-primary">RIGHT DRAG</strong> Aim</span>
+            <span><strong className="text-text-primary">FIRE / ADS</strong> Shoot & Scope</span>
+            <span><strong className="text-text-primary">MAP</strong> Full Map</span>
+          </div>
+        ) : (
+          <div className="flex flex-wrap items-center gap-3">
+            <span><strong className="text-text-primary">WASD</strong> Move</span>
+            <span><strong className="text-text-primary">SHIFT</strong> Sprint</span>
+            <span><strong className="text-text-primary">RMB</strong> Aim</span>
+            <span><strong className="text-text-primary">R</strong> Reload</span>
+            <span><strong className="text-text-primary">1–3</strong> Weapons</span>
+            <span><strong className="text-text-primary">X</strong> UAV</span>
+            <span><strong className="text-text-primary">M</strong> Map</span>
+          </div>
+        )}
         <span className="text-accent font-semibold">
           QUALITY: {gameEngineSingleton.settings.graphicsPreset}
         </span>

@@ -468,6 +468,16 @@ export const FullScreenTacticalMap: React.FC = () => {
     };
   };
 
+  const pinchRef = useRef<{
+    active: boolean;
+    startDist: number;
+    origZoom: number;
+  }>({
+    active: false,
+    startDist: 0,
+    origZoom: 1.25,
+  });
+
   const handleMouseMove = (e: React.MouseEvent<HTMLCanvasElement>): void => {
     if (!dragStateRef.current.dragging || !canvasRef.current) return;
     const canvas = canvasRef.current;
@@ -482,6 +492,57 @@ export const FullScreenTacticalMap: React.FC = () => {
 
   const stopDrag = (): void => {
     dragStateRef.current.dragging = false;
+  };
+
+  const handleTouchStart = (e: React.TouchEvent<HTMLCanvasElement>): void => {
+    if (e.touches.length === 1) {
+      pinchRef.current.active = false;
+      dragStateRef.current = {
+        dragging: true,
+        startClientX: e.touches[0].clientX,
+        startClientY: e.touches[0].clientY,
+        origPanX: panWorld.x,
+        origPanZ: panWorld.z,
+      };
+    } else if (e.touches.length === 2) {
+      dragStateRef.current.dragging = false;
+      const d = Math.hypot(
+        e.touches[0].clientX - e.touches[1].clientX,
+        e.touches[0].clientY - e.touches[1].clientY
+      );
+      pinchRef.current = {
+        active: true,
+        startDist: Math.max(10, d),
+        origZoom: zoom,
+      };
+    }
+  };
+
+  const handleTouchMove = (e: React.TouchEvent<HTMLCanvasElement>): void => {
+    if (e.touches.length === 2 && pinchRef.current.active) {
+      const d = Math.hypot(
+        e.touches[0].clientX - e.touches[1].clientX,
+        e.touches[0].clientY - e.touches[1].clientY
+      );
+      const nextZoom = pinchRef.current.origZoom * (d / pinchRef.current.startDist);
+      setZoom(Math.max(1.0, Math.min(2.6, Number(nextZoom.toFixed(2)))));
+      return;
+    }
+    if (e.touches.length === 1 && dragStateRef.current.dragging && canvasRef.current) {
+      const canvas = canvasRef.current;
+      const scale = (Math.min(canvas.width, canvas.height) / (TERRAIN_HALF * 2)) * zoom;
+      const dxWorld = (e.touches[0].clientX - dragStateRef.current.startClientX) / scale;
+      const dzWorld = (e.touches[0].clientY - dragStateRef.current.startClientY) / scale;
+      setPanWorld({
+        x: Math.max(-140, Math.min(140, dragStateRef.current.origPanX - dxWorld)),
+        z: Math.max(-140, Math.min(140, dragStateRef.current.origPanZ - dzWorld)),
+      });
+    }
+  };
+
+  const handleTouchEnd = (): void => {
+    dragStateRef.current.dragging = false;
+    pinchRef.current.active = false;
   };
 
   const handleWheel = (e: React.WheelEvent<HTMLCanvasElement>): void => {
@@ -566,8 +627,8 @@ export const FullScreenTacticalMap: React.FC = () => {
       </div>
 
       {/* Center Map Canvas + Right Step-by-Step Mission Walkthrough Sidebar */}
-      <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-4">
-        <div className="lg:col-span-8 relative rounded-sm overflow-hidden border border-surface-border bg-bg-elevated flex items-center justify-center">
+      <div className="flex-1 min-h-0 flex flex-col lg:grid lg:grid-cols-12 gap-3 sm:gap-4 overflow-y-auto lg:overflow-hidden">
+        <div className="lg:col-span-8 h-[46dvh] sm:h-[52dvh] lg:h-full shrink-0 relative rounded-sm overflow-hidden border border-surface-border bg-bg-elevated flex items-center justify-center">
           <canvas
             ref={canvasRef}
             width={820}
@@ -576,8 +637,12 @@ export const FullScreenTacticalMap: React.FC = () => {
             onMouseMove={handleMouseMove}
             onMouseUp={stopDrag}
             onMouseLeave={stopDrag}
+            onTouchStart={handleTouchStart}
+            onTouchMove={handleTouchMove}
+            onTouchEnd={handleTouchEnd}
+            onTouchCancel={handleTouchEnd}
             onWheel={handleWheel}
-            className="w-full h-full object-contain cursor-grab active:cursor-grabbing"
+            className="w-full h-full object-contain cursor-grab active:cursor-grabbing touch-action-surface"
           />
 
           {/* Bottom Map Legend Bar */}

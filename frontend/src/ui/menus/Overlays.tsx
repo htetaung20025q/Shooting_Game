@@ -43,9 +43,9 @@ export const GameOverlays: React.FC = () => {
   const lang = hud.language;
 
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center bg-bg-primary/80 p-6 overflow-y-auto">
+    <div className="fixed inset-0 z-40 flex items-center justify-center bg-bg-primary/80 p-3 sm:p-6 overflow-y-auto">
       {hud.screen === 'PAUSED' && (
-        <Card variant="strong" size="lg" className="w-full max-w-md space-y-3 text-center">
+        <Card variant="strong" size="lg" className="w-full max-w-md max-h-[92dvh] overflow-y-auto space-y-3 text-center">
           <h2 className="font-display text-2xl uppercase tracking-wider text-text-primary font-myanmar">
             {tText('OPERATION PAUSED', 'စစ်ဆင်ရေး ခေတ္တရပ်နားထားသည်', lang)}
           </h2>

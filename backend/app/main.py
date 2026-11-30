@@ -12,11 +12,12 @@ from app.core.database import engine
 from app.models.entities import Base
 from app.routers.api_router import api_router, ws_router
 
-# Ensure 3D WebGL2 & audio binary MIME types resolve accurately on Railway Linux containers
+# Ensure 3D WebGL2, PWA & audio binary MIME types resolve accurately on Railway Linux containers
 mimetypes.add_type("model/gltf-binary", ".glb")
 mimetypes.add_type("application/wasm", ".wasm")
 mimetypes.add_type("audio/mpeg", ".mp3")
 mimetypes.add_type("audio/wav", ".wav")
+mimetypes.add_type("application/manifest+json", ".webmanifest")
 
 
 @asynccontextmanager
@@ -63,6 +64,8 @@ async def security_headers_middleware(request: Request, call_next):  # type: ign
             "media-src 'self' data: blob:; "
             "connect-src 'self' ws: wss: https:; "
             "font-src 'self' data:; "
+            "manifest-src 'self'; "
+            "worker-src 'self' blob:; "
             "frame-ancestors 'none';"
         )
     return response
@@ -102,6 +105,10 @@ if _static_root and (_static_root / "index.html").is_file():
             headers: dict[str, str] = {}
             if full_path.startswith("assets/"):
                 headers["Cache-Control"] = "public, max-age=2592000, immutable"
+            elif full_path in {"sw.js", "manifest.webmanifest"}:
+                headers["Cache-Control"] = "no-cache"
+                if full_path == "sw.js":
+                    headers["Service-Worker-Allowed"] = "/"
             return FileResponse(requested, headers=headers)
 
         return FileResponse(_static_root / "index.html")
