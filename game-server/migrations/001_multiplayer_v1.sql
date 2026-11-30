@@ -37,7 +37,7 @@ CREATE TABLE IF NOT EXISTS game_rooms (
 CREATE INDEX IF NOT EXISTS ix_game_rooms_status_mode ON game_rooms (status, mode);
 CREATE INDEX IF NOT EXISTS ix_game_rooms_host_player_id ON game_rooms (host_player_id);
 
-CREATE TABLE IF NOT EXISTS matches (
+CREATE TABLE IF NOT EXISTS mp_matches (
   id UUID PRIMARY KEY,
   room_id UUID NOT NULL REFERENCES game_rooms(id) ON DELETE CASCADE,
   mode VARCHAR(16) NOT NULL CHECK (mode IN ('DUEL_1V1', 'TEAM_5V5')),
@@ -50,12 +50,12 @@ CREATE TABLE IF NOT EXISTS matches (
   ended_at TIMESTAMPTZ NULL
 );
 
-CREATE INDEX IF NOT EXISTS ix_matches_room_id ON matches (room_id);
-CREATE INDEX IF NOT EXISTS ix_matches_ended_at_desc ON matches (ended_at DESC);
+CREATE INDEX IF NOT EXISTS ix_mp_matches_room_id ON mp_matches (room_id);
+CREATE INDEX IF NOT EXISTS ix_mp_matches_ended_at_desc ON mp_matches (ended_at DESC);
 
 CREATE TABLE IF NOT EXISTS match_players (
   id UUID PRIMARY KEY,
-  match_id UUID NOT NULL REFERENCES matches(id) ON DELETE CASCADE,
+  match_id UUID NOT NULL REFERENCES mp_matches(id) ON DELETE CASCADE,
   player_id UUID NOT NULL REFERENCES players(id) ON DELETE RESTRICT,
   team VARCHAR(16) NOT NULL CHECK (team IN ('TATMADAW', 'EAO')),
   kills INTEGER NOT NULL DEFAULT 0 CHECK (kills >= 0),

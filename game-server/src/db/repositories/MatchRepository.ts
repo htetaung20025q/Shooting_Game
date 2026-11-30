@@ -16,7 +16,7 @@ export class MatchRepository {
   public async recordCompletedMatchAtomic(input: CompletedMatchInput): Promise<void> {
     await this.db.withTransaction(async (tx: SqlExecutor) => {
       const dupCheck = await tx.query<ExistingMatchRow>(
-        'SELECT id FROM matches WHERE id = $1 LIMIT 1;',
+        'SELECT id FROM mp_matches WHERE id = $1 LIMIT 1;',
         [input.matchId]
       );
       if (dupCheck.rows.length > 0) {
@@ -24,7 +24,7 @@ export class MatchRepository {
       }
 
       await tx.query(
-        `INSERT INTO matches (
+        `INSERT INTO mp_matches (
            id, room_id, mode, winner_team, winner_player_id,
            tatmadaw_score, eao_score, duration_sec, started_at, ended_at
          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10);`,

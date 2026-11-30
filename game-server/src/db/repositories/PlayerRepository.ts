@@ -182,7 +182,7 @@ export class PlayerRepository {
               m.duration_sec,
               m.ended_at
        FROM match_players mp
-       INNER JOIN matches m ON m.id = mp.match_id
+       INNER JOIN mp_matches m ON m.id = mp.match_id
        WHERE mp.player_id = $1
          AND m.ended_at IS NOT NULL
        ORDER BY m.ended_at DESC
