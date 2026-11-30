@@ -14,7 +14,7 @@ import {
   useMissionUi,
 } from '../../engine/mission/MissionUIController';
 import { tText } from '../../i18n/localization';
-import { useHudTelemetry } from '../../store/useGameStore';
+import { lobbyStore, useHudTelemetry, useLobbyState } from '../../store/useGameStore';
 import { Badge, Button, Card, DataTable } from '../primitives/Atoms';
 import { SettingsModal } from './MainMenuHub';
 import type { ScoreboardRow } from '../../contracts/game.contracts';
@@ -27,9 +27,13 @@ function formatDuration(sec: number): string {
 
 export const GameOverlays: React.FC = () => {
   const hud = useHudTelemetry();
+  const lobby = useLobbyState();
   const missionUi = useMissionUi();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [resultTab, setResultTab] = useState<'ALL' | 'TATMADAW' | 'EAO'>('ALL');
+  const inPrivateMpRoom = lobby.privateLobby.inRoom;
+  const isPrivateHost =
+    inPrivateMpRoom && lobby.privateLobby.selfPlayerId === lobby.privateLobby.hostPlayerId;
 
   const visible =
     hud.screen === 'PAUSED' ||
@@ -76,9 +80,17 @@ export const GameOverlays: React.FC = () => {
             <Button
               variant="danger"
               size="md"
-              onClick={() => gameEngineSingleton.returnToMainMenu()}
+              onClick={() => {
+                if (inPrivateMpRoom) {
+                  void lobbyStore.leavePrivateMultiplayerRoom();
+                } else {
+                  gameEngineSingleton.returnToMainMenu();
+                }
+              }}
             >
-              {tText('RETURN TO MISSION HUB', 'ပင်မစစ်ဆင်ရေးစခန်းသို့ ပြန်မည်', lang)}
+              {inPrivateMpRoom
+                ? tText('LEAVE PRIVATE ROOM', 'Private Room မှ ထွက်မည်', lang)
+                : tText('RETURN TO MISSION HUB', 'ပင်မစစ်ဆင်ရေးစခန်းသို့ ပြန်မည်', lang)}
             </Button>
           </div>
         </Card>
@@ -418,20 +430,46 @@ export const GameOverlays: React.FC = () => {
 
             {/* Pinned Bottom Action Footer */}
             <div className="shrink-0 flex flex-wrap justify-end gap-3 pt-2 border-t border-surface-border">
-              <Button
-                variant="secondary"
-                size="md"
-                onClick={() => gameEngineSingleton.returnToMainMenu()}
-              >
-                {tText('RETURN TO COMMAND HUB', 'ပင်မစခန်းသို့ ပြန်မည်', lang)}
-              </Button>
-              <Button
-                variant="primary"
-                size="md"
-                onClick={() => gameEngineSingleton.startSoloMatch(hud.mode)}
-              >
-                {tText('REDEPLOY OPERATION', 'တိုက်ပွဲ ပြန်လည်ဝင်မည်', lang)}
-              </Button>
+              {inPrivateMpRoom ? (
+                <>
+                  <Button
+                    variant="secondary"
+                    size="md"
+                    onClick={() => void lobbyStore.leavePrivateMultiplayerRoom()}
+                  >
+                    {tText('LEAVE PRIVATE ROOM', 'Private Room မှ ထွက်မည်', lang)}
+                  </Button>
+                  {isPrivateHost && (
+                    <Button
+                      variant="primary"
+                      size="md"
+                      onClick={() => {
+                        gameEngineSingleton.colyseusMp.sendHostReturnToLobby();
+                        gameEngineSingleton.returnToMainMenu();
+                      }}
+                    >
+                      {tText('RETURN ROOM TO LOBBY', 'Lobby သို့ ပြန်ပို့မည်', lang)}
+                    </Button>
+                  )}
+                </>
+              ) : (
+                <>
+                  <Button
+                    variant="secondary"
+                    size="md"
+                    onClick={() => gameEngineSingleton.returnToMainMenu()}
+                  >
+                    {tText('RETURN TO COMMAND HUB', 'ပင်မစခန်းသို့ ပြန်မည်', lang)}
+                  </Button>
+                  <Button
+                    variant="primary"
+                    size="md"
+                    onClick={() => gameEngineSingleton.startSoloMatch(hud.mode)}
+                  >
+                    {tText('REDEPLOY OPERATION', 'တိုက်ပွဲ ပြန်လည်ဝင်မည်', lang)}
+                  </Button>
+                </>
+              )}
             </div>
           </Card>
         );

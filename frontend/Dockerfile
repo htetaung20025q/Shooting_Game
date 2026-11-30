@@ -2,6 +2,7 @@ FROM node:22-alpine AS builder
 WORKDIR /workspace
 
 COPY scripts ./scripts
+COPY shared ./shared
 COPY frontend/package*.json ./frontend/
 RUN npm --prefix frontend ci
 

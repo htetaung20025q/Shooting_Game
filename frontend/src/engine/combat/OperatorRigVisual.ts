@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { AssetRegistry } from '../renderer/AssetRegistry';
-import type { FactionId, HitboxRegion, SoldierRole, TeamId } from '../../contracts/game.contracts';
+import type { FactionId, HitboxRegion, SoldierRole, TeamId, WeaponId } from '../../contracts/game.contracts';
 
 export interface OperatorRayHit {
   readonly distance: number;
@@ -72,8 +72,12 @@ export class OperatorRigVisual {
   private readonly rightShin: THREE.Object3D | null;
 
   private readonly muzzleFlash: THREE.Mesh;
-  private readonly allyMarker: THREE.Mesh | null = null;
+  private readonly allyMarker: THREE.Mesh;
+  private isFriendlyMarkerEnabled: boolean;
   private readonly origMaterials = new Map<THREE.Mesh, THREE.Material>();
+  private readonly weaponAttachmentRoot = new THREE.Group();
+  private readonly equippedWeaponMeshes = new Map<WeaponId, THREE.Group>();
+  private currentRemoteWeaponId: WeaponId | null = null;
   private hasClonedBlastMats = false;
   private animThrottleCounter = Math.floor(Math.random() * 4);
   private muzzleTimer = 0;
@@ -137,10 +141,41 @@ export class OperatorRigVisual {
     this.muzzleFlash.visible = false;
     this.root.add(this.model, this.muzzleFlash);
 
-    if (isFriendlyToLocal) {
-      this.allyMarker = new THREE.Mesh(SHARED_ALLY_MARKER_GEO, SHARED_ALLY_MARKER_MAT);
-      this.allyMarker.position.set(0, 2.02 * SOLDIER_HEIGHT_SCALE, 0);
-      this.root.add(this.allyMarker);
+    this.weaponAttachmentRoot.position.set(0.02, -0.22, -0.14);
+    this.weaponAttachmentRoot.rotation.set(Math.PI * 0.42, 0, 0);
+    if (this.rightForeArm) {
+      this.rightForeArm.add(this.weaponAttachmentRoot);
+    } else {
+      this.model.add(this.weaponAttachmentRoot);
+    }
+
+    this.isFriendlyMarkerEnabled = isFriendlyToLocal;
+    this.allyMarker = new THREE.Mesh(SHARED_ALLY_MARKER_GEO, SHARED_ALLY_MARKER_MAT);
+    this.allyMarker.position.set(0, 2.02 * SOLDIER_HEIGHT_SCALE, 0);
+    this.allyMarker.visible = isFriendlyToLocal;
+    this.root.add(this.allyMarker);
+  }
+
+  public setAllyStatus(isFriendlyToLocal: boolean): void {
+    this.isFriendlyMarkerEnabled = isFriendlyToLocal;
+    this.allyMarker.visible = isFriendlyToLocal;
+  }
+
+  public equipWeaponVisual(weaponId: WeaponId, assets: AssetRegistry): void {
+    if (this.currentRemoteWeaponId === weaponId) return;
+    this.currentRemoteWeaponId = weaponId;
+    for (const [id, meshGroup] of this.equippedWeaponMeshes) {
+      meshGroup.visible = id === weaponId;
+    }
+    if (this.equippedWeaponMeshes.has(weaponId)) return;
+    try {
+      const cloned = assets.cloneWeaponModel(weaponId);
+      cloned.scale.setScalar(0.82);
+      cloned.visible = true;
+      this.weaponAttachmentRoot.add(cloned);
+      this.equippedWeaponMeshes.set(weaponId, cloned);
+    } catch {
+      // Skip if minimal test AssetRegistry has no loaded GLBs
     }
   }
 
@@ -217,7 +252,7 @@ export class OperatorRigVisual {
     this.blastSpin.set(0, 0, 0);
     this.model.rotation.set(0, 0, 0);
     this.model.position.set(0, 0, 0);
-    if (this.allyMarker) this.allyMarker.visible = true;
+    this.allyMarker.visible = this.isFriendlyMarkerEnabled;
     if (this.hasClonedBlastMats) {
       for (const [mesh, origMat] of this.origMaterials) {
         if (mesh.material !== origMat && mesh.material instanceof THREE.Material) {
@@ -288,10 +323,12 @@ export class OperatorRigVisual {
     this.root.rotation.y = yaw;
     this.idleBreathTime += dt;
 
-    if (this.allyMarker) {
+    if (this.isFriendlyMarkerEnabled) {
       this.allyMarker.visible = !isDead;
       this.allyMarker.rotation.y += dt * 2.2;
       this.allyMarker.position.y = crouched ? 1.66 : 2.04;
+    } else {
+      this.allyMarker.visible = false;
     }
 
     this.flinchAmount = THREE.MathUtils.damp(this.flinchAmount, 0, 12.0, dt);

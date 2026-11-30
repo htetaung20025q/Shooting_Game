@@ -39,6 +39,10 @@ import { ALL_WEAPON_IDS, WEAPON_REGISTRY } from './weapons/WeaponRegistry';
 import { SpatialAudioEngine } from './audio/SpatialAudioEngine';
 import { EnemyAISystem, type EnemyBot } from './ai/EnemyAISystem';
 import { MultiplayerClient } from './net/MultiplayerClient';
+import {
+  ColyseusMultiplayerManager,
+  type PrivateLobbySnapshot,
+} from './net/ColyseusMultiplayerManager';
 import { sampleSpawnWorldPos } from './mission/MissionDefinition';
 import { MissionManager } from './mission/MissionManager';
 import {
@@ -82,6 +86,10 @@ export class GameEngine {
   public aiSystem!: EnemyAISystem;
   public missionManager: MissionManager | null = null;
   public netClient!: MultiplayerClient;
+  public colyseusMp!: ColyseusMultiplayerManager;
+  public onPrivateLobbyChanged?: (snap: PrivateLobbySnapshot) => void;
+  private isPrivateColyseusMp = false;
+  private privateLobbyState: PrivateLobbySnapshot | null = null;
 
   private scene: THREE.Scene | null = null;
   private camera: THREE.PerspectiveCamera | null = null;
@@ -356,6 +364,154 @@ export class GameEngine {
       this.audio.missionAudio.onEnterMissionBriefing();
       missionUiController.attachMissionManager(this.missionManager);
       void missionUiController.progressTracker.syncFromBackendIfAuthenticated();
+      this.colyseusMp = new ColyseusMultiplayerManager(this.assets, this.mapRenderer.root, {
+        onLobbyStateChanged: (snap) => {
+          this.privateLobbyState = snap;
+          this.onPrivateLobbyChanged?.(snap);
+        },
+        onMatchCountdown: () => {
+          this.audio.play2D('weapon_switch', 0.6, 0.02);
+        },
+        onMatchStarted: ({ mode, localTeam, spawnX, spawnY, spawnZ, spawnYaw, scoreLimit, durationSec }) => {
+          this.missionManager?.clearRuntimeEntities();
+          this.aiSystem.clearBots();
+          this.isMultiplayer = true;
+          this.isPrivateColyseusMp = true;
+          this.activeMode = mode === 'DUEL_1V1' ? 'SOLO_SKIRMISH' : 'TDM';
+          this.playerFaction = localTeam;
+          this.resetCommonMatchState();
+          this.scoreLimit = scoreLimit;
+          this.matchTimerSec = durationSec;
+          this.viewModel.setFaction(localTeam);
+          this.player.resetAt([spawnX, spawnY, spawnZ], this.physics);
+          this.fpCamera.yaw = spawnYaw;
+          this.fpCamera.pitch = 0;
+          this.screenState = 'IN_GAME';
+          this.viewModel.rig.visible = true;
+          void this.audio.unlockAndInit();
+          this.audio.missionAudio.onMissionGameplayStart(localTeam);
+          this.requestPointerLock();
+          this.emitSnapshot();
+        },
+        onServerReconcilePosition: (x, y, z, hardSnap) => {
+          if (hardSnap) {
+            this.player.feetPos.set(x, y, z);
+            this.physics.setPlayerPosition(x, y, z);
+          } else {
+            this.player.feetPos.lerp(new THREE.Vector3(x, y, z), 0.5);
+            this.physics.setPlayerPosition(
+              this.player.feetPos.x,
+              this.player.feetPos.y,
+              this.player.feetPos.z
+            );
+          }
+        },
+        onAuthoritativeSelfSync: (sync) => {
+          if (!this.isPrivateColyseusMp) return;
+          if (sync.hp < this.health && sync.hp > 0) {
+            this.timeSinceLastHit = 0;
+          }
+          this.health = sync.hp;
+          this.respawnCountdown = sync.alive ? 0 : Math.max(0, sync.respawnTimerSec);
+          this.tatmadawScore = sync.tatmadawScore;
+          this.eaoScore = sync.eaoScore;
+          this.matchTimerSec = sync.matchTimerSec;
+          this.scoreLimit = sync.scoreLimit;
+          this.localKills = sync.kills;
+          this.localDeaths = sync.deaths;
+          this.localHeadshots = sync.headshots;
+          this.localScore = sync.score;
+          this.weapons.syncAuthoritativeSlotState(
+            sync.activeWeaponId,
+            sync.ammoInMag,
+            sync.ammoReserve,
+            sync.isReloading
+          );
+        },
+        onRemoteShotFx: (fx) => {
+          const wCfg = WEAPON_REGISTRY[fx.weaponId];
+          this.mapRenderer.spawnTracer(fx.origin, fx.endPoint);
+          if (wCfg) {
+            this.audio.play3D(
+              wCfg.audioFire as Parameters<SpatialAudioEngine['play2D']>[0],
+              fx.origin,
+              0.82
+            );
+          }
+        },
+        onRemoteReloadFx: (fx) => {
+          this.audio.play3D('reload_mag_out', fx.pos, 0.52);
+        },
+        onHitConfirmed: (hitbox, fatal) => {
+          const hs = hitbox === 'HEAD';
+          this.lastHitmarker = { timestamp: performance.now(), headshot: hs, fatal };
+          this.audio.play2D(hs ? 'headshot' : 'hitmarker', 0.85, 0.02);
+          if (fatal) {
+            this.scoreNotification = {
+              text: '+100 ENEMY ELIMINATED',
+              bonus: hs ? '+25 HEADSHOT PRECISION' : null,
+              timestamp: performance.now(),
+            };
+          }
+          this.emitSnapshot();
+        },
+        onLocalDamageTaken: (hpRemaining, origin, damage) => {
+          this.health = hpRemaining;
+          this.timeSinceLastHit = 0;
+          this.combatStress = Math.min(1, this.combatStress + 0.45);
+          this.audio.play2D('impact_flesh', 0.72, 0.04);
+          if (damage > 0) this.recordDamageIndicator(origin, damage);
+          this.emitSnapshot();
+        },
+        onKillEvent: (entry, isLocalVictim) => {
+          this.pushKillFeed(
+            entry.killer,
+            entry.killerTeam,
+            entry.victim,
+            entry.victimTeam,
+            entry.weaponName,
+            entry.headshot
+          );
+          if (isLocalVictim) {
+            this.audio.voiceEvents.onMultiplayerCasualty();
+          }
+        },
+        onPlayerRespawned: (pos, yaw) => {
+          this.player.resetAt([pos.x, pos.y, pos.z], this.physics);
+          this.fpCamera.yaw = yaw;
+          this.fpCamera.pitch = 0;
+          this.health = this.maxHealth;
+          this.respawnCountdown = 0;
+          this.weapons.refillAllAmmo();
+          this.emitSnapshot();
+        },
+        onMatchEnded: (summary) => {
+          const localWon =
+            summary.winnerTeam !== 'DRAW' &&
+            (summary.winnerPlayerId
+              ? summary.winnerPlayerId === this.colyseusMp.selfPlayerId
+              : summary.winnerTeam === this.playerFaction);
+          this.winnerText =
+            summary.winnerTeam === 'DRAW'
+              ? 'MATCH TIED // TACTICAL DRAW'
+              : localWon
+                ? `VICTORY // ${summary.winnerTeam === 'TATMADAW' ? 'MYANMAR ARMY' : 'EAO FORCES'} TRIUMPHANT`
+                : `DEFEAT // ${summary.winnerTeam === 'TATMADAW' ? 'MYANMAR ARMY' : 'EAO FORCES'} VICTORY`;
+          if (localWon) {
+            this.audio.missionAudio.triggerMissionVictorySequence({
+              missionId: 'op_01_river_outpost',
+              missionType: 'OUTPOST_CAPTURE',
+              playerFaction: this.playerFaction,
+            });
+          } else {
+            this.audio.missionAudio.triggerMissionDefeatSequence(this.playerFaction);
+          }
+          this.screenState = 'GAME_OVER';
+          this.releasePointerLock();
+          this.emitSnapshot();
+        },
+      });
+
       this.netClient = new MultiplayerClient(this.assets, this.mapRenderer.root, {
         onServerReconcile: (authFeetPos) => {
           this.player.feetPos.copy(authFeetPos);
@@ -602,7 +758,11 @@ export class GameEngine {
     void this.audio.unlockAndInit();
     if (this.screenState !== 'IN_GAME' || this.isDroneFpActive) return;
     if (this.weapons.startReload()) {
-      this.netClient.sendReloadEvent(this.weapons.activeConfig.id);
+      if (this.isPrivateColyseusMp) {
+        this.colyseusMp.sendReloadCommand(this.weapons.activeConfig.id);
+      } else {
+        this.netClient.sendReloadEvent(this.weapons.activeConfig.id);
+      }
       this.emitSnapshot();
     }
   }
@@ -768,7 +928,11 @@ export class GameEngine {
         break;
       case 'KeyR':
         if (!this.isDroneFpActive && this.weapons.startReload()) {
-          this.netClient.sendReloadEvent(this.weapons.activeConfig.id);
+          if (this.isPrivateColyseusMp) {
+            this.colyseusMp.sendReloadCommand(this.weapons.activeConfig.id);
+          } else {
+            this.netClient.sendReloadEvent(this.weapons.activeConfig.id);
+          }
           this.emitSnapshot();
         }
         break;
@@ -966,6 +1130,8 @@ export class GameEngine {
     this.netClient?.disconnect();
     this.aiSystem?.clearBots();
     this.isMultiplayer = false;
+    this.isPrivateColyseusMp = false;
+    void this.colyseusMp?.disconnect(true);
     this.activeMode = 'CAMPAIGN_MISSION';
     this.resetCommonMatchState();
 
@@ -1015,6 +1181,8 @@ export class GameEngine {
     this.missionManager?.clearRuntimeEntities();
     this.netClient?.disconnect();
     this.isMultiplayer = false;
+    this.isPrivateColyseusMp = false;
+    void this.colyseusMp?.disconnect(true);
     this.activeMode = mode;
     this.resetCommonMatchState();
 
@@ -1070,6 +1238,33 @@ export class GameEngine {
     this.audio.missionAudio.onMissionGameplayStart(this.playerFaction);
     this.requestPointerLock();
     this.emitSnapshot();
+  }
+
+  public async connectPrivateMultiplayerSession(params: {
+    reservation: Parameters<ColyseusMultiplayerManager['connectWithSeatReservation']>[0]['reservation'];
+    dbRoomId: string;
+    colyseusRoomId: string;
+    roomCode: string | null;
+    playerId: string;
+  }): Promise<void> {
+    if (!this.colyseusMp) return;
+    await this.colyseusMp.connectWithSeatReservation(params);
+    this.colyseusMp.sendSelectLoadout(
+      this.primaryLoadout,
+      this.secondaryLoadout,
+      this.heavyLoadout
+    );
+  }
+
+  public async leavePrivateMultiplayerSession(): Promise<void> {
+    this.isPrivateColyseusMp = false;
+    this.isMultiplayer = false;
+    await this.colyseusMp?.disconnect(true);
+    this.returnToMainMenu();
+  }
+
+  public getPrivateLobbyState(): PrivateLobbySnapshot | null {
+    return this.privateLobbyState;
   }
 
   public startMultiplayerMatch(matchId: string, wsTicket: string, mode: GameModeId): void {
@@ -1204,6 +1399,11 @@ export class GameEngine {
     this.exitDroneFpMode();
     this.missionManager?.clearRuntimeEntities();
     this.netClient?.disconnect();
+    if (this.isPrivateColyseusMp) {
+      this.isPrivateColyseusMp = false;
+      this.isMultiplayer = false;
+      void this.colyseusMp?.disconnect(true);
+    }
     this.aiSystem?.clearBots();
     for (const sd of this.activeSkyDrones) {
       this.mapRenderer?.removeSceneGroup(sd.group);
@@ -1306,6 +1506,8 @@ export class GameEngine {
           this.releasePointerLock();
           this.emitSnapshot();
         }
+      } else if (this.isPrivateColyseusMp) {
+        this.respawnCountdown = Math.max(0, this.respawnCountdown - dt);
       } else {
         this.respawnCountdown = Math.max(0, this.respawnCountdown - dt);
         if (this.respawnCountdown <= 0) {
@@ -1326,11 +1528,13 @@ export class GameEngine {
       }
     }
 
+    let capturedJump = false;
     const FIXED_STEP = 1 / 60;
     this.physicsAccumulator = Math.min(0.12, this.physicsAccumulator + dt);
     while (this.physicsAccumulator >= FIXED_STEP) {
       this.physicsAccumulator -= FIXED_STEP;
       if (activePlay && this.health > 0 && !this.isDroneFpActive) {
+        if (this.player.input.jumpQueued) capturedJump = true;
         this.player.stepPhysics(
           FIXED_STEP,
           this.fpCamera.yaw,
@@ -1418,7 +1622,34 @@ export class GameEngine {
 
     this.audio.updateListener(this.camera, this.physics.isPositionIndoors(this.player.feetPos));
 
-    if (this.isMultiplayer) {
+    if (this.isPrivateColyseusMp) {
+      this.colyseusMp.updateRemoteRendering(dt, this.camera.position);
+      this.netSendAccumulator += dt;
+      if (this.netSendAccumulator >= 1 / 30) {
+        const sendDt = Math.min(0.08, Math.max(1 / 60, this.netSendAccumulator));
+        this.netSendAccumulator = 0;
+        this.colyseusMp.sendMoveInputFrame(
+          {
+            dt: sendDt,
+            forward: this.player.input.forward,
+            backward: this.player.input.backward,
+            left: this.player.input.left,
+            right: this.player.input.right,
+            analogX: this.player.input.analogMoveX,
+            analogZ: this.player.input.analogMoveZ,
+            sprint: this.player.input.sprint,
+            crouch: this.player.input.crouch,
+            jump: capturedJump,
+            ads: this.viewModel.adsBlend > 0.5,
+            yaw: this.fpCamera.yaw,
+            pitch: this.fpCamera.pitch,
+            weaponSlot: this.weapons.activeSlotIndex,
+          },
+          this.player.feetPos
+        );
+        this.colyseusMp.reconcileLocalPlayer(this.player.feetPos);
+      }
+    } else if (this.isMultiplayer) {
       this.netClient.updateRemoteInterpolation(dt);
       this.netSendAccumulator += dt;
       if (this.netSendAccumulator >= 1 / 25) {
@@ -1496,7 +1727,14 @@ export class GameEngine {
 
     // Playable Tactical Quadcopter Bomber Drone Launch!
     if (cfg.id === 'drone_bomber' && rays.length > 0) {
-      if (this.isMultiplayer) {
+      if (this.isPrivateColyseusMp) {
+        this.colyseusMp.sendFireCommand(
+          this.fpCamera.yaw,
+          this.fpCamera.pitch,
+          this.viewModel.adsBlend > 0.5,
+          cfg.id
+        );
+      } else if (this.isMultiplayer) {
         this.netClient.sendFireEvent(
           eyeOrigin,
           rays[0].direction,
@@ -1527,8 +1765,40 @@ export class GameEngine {
         this.localCallsign,
         true
       );
-      if (this.isMultiplayer) {
+      if (this.isPrivateColyseusMp) {
+        this.colyseusMp.sendFireCommand(
+          this.fpCamera.yaw,
+          this.fpCamera.pitch,
+          this.viewModel.adsBlend > 0.5,
+          cfg.id
+        );
+      } else if (this.isMultiplayer) {
         this.netClient.sendFireEvent(eyeOrigin, dir, cfg.id, this.viewModel.adsBlend > 0.5);
+      }
+      return;
+    }
+
+    if (this.isPrivateColyseusMp) {
+      this.colyseusMp.sendFireCommand(
+        this.fpCamera.yaw,
+        this.fpCamera.pitch,
+        this.viewModel.adsBlend > 0.5,
+        cfg.id
+      );
+      for (const ray of rays) {
+        const worldHit = this.physics.castWorldRay(eyeOrigin, ray.direction, cfg.maxRangeMeters);
+        const endPt = worldHit
+          ? worldHit.point
+          : eyeOrigin.clone().addScaledVector(ray.direction, 55);
+        this.mapRenderer.spawnTracer(muzzleWorld, endPt);
+        if (worldHit) {
+          this.mapRenderer.spawnBulletDecal(worldHit.point, worldHit.normal, worldHit.surfaceType);
+          this.audio.play3D(
+            worldHit.surfaceType === 'metal' ? 'impact_metal' : 'impact_concrete',
+            worldHit.point,
+            0.55
+          );
+        }
       }
       return;
     }
@@ -3067,25 +3337,29 @@ export class GameEngine {
     const isCampaign =
       this.activeMode === 'CAMPAIGN_MISSION' && this.missionManager !== null;
 
-    const objectives: ObjectiveMarker[] = this.isMultiplayer
-      ? this.netClient?.objectives ?? []
-      : isCampaign
-        ? this.missionManager!.getObjectiveMarkers()
-        : this.soloZones.map((z) => ({
-            id: z.id,
-            label: z.label,
-            x: z.x,
-            y: z.y,
-            z: z.z,
-            owner: z.owner,
-            captureProgress: z.progress,
-          }));
+    const objectives: ObjectiveMarker[] = this.isPrivateColyseusMp
+      ? []
+      : this.isMultiplayer
+        ? this.netClient?.objectives ?? []
+        : isCampaign
+          ? this.missionManager!.getObjectiveMarkers()
+          : this.soloZones.map((z) => ({
+              id: z.id,
+              label: z.label,
+              x: z.x,
+              y: z.y,
+              z: z.z,
+              owner: z.owner,
+              captureProgress: z.progress,
+            }));
 
-    const minimapEntities = this.isMultiplayer
-      ? this.netClient?.getRemoteMinimapEntities(this.activeMode) ?? []
-      : isCampaign
-        ? this.missionManager!.getMinimapEntities()
-        : this.aiSystem?.getMinimapEntities() ?? [];
+    const minimapEntities = this.isPrivateColyseusMp
+      ? this.colyseusMp?.getMinimapEntities() ?? []
+      : this.isMultiplayer
+        ? this.netClient?.getRemoteMinimapEntities(this.activeMode) ?? []
+        : isCampaign
+          ? this.missionManager!.getMinimapEntities()
+          : this.aiSystem?.getMinimapEntities() ?? [];
 
     const squadCounts = isCampaign
       ? (() => {
@@ -3103,40 +3377,42 @@ export class GameEngine {
         : { alliesAlive: 0, alliesTotal: 0, enemiesAlive: 0, enemiesTotal: 0 };
 
     const scoreboard: ScoreboardRow[] =
-      this.isMultiplayer && this.netClient
-        ? this.netClient.getScoreboard(this.localCallsign, {
-            kills: this.localKills,
-            deaths: this.localDeaths,
-            headshots: this.localHeadshots,
-            objectives: this.localObjectives,
-            score: this.localScore,
-          })
-        : [
-            {
-              id: 'local',
-              callsign: this.localCallsign,
-              team: this.playerFaction,
+      this.isPrivateColyseusMp && this.colyseusMp
+        ? this.colyseusMp.getScoreboard()
+        : this.isMultiplayer && this.netClient
+          ? this.netClient.getScoreboard(this.localCallsign, {
               kills: this.localKills,
               deaths: this.localDeaths,
               headshots: this.localHeadshots,
               objectives: this.localObjectives,
               score: this.localScore,
-              pingMs: 0,
-              isLocal: true,
-            },
-            ...(this.aiSystem?.bots.map((b) => ({
-              id: b.id,
-              callsign: b.callsign,
-              team: b.faction,
-              kills: b.kills,
-              deaths: b.deaths,
-              headshots: 0,
-              objectives: 0,
-              score: b.kills * 100,
-              pingMs: 0,
-              isLocal: false,
-            })) ?? []),
-          ].sort((a, b) => b.score - a.score);
+            })
+          : [
+              {
+                id: 'local',
+                callsign: this.localCallsign,
+                team: this.playerFaction,
+                kills: this.localKills,
+                deaths: this.localDeaths,
+                headshots: this.localHeadshots,
+                objectives: this.localObjectives,
+                score: this.localScore,
+                pingMs: 0,
+                isLocal: true,
+              },
+              ...(this.aiSystem?.bots.map((b) => ({
+                id: b.id,
+                callsign: b.callsign,
+                team: b.faction,
+                kills: b.kills,
+                deaths: b.deaths,
+                headshots: 0,
+                objectives: 0,
+                score: b.kills * 100,
+                pingMs: 0,
+                isLocal: false,
+              })) ?? []),
+            ].sort((a, b) => b.score - a.score);
 
     const accuracy =
       this.rangeShotsFired > 0
@@ -3211,21 +3487,41 @@ export class GameEngine {
         : this.aiSystem
           ? this.aiSystem.getFriendlySquadRoles()
           : [],
-      tatmadawScore: this.isMultiplayer
-        ? (this.netClient?.tatmadawScore ?? 0)
-        : this.tatmadawScore,
-      eaoScore: this.isMultiplayer ? (this.netClient?.eaoScore ?? 0) : this.eaoScore,
+      tatmadawScore: this.isPrivateColyseusMp
+        ? this.tatmadawScore
+        : this.isMultiplayer
+          ? (this.netClient?.tatmadawScore ?? 0)
+          : this.tatmadawScore,
+      eaoScore: this.isPrivateColyseusMp
+        ? this.eaoScore
+        : this.isMultiplayer
+          ? (this.netClient?.eaoScore ?? 0)
+          : this.eaoScore,
       alliesAlive: squadCounts.alliesAlive + (this.health > 0 ? 1 : 0),
       alliesTotal: squadCounts.alliesTotal + 1,
       enemiesAlive: squadCounts.enemiesAlive,
       enemiesTotal: squadCounts.enemiesTotal,
-      scoreLimit: this.isMultiplayer ? (this.netClient?.scoreLimit ?? 50) : this.scoreLimit,
+      scoreLimit: this.isPrivateColyseusMp
+        ? this.scoreLimit
+        : this.isMultiplayer
+          ? (this.netClient?.scoreLimit ?? 50)
+          : this.scoreLimit,
       matchTimerSec: Math.ceil(
-        this.isMultiplayer ? (this.netClient?.timerSec ?? 480) : this.matchTimerSec
+        this.isPrivateColyseusMp
+          ? this.matchTimerSec
+          : this.isMultiplayer
+            ? (this.netClient?.timerSec ?? 480)
+            : this.matchTimerSec
       ),
       fps: this.currentFps,
-      pingMs: this.isMultiplayer ? (this.netClient?.pingMs ?? 12) : 0,
-      isMultiplayerConnected: this.isMultiplayer && (this.netClient?.connected ?? false),
+      pingMs: this.isPrivateColyseusMp
+        ? (this.colyseusMp?.pingMs ?? 0)
+        : this.isMultiplayer
+          ? (this.netClient?.pingMs ?? 12)
+          : 0,
+      isMultiplayerConnected: this.isPrivateColyseusMp
+        ? (this.colyseusMp?.connected ?? false)
+        : this.isMultiplayer && (this.netClient?.connected ?? false),
       respawnCountdownSec: Number(this.respawnCountdown.toFixed(1)),
       winnerText: this.winnerText,
       scoreboard,

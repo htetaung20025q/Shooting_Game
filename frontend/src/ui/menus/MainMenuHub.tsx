@@ -24,6 +24,7 @@ import { LANGUAGE_MODE_OPTIONS, tText } from '../../i18n/localization';
 import { usePwaInstall } from '../../services/usePwaInstall';
 import { lobbyStore, useHudTelemetry, useLobbyState } from '../../store/useGameStore';
 import { MissionBriefingPanel } from '../missions/MissionBriefingPanel';
+import { PrivateMultiplayerPanel } from './PrivateMultiplayerPanel';
 import {
   Badge,
   Button,
@@ -38,7 +39,6 @@ import type {
   GameSettings,
   GraphicsPreset,
   LanguageMode,
-  RoomSummaryDto,
   SoldierRole,
   TouchControlsMode,
   WeaponId,
@@ -109,33 +109,6 @@ const SOLO_MODES: ReadonlyArray<{ id: GameModeId; title: string; subtitle: strin
     subtitle:
       'Test all 14 weapons, Bomber Drone [X], RPG-7 & M79 vehicle explosions, and press [0] to cycle.',
     badge: 'LIVE FIRE',
-  },
-];
-
-const MP_MODES: ReadonlyArray<{ id: GameModeId; title: string; desc: string; ranked: boolean }> = [
-  {
-    id: 'TDM',
-    title: 'TEAM DEATHMATCH (MYANMAR ARMY vs EAO)',
-    desc: 'Server-authoritative 3D human squad warfare across Bago Yoma Rainforest Valley.',
-    ranked: false,
-  },
-  {
-    id: 'DOMINATION',
-    title: 'RANKED VALLEY DOMINATION',
-    desc: '3-Sector control over Teak Village, River Bridge & Forward Camp with live MMR.',
-    ranked: true,
-  },
-  {
-    id: 'CTF',
-    title: 'CAPTURE THE FLAG',
-    desc: 'Cross the jungle river bridges, infiltrate rival camp/village, and extract banner.',
-    ranked: true,
-  },
-  {
-    id: 'FFA',
-    title: 'FREE FOR ALL JUNGLE HUNT',
-    desc: 'Every operator for themselves in dense dipterocarp rainforest with lag compensation.',
-    ranked: false,
   },
 ];
 
@@ -548,7 +521,9 @@ export const MainMenuHub: React.FC = () => {
     if (activeTab === 'CAMPAIGN') {
       void missionUiController.progressTracker.syncFromBackendIfAuthenticated();
     }
-    if (activeTab === 'MULTIPLAYER') void lobbyStore.refreshRooms();
+    if (activeTab === 'MULTIPLAYER') {
+      void lobbyStore.refreshPrivateMpStats();
+    }
     if (activeTab === 'LEADERBOARDS') void lobbyStore.refreshLeaderboards();
   }, [activeTab, lobby.authStatus]);
 
@@ -1273,102 +1248,12 @@ export const MainMenuHub: React.FC = () => {
         )}
 
         {activeTab === 'MULTIPLAYER' && (
-          <Card variant="strong" size="lg" className="lg:col-span-12 space-y-5">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h2 className="font-display text-2xl uppercase">
-                  ONLINE MULTIPLAYER // MYANMAR ARMY vs EAO FORCES
-                </h2>
-                <p className="text-xs text-text-secondary">
-                  Choose your faction below and deploy into real WebSocket server-authoritative rainforest rooms.
-                </p>
-              </div>
-              <div className="flex items-center gap-2">
-                <Button
-                  variant={selectedFaction === 'TATMADAW' ? 'primary' : 'secondary'}
-                  size="sm"
-                  onClick={() => chooseFaction('TATMADAW')}
-                >
-                  JOIN AS MYANMAR ARMY
-                </Button>
-                <Button
-                  variant={selectedFaction === 'EAO' ? 'primary' : 'secondary'}
-                  size="sm"
-                  onClick={() => chooseFaction('EAO')}
-                >
-                  JOIN AS EAO FORCES
-                </Button>
-                <Button variant="ghost" size="sm" onClick={() => void lobbyStore.refreshRooms()}>
-                  REFRESH
-                </Button>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
-              {MP_MODES.map((m) => (
-                <Card key={m.id} variant="muted" size="md" className="flex flex-col justify-between gap-3">
-                  <div>
-                    <div className="flex items-center justify-between mb-1">
-                      <Badge variant={m.ranked ? 'accent' : 'ally'}>
-                        {m.ranked ? 'RANKED MMR' : 'TEAM WAR'}
-                      </Badge>
-                    </div>
-                    <h3 className="font-display text-lg">{m.title}</h3>
-                    <p className="text-xs text-text-secondary mt-1">{m.desc}</p>
-                  </div>
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    loading={lobby.matchmakingBusy}
-                    onClick={() =>
-                      void lobbyStore.quickDeployMultiplayer(m.id, m.ranked, selectedFaction)
-                    }
-                  >
-                    DEPLOY ({selectedFaction})
-                  </Button>
-                </Card>
-              ))}
-            </div>
-
-            <div>
-              <h3 className="font-mono text-xs text-text-muted uppercase mb-2">
-                ACTIVE SERVER ROOMS
-              </h3>
-              <DataTable<RoomSummaryDto>
-                loading={lobby.roomsLoading}
-                error={lobby.roomsError}
-                emptyMessage="No open rooms yet — click Deploy above to launch an authoritative Forest Valley room."
-                rows={lobby.rooms}
-                rowKey={(r) => r.id}
-                columns={[
-                  { key: 'code', header: 'ROOM CODE', render: (r) => r.room_code },
-                  { key: 'mode', header: 'MODE', render: (r) => r.mode },
-                  { key: 'map', header: 'CONFLICT ZONE', render: () => 'BAGO YOMA FOREST VALLEY' },
-                  {
-                    key: 'players',
-                    header: 'SOLDIERS',
-                    align: 'center',
-                    render: (r) => `${r.current_players} / ${r.max_players}`,
-                  },
-                  {
-                    key: 'action',
-                    header: 'ACTION',
-                    align: 'right',
-                    render: (r) => (
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        loading={lobby.matchmakingBusy}
-                        onClick={() => void lobbyStore.joinRoomById(r, selectedFaction)}
-                      >
-                        JOIN AS {selectedFaction}
-                      </Button>
-                    ),
-                  },
-                ]}
-              />
-            </div>
-          </Card>
+          <PrivateMultiplayerPanel
+            selectedFaction={selectedFaction}
+            onSelectFaction={chooseFaction}
+            lang={lang}
+            engineReady={hud.isEngineReady}
+          />
         )}
 
         {activeTab === 'LEADERBOARDS' && (

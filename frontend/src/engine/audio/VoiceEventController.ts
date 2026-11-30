@@ -103,6 +103,10 @@ export class VoiceEventController {
     void this.dispatch(key);
   }
 
+  public onMultiplayerCasualty(): void {
+    void this.dispatch('SQUAD_MEMBER_DOWN');
+  }
+
   public onReturnToMissionSelection(): void {
     void this.dispatch('RETURN_TO_SELECTION', undefined, true);
   }

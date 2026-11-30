@@ -1,7 +1,15 @@
 import { useSyncExternalStore } from 'react';
+import type {
+  MultiplayerMode,
+  PlayerMatchHistoryItem,
+  PlayerStatisticsRecord,
+  TeamSide,
+} from '../../../shared/multiplayerTypes';
 import { gameEngineSingleton } from '../engine/GameEngine';
+import type { PrivateLobbySnapshot } from '../engine/net/ColyseusMultiplayerManager';
 import { missionUiController } from '../engine/mission/MissionUIController';
 import { apiClient, type LeaderboardEntryDto } from '../services/apiClient';
+import { mpApiClient } from '../services/mpApiClient';
 import type {
   FactionId,
   GameModeId,
@@ -19,6 +27,28 @@ export function useHudTelemetry(): HudTelemetrySnapshot {
   );
 }
 
+const EMPTY_PRIVATE_LOBBY: PrivateLobbySnapshot = {
+  inRoom: false,
+  colyseusRoomId: '',
+  dbRoomId: '',
+  roomCode: null,
+  mode: 'DUEL_1V1',
+  status: 'LOBBY',
+  hostPlayerId: '',
+  selfPlayerId: '',
+  maxPlayers: 2,
+  scoreLimit: 10,
+  matchDurationSec: 480,
+  countdownSec: 0,
+  matchTimerSec: 480,
+  tatmadawScore: 0,
+  eaoScore: 0,
+  winnerTeam: '',
+  winnerPlayerId: '',
+  players: [],
+  lastError: null,
+};
+
 export interface LobbyStateSnapshot {
   readonly authStatus: 'GUEST' | 'LOADING' | 'AUTHENTICATED' | 'ERROR';
   readonly authError: string | null;
@@ -30,6 +60,11 @@ export interface LobbyStateSnapshot {
   readonly leaderboardsLoading: boolean;
   readonly leaderboardsError: string | null;
   readonly matchmakingBusy: boolean;
+  readonly mpBusy: boolean;
+  readonly mpError: string | null;
+  readonly privateLobby: PrivateLobbySnapshot;
+  readonly mpStats: PlayerStatisticsRecord | null;
+  readonly mpHistory: readonly PlayerMatchHistoryItem[];
 }
 
 class LobbyStoreController {
@@ -44,9 +79,23 @@ class LobbyStoreController {
     leaderboardsLoading: false,
     leaderboardsError: null,
     matchmakingBusy: false,
+    mpBusy: false,
+    mpError: null,
+    privateLobby: EMPTY_PRIVATE_LOBBY,
+    mpStats: null,
+    mpHistory: [],
   };
 
   private readonly listeners = new Set<() => void>();
+
+  public constructor() {
+    gameEngineSingleton.onPrivateLobbyChanged = (snap) => {
+      this.patch({
+        privateLobby: snap,
+        ...(snap.lastError ? { mpError: snap.lastError } : {}),
+      });
+    };
+  }
 
   public subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener);
@@ -64,6 +113,10 @@ class LobbyStoreController {
 
   public applyUpdatedProfile(profile: PlayerProfileDto): void {
     this.patch({ profile });
+  }
+
+  public clearMpError(): void {
+    this.patch({ mpError: null });
   }
 
   public async registerOperator(
@@ -106,7 +159,108 @@ class LobbyStoreController {
   public logout(): void {
     apiClient.clearSession();
     gameEngineSingleton.localCallsign = 'GHOST-01';
-    this.patch({ authStatus: 'GUEST', profile: null, authError: null });
+    this.patch({
+      authStatus: 'GUEST',
+      profile: null,
+      authError: null,
+      mpStats: null,
+      mpHistory: [],
+    });
+  }
+
+  private async ensureAuthenticatedIdentity(): Promise<string> {
+    if (!apiClient.isAuthenticated || !this.state.profile) {
+      const rand = Math.floor(1000 + Math.random() * 8999);
+      const ok = await this.registerOperator(
+        `operator_${rand}`,
+        `operator_${rand}@vanguard.local`,
+        `TacOps#${rand}!Aa`,
+        `UNIT-${rand}`
+      );
+      if (!ok || !this.state.profile) {
+        throw new Error(this.state.authError ?? 'Operator authentication failed');
+      }
+    }
+    return this.state.profile.user_id;
+  }
+
+  public async createPrivateMultiplayerRoom(params: {
+    mode: MultiplayerMode;
+    matchDurationSec: number;
+    scoreLimit: number;
+    preferredTeam: TeamSide;
+  }): Promise<boolean> {
+    this.patch({ mpBusy: true, mpError: null });
+    try {
+      const playerId = await this.ensureAuthenticatedIdentity();
+      gameEngineSingleton.setPlayerFaction(params.preferredTeam);
+      const created = await mpApiClient.createPrivateRoom(params);
+      await gameEngineSingleton.connectPrivateMultiplayerSession({
+        reservation: created.reservation as Parameters<
+          typeof gameEngineSingleton.connectPrivateMultiplayerSession
+        >[0]['reservation'],
+        dbRoomId: created.dbRoomId,
+        colyseusRoomId: created.colyseusRoomId,
+        roomCode: created.roomCode,
+        playerId,
+      });
+      this.patch({ mpBusy: false, mpError: null });
+      return true;
+    } catch (err) {
+      this.patch({
+        mpBusy: false,
+        mpError: err instanceof Error ? err.message : 'Failed to create private room',
+      });
+      return false;
+    }
+  }
+
+  public async joinPrivateMultiplayerRoom(params: {
+    roomCode: string;
+    preferredTeam: TeamSide;
+  }): Promise<boolean> {
+    this.patch({ mpBusy: true, mpError: null });
+    try {
+      const playerId = await this.ensureAuthenticatedIdentity();
+      gameEngineSingleton.setPlayerFaction(params.preferredTeam);
+      const joined = await mpApiClient.joinPrivateRoomByCode(params);
+      await gameEngineSingleton.connectPrivateMultiplayerSession({
+        reservation: joined.reservation as Parameters<
+          typeof gameEngineSingleton.connectPrivateMultiplayerSession
+        >[0]['reservation'],
+        dbRoomId: joined.dbRoomId,
+        colyseusRoomId: joined.colyseusRoomId,
+        roomCode: params.roomCode.trim().toUpperCase(),
+        playerId,
+      });
+      this.patch({ mpBusy: false, mpError: null });
+      return true;
+    } catch (err) {
+      this.patch({
+        mpBusy: false,
+        mpError: err instanceof Error ? err.message : 'Failed to join private room',
+      });
+      return false;
+    }
+  }
+
+  public async leavePrivateMultiplayerRoom(): Promise<void> {
+    this.patch({ mpBusy: true, mpError: null });
+    try {
+      await gameEngineSingleton.leavePrivateMultiplayerSession();
+    } finally {
+      this.patch({ mpBusy: false, privateLobby: EMPTY_PRIVATE_LOBBY });
+    }
+  }
+
+  public async refreshPrivateMpStats(): Promise<void> {
+    if (!apiClient.isAuthenticated) return;
+    try {
+      const res = await mpApiClient.fetchMyStatsAndHistory();
+      this.patch({ mpStats: res.statistics, mpHistory: res.history });
+    } catch {
+      // Non-blocking background refresh
+    }
   }
 
   public async refreshRooms(): Promise<void> {
@@ -152,15 +306,7 @@ class LobbyStoreController {
   ): Promise<void> {
     this.patch({ matchmakingBusy: true, roomsError: null });
     try {
-      if (!apiClient.isAuthenticated) {
-        const rand = Math.floor(1000 + Math.random() * 8999);
-        await this.registerOperator(
-          `operator_${rand}`,
-          `operator_${rand}@vanguard.local`,
-          `TacOps#${rand}!Aa`,
-          `UNIT-${rand}`
-        );
-      }
+      await this.ensureAuthenticatedIdentity();
       gameEngineSingleton.setPlayerFaction(preferredFaction);
       const room = await apiClient.matchmakeOrJoin(mode, isRanked, preferredFaction);
       const ticket = await apiClient.issueWsTicket();
@@ -180,15 +326,7 @@ class LobbyStoreController {
   ): Promise<void> {
     this.patch({ matchmakingBusy: true, roomsError: null });
     try {
-      if (!apiClient.isAuthenticated) {
-        const rand = Math.floor(1000 + Math.random() * 8999);
-        await this.registerOperator(
-          `operator_${rand}`,
-          `operator_${rand}@vanguard.local`,
-          `TacOps#${rand}!Aa`,
-          `UNIT-${rand}`
-        );
-      }
+      await this.ensureAuthenticatedIdentity();
       gameEngineSingleton.setPlayerFaction(preferredFaction);
       const joined = await apiClient.joinSpecificRoom(room.id, preferredFaction);
       const ticket = await apiClient.issueWsTicket();

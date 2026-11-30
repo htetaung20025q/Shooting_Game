@@ -1,0 +1,227 @@
+import { buildSectorZeroServerColliders, type ColliderBoxSpec } from '../../../shared/mapLayout.js';
+import {
+  clampNumber,
+  sampleTerrainHeight,
+  sampleWalkableSurfaceHeight,
+} from '../../../shared/terrainMath.js';
+import {
+  SIMULATION_CONSTANTS,
+  type ClientInputCommand,
+} from '../../../shared/multiplayerTypes.js';
+import type { PlayerState } from '../state/PlayerState.js';
+
+interface RuntimeMoveState {
+  grounded: boolean;
+  stamina: number;
+  coyoteTimer: number;
+}
+
+/**
+ * Authoritative 30 Hz kinematic player movement simulation mirroring `FPSController.ts`
+ * speeds, gravity, stance heights, terrain/bridge surfaces, and Sector Zero static box colliders.
+ */
+export class MovementSystem {
+  private readonly colliders: readonly ColliderBoxSpec[] = buildSectorZeroServerColliders();
+  private readonly runtime = new Map<string, RuntimeMoveState>();
+
+  public getWorldColliders(): readonly ColliderBoxSpec[] {
+    return this.colliders;
+  }
+
+  public initPlayer(playerId: string): void {
+    this.runtime.set(playerId, { grounded: true, stamina: 100, coyoteTimer: 0.1 });
+  }
+
+  public clearPlayer(playerId: string): void {
+    this.runtime.delete(playerId);
+  }
+
+  public clearAll(): void {
+    this.runtime.clear();
+  }
+
+  public stepPlayerInput(
+    player: PlayerState,
+    cmd: ClientInputCommand,
+    weaponMoveSpeedMult: number
+  ): void {
+    if (!player.alive) return;
+
+    let rt = this.runtime.get(player.playerId);
+    if (!rt) {
+      rt = { grounded: true, stamina: 100, coyoteTimer: 0.1 };
+      this.runtime.set(player.playerId, rt);
+    }
+
+    const dt = cmd.dt;
+    player.yaw = cmd.yaw;
+    player.pitch = cmd.pitch;
+
+    // 1. Combined Digital + Analog wish direction in XZ (matches Three.js yaw rotation)
+    const digitalZ = (cmd.backward ? 1 : 0) - (cmd.forward ? 1 : 0);
+    const digitalX = (cmd.right ? 1 : 0) - (cmd.left ? 1 : 0);
+    const rawX = clampNumber(digitalX + cmd.analogX, -1, 1);
+    const rawZ = clampNumber(digitalZ + cmd.analogZ, -1, 1);
+    const analogMag = Math.min(1, Math.hypot(rawX, rawZ));
+
+    let wishX = 0;
+    let wishZ = 0;
+    if (analogMag > 0.001) {
+      const nx = rawX / analogMag;
+      const nz = rawZ / analogMag;
+      const cos = Math.cos(cmd.yaw);
+      const sin = Math.sin(cmd.yaw);
+      wishX = nx * cos + nz * sin;
+      wishZ = -nx * sin + nz * cos;
+    }
+
+    const wantsCrouch = cmd.crouch;
+    const forwardReq = cmd.forward || cmd.analogZ < -0.25;
+    const touchAutoSprint = cmd.analogZ <= -0.82 && Math.abs(cmd.analogX) < 0.65;
+    const canSprint =
+      (cmd.sprint || touchAutoSprint) &&
+      !wantsCrouch &&
+      !cmd.ads &&
+      forwardReq &&
+      rt.stamina > 6;
+
+    let maxSpeed = SIMULATION_CONSTANTS.SPEED_STAND * weaponMoveSpeedMult;
+    if (wantsCrouch) {
+      player.stance = 'CROUCH';
+      maxSpeed = SIMULATION_CONSTANTS.SPEED_CROUCH * weaponMoveSpeedMult * Math.max(0.35, analogMag);
+      rt.stamina = Math.min(100, rt.stamina + 24 * dt);
+    } else if (canSprint && (wishX * wishX + wishZ * wishZ) > 0.1) {
+      player.stance = 'SPRINT';
+      maxSpeed = SIMULATION_CONSTANTS.SPEED_SPRINT * weaponMoveSpeedMult;
+      rt.stamina = Math.max(0, rt.stamina - 22 * dt);
+    } else {
+      player.stance = 'STAND';
+      if (cmd.ads) maxSpeed *= SIMULATION_CONSTANTS.SPEED_ADS_MULT;
+      if (analogMag > 0.02 && analogMag < 0.98) {
+        maxSpeed *= Math.max(0.28, analogMag);
+      }
+      rt.stamina = Math.min(100, rt.stamina + 18 * dt);
+    }
+
+    // 2. Horizontal acceleration & friction
+    let vx = player.vx;
+    let vz = player.vz;
+    const hSpeed = Math.hypot(vx, vz);
+    if (rt.grounded) {
+      if (hSpeed > 0.001) {
+        const drop = Math.max(hSpeed, 2.2) * SIMULATION_CONSTANTS.GROUND_FRICTION * dt;
+        const factor = Math.max(0, hSpeed - drop) / hSpeed;
+        vx *= factor;
+        vz *= factor;
+      }
+      vx += wishX * maxSpeed * SIMULATION_CONSTANTS.GROUND_ACCEL * dt;
+      vz += wishZ * maxSpeed * SIMULATION_CONSTANTS.GROUND_ACCEL * dt;
+      const newSpeed = Math.hypot(vx, vz);
+      if (newSpeed > maxSpeed && newSpeed > 0) {
+        const s = maxSpeed / newSpeed;
+        vx *= s;
+        vz *= s;
+      }
+    } else {
+      vx += wishX * maxSpeed * SIMULATION_CONSTANTS.AIR_ACCEL * dt;
+      vz += wishZ * maxSpeed * SIMULATION_CONSTANTS.AIR_ACCEL * dt;
+      const newSpeed = Math.hypot(vx, vz);
+      const airCap = maxSpeed * 1.08;
+      if (newSpeed > airCap && newSpeed > 0) {
+        const s = airCap / newSpeed;
+        vx *= s;
+        vz *= s;
+      }
+    }
+
+    // 3. Gravity & Coyote Jump
+    let vy = player.vy;
+    if (rt.grounded) {
+      rt.coyoteTimer = 0.1;
+      if (vy < 0) vy = -1.5;
+    } else {
+      rt.coyoteTimer = Math.max(0, rt.coyoteTimer - dt);
+      vy = Math.max(-36, vy - SIMULATION_CONSTANTS.GRAVITY * dt);
+    }
+
+    if (cmd.jump && rt.coyoteTimer > 0 && !wantsCrouch) {
+      vy = SIMULATION_CONSTANTS.JUMP_VELOCITY;
+      rt.coyoteTimer = 0;
+      rt.grounded = false;
+    }
+
+    // 4. Integrate & Resolve World Colliders + Valley Bounds
+    let nextX = clampNumber(player.x + vx * dt, -SIMULATION_CONSTANTS.WORLD_BOUNDS_HALF, SIMULATION_CONSTANTS.WORLD_BOUNDS_HALF);
+    let nextZ = clampNumber(player.z + vz * dt, -SIMULATION_CONSTANTS.WORLD_BOUNDS_HALF, SIMULATION_CONSTANTS.WORLD_BOUNDS_HALF);
+    let nextY = player.y + vy * dt;
+
+    const playerHeight = wantsCrouch
+      ? SIMULATION_CONSTANTS.PLAYER_CROUCH_HEIGHT
+      : SIMULATION_CONSTANTS.PLAYER_STAND_HEIGHT;
+    const radius = SIMULATION_CONSTANTS.PLAYER_CAPSULE_RADIUS;
+
+    let floorY = Math.max(
+      sampleTerrainHeight(nextX, nextZ),
+      sampleWalkableSurfaceHeight(nextX, nextZ)
+    );
+
+    for (const col of this.colliders) {
+      const topY = col.pos[1] + col.halfExtents[1];
+      const botY = col.pos[1] - col.halfExtents[1];
+      const playerTop = nextY + playerHeight;
+
+      // Transform player position into box local XZ frame
+      const dx = nextX - col.pos[0];
+      const dz = nextZ - col.pos[2];
+      const cos = Math.cos(col.rotY);
+      const sin = Math.sin(col.rotY);
+      const localX = dx * cos - dz * sin;
+      const localZ = dx * sin + dz * cos;
+
+      const ex = col.halfExtents[0] + radius;
+      const ez = col.halfExtents[2] + radius;
+
+      if (Math.abs(localX) < ex && Math.abs(localZ) < ez) {
+        // Check if standing atop elevated structure/bridge within autostep height (0.46m)
+        if (player.y >= topY - 0.46 && vy <= 0.5) {
+          if (topY > floorY) floorY = topY;
+          continue;
+        }
+        // Check horizontal push-out if vertically overlapping
+        if (playerTop > botY + 0.05 && nextY < topY - 0.05) {
+          const penX = ex - Math.abs(localX);
+          const penZ = ez - Math.abs(localZ);
+          let pushLocalX = 0;
+          let pushLocalZ = 0;
+          if (penX < penZ) {
+            pushLocalX = localX >= 0 ? penX : -penX;
+          } else {
+            pushLocalZ = localZ >= 0 ? penZ : -penZ;
+          }
+          nextX += pushLocalX * cos + pushLocalZ * sin;
+          nextZ += -pushLocalX * sin + pushLocalZ * cos;
+        }
+      }
+    }
+
+    if (nextY <= floorY) {
+      nextY = floorY;
+      vy = 0;
+      rt.grounded = true;
+    } else if (nextY - floorY <= 0.15 && vy <= 0) {
+      nextY = floorY;
+      vy = 0;
+      rt.grounded = true;
+    } else {
+      rt.grounded = false;
+    }
+
+    player.x = nextX;
+    player.y = nextY;
+    player.z = nextZ;
+    player.vx = vx;
+    player.vy = vy;
+    player.vz = vz;
+    player.lastAckSeq = cmd.seq;
+  }
+}

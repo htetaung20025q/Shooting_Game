@@ -125,6 +125,25 @@ export class WeaponSystem {
     this.stateManager.refillAllAmmo();
   }
 
+  public syncAuthoritativeSlotState(
+    weaponId: WeaponId,
+    ammoInMag: number,
+    ammoReserve: number,
+    isReloading: boolean
+  ): void {
+    const active = this.stateManager.activeSlot;
+    if (active.weaponId !== weaponId) return;
+    if (!active.isReloading && !isReloading) {
+      active.ammoInMag = Math.max(0, ammoInMag);
+      active.ammoReserve = Math.max(0, ammoReserve);
+    } else if (!isReloading && active.isReloading) {
+      active.ammoInMag = Math.max(0, ammoInMag);
+      active.ammoReserve = Math.max(0, ammoReserve);
+      active.isReloading = false;
+      active.reloadElapsed = 0;
+    }
+  }
+
   public computeCurrentSpreadRad(adsBlend: number, horizontalSpeed: number, crouched: boolean): number {
     const cfg = this.activeConfig;
     const base = THREE.MathUtils.lerp(cfg.hipSpreadRad, cfg.adsSpreadRad, adsBlend);

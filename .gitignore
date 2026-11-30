@@ -1,0 +1,30 @@
+# Secrets & Local Dev State
+.env
+.env.local
+.env.*.local
+.local_dev.secrets.json
+.local_mp_pgdata/
+
+# Dependencies & Virtualenvs
+node_modules/
+**/node_modules/
+backend/.venv/
+.venv/
+
+# Build Outputs
+dist/
+**/dist/
+.vite/
+
+# Local SQLite Databases & Logs
+*.db
+*.sqlite
+*.sqlite3
+*.log
+
+# Python Cache
+__pycache__/
+**/__pycache__/
+.pytest_cache/
+**/.pytest_cache/
+*.pyc

@@ -186,6 +186,16 @@ export const TacticalHud: React.FC = () => {
       align: 'right' as const,
       render: (r: ScoreboardRow) => r.score,
     },
+    ...(hud.isMultiplayerConnected
+      ? [
+          {
+            key: 'ping',
+            header: 'PING',
+            align: 'right' as const,
+            render: (r: ScoreboardRow) => `${r.pingMs}ms`,
+          },
+        ]
+      : []),
   ];
 
   const coordX = Math.round(hud.playerX);
@@ -516,6 +526,19 @@ export const TacticalHud: React.FC = () => {
             ) : hud.mode === 'PRACTICE_RANGE' ? (
               <span className="text-text-primary">
                 HITS {hud.rangeTargetsHit} • {hud.rangeAccuracyPct}%
+              </span>
+            ) : hud.isMultiplayerConnected ? (
+              <span className="inline-flex items-center gap-2 font-bold">
+                <span className="text-accent text-[10px]">
+                  {hud.mode === 'TDM' ? '5v5 TEAM' : '1v1 DUEL'}
+                </span>
+                <span className="text-tatmadaw">
+                  MM {hud.tatmadawScore}/{hud.scoreLimit}
+                </span>
+                <span className="text-text-primary">{formatClock(hud.matchTimerSec)}</span>
+                <span className="text-eao">
+                  {hud.eaoScore}/{hud.scoreLimit} EAO
+                </span>
               </span>
             ) : hud.mode === 'TDM' ? (
               <span className="inline-flex items-center gap-2 font-bold">

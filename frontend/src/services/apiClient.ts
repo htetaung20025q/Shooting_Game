@@ -52,6 +52,10 @@ class ApiClientService {
     return this.accessToken !== null;
   }
 
+  public getAccessToken(): string | null {
+    return this.accessToken;
+  }
+
   private makeIdempotencyKey(): string {
     return typeof crypto.randomUUID === 'function'
       ? crypto.randomUUID()

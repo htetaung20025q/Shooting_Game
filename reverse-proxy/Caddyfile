@@ -1,0 +1,42 @@
+{
+	log {
+		format json
+		level INFO
+	}
+}
+
+{$DOMAIN_NAME:localhost} {
+	encode gzip zstd
+
+	@tls_internal expression `"{$DOMAIN_NAME:localhost}" == "localhost"`
+	tls internal
+
+	header {
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+
+	# Authoritative Colyseus Game Server HTTP API
+	handle /api/mp/* {
+		reverse_proxy game-server:2567
+	}
+
+	# Authoritative Colyseus WebSocket Transport (WSS over TLS)
+	handle_path /colyseus* {
+		reverse_proxy game-server:2567 {
+			flush_interval -1
+		}
+	}
+
+	# FastAPI Auth & Single-player Campaign Progression API
+	handle /api/* {
+		reverse_proxy backend:8000
+	}
+
+	# Frontend SPA + 3D Assets
+	handle {
+		reverse_proxy frontend:80
+	}
+}

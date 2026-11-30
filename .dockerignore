@@ -8,3 +8,6 @@
 *.sqlite
 *.log
 .env
+.local_dev.secrets.json
+.local_mp_pgdata
+.vite
