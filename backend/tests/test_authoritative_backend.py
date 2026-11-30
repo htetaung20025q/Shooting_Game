@@ -382,3 +382,8 @@ async def test_railway_server_config_and_healthcheck() -> None:
         h2 = await client.get("/api/v1/health")
         assert h2.status_code == 200
         assert h2.json()["status"] == "ok"
+        assert h2.headers.get("content-security-policy") == "default-src 'self'; frame-ancestors 'none';"
+
+        non_api = await client.get("/health")
+        assert "manifest-src 'self'" in non_api.headers.get("content-security-policy", "")
+        assert "worker-src 'self'" in non_api.headers.get("content-security-policy", "")

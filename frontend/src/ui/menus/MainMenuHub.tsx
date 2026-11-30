@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   Crosshair,
   Award,
+  Download,
   Eye,
   Flag,
   Globe,
@@ -10,6 +11,7 @@ import {
   Settings,
   ShieldAlert,
   Sliders,
+  Smartphone,
   Swords,
   UserCheck,
   Users,
@@ -19,6 +21,7 @@ import { missionUiController } from '../../engine/mission/MissionUIController';
 import { ALL_WEAPON_IDS, WEAPON_REGISTRY } from '../../engine/weapons/WeaponRegistry';
 import { weaponStudioService } from '../../engine/renderer/WeaponStudioRenderer';
 import { LANGUAGE_MODE_OPTIONS, tText } from '../../i18n/localization';
+import { usePwaInstall } from '../../services/usePwaInstall';
 import { lobbyStore, useHudTelemetry, useLobbyState } from '../../store/useGameStore';
 import { MissionBriefingPanel } from '../missions/MissionBriefingPanel';
 import {

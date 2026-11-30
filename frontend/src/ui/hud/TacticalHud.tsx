@@ -7,7 +7,9 @@ import {
   Circle,
   Compass,
   Crosshair as CrosshairIcon,
+  Maximize,
   Pause,
+  RotateCw,
   Shield,
   Skull,
   Star,
@@ -120,6 +122,7 @@ export const TacticalHud: React.FC = () => {
   // Players can peek/toggle anytime via [O] (Mission) or [U] (Allied) or by clicking the edge clips.
   const [missionOpen, setMissionOpen] = useState(false);
   const [alliedOpen, setAlliedOpen] = useState(false);
+  const [portraitDismissed, setPortraitDismissed] = useState(false);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent): void => {
@@ -581,19 +584,30 @@ export const TacticalHud: React.FC = () => {
           )}
         </div>
 
-        {/* TOP-RIGHT: Pause Button (Touch), Minimal FPS / Ping & Compact Kill Feed */}
+        {/* TOP-RIGHT: Fullscreen & Pause (Touch), Minimal FPS / Ping & Compact Kill Feed */}
         <div className="flex flex-col items-end gap-1 min-w-24 sm:min-w-44">
           <div className="flex items-center gap-1.5">
             {hud.isTouchActive && (
-              <button
-                type="button"
-                aria-label="Pause Game"
-                onClick={() => gameEngineSingleton.pauseMatch()}
-                className="pointer-events-auto bg-bg-primary/70 hover:bg-bg-primary/90 backdrop-blur-md border border-surface-border hover:border-accent px-2.5 py-1 rounded-xs font-mono text-[11px] text-text-primary inline-flex items-center gap-1"
-              >
-                <Pause className="w-3 h-3 text-accent" />
-                <span>PAUSE</span>
-              </button>
+              <>
+                <button
+                  type="button"
+                  aria-label="Enter Fullscreen Landscape"
+                  onClick={() => void gameEngineSingleton.requestLandscapeFullscreen()}
+                  className="pointer-events-auto bg-bg-primary/70 hover:bg-bg-primary/90 backdrop-blur-md border border-surface-border hover:border-accent px-2 py-1 rounded-xs font-mono text-[10px] text-accent inline-flex items-center gap-1"
+                >
+                  <Maximize className="w-3 h-3" />
+                  <span className="hidden sm:inline">FULL</span>
+                </button>
+                <button
+                  type="button"
+                  aria-label="Pause Game"
+                  onClick={() => gameEngineSingleton.pauseMatch()}
+                  className="pointer-events-auto bg-bg-primary/70 hover:bg-bg-primary/90 backdrop-blur-md border border-surface-border hover:border-accent px-2.5 py-1 rounded-xs font-mono text-[11px] text-text-primary inline-flex items-center gap-1"
+                >
+                  <Pause className="w-3 h-3 text-accent" />
+                  <span>PAUSE</span>
+                </button>
+              </>
             )}
             {gameEngineSingleton.settings.showFps && (
               <div className="bg-bg-primary/55 backdrop-blur-md border border-surface-border px-2 py-0.5 rounded-xs font-mono text-[10px] text-text-secondary flex items-center gap-2">
@@ -872,6 +886,50 @@ export const TacticalHud: React.FC = () => {
             </div>
           )}
         </div>
+        </div>
+      )}
+
+      {/* Portrait Phone Prompt: Encourage Rotate to Horizontal Landscape Mobile Game Mode */}
+      {hud.isTouchActive && hud.isPortrait && hud.screen === 'IN_GAME' && !portraitDismissed && (
+        <div className="fixed inset-0 z-35 pointer-events-auto bg-bg-primary/90 backdrop-blur-lg flex items-center justify-center p-6">
+          <Card variant="strong" size="lg" className="max-w-sm w-full text-center space-y-3 border-accent">
+            <RotateCw className="w-10 h-10 text-accent mx-auto animate-spin" />
+            <h3 className="font-display text-xl uppercase tracking-wider text-text-primary font-myanmar">
+              {tText(
+                'ROTATE PHONE TO LANDSCAPE MODE',
+                'ဖုန်းကို အလျားလိုက် လှည့်၍ ကစားပါ',
+                lang
+              )}
+            </h3>
+            <p className="text-xs text-text-secondary font-myanmar leading-relaxed">
+              {tText(
+                'Turn your phone sideways for pro mobile shooter controls (Move Stick + Shoot + Scope + Fullscreen View).',
+                'ဖုန်းကို အလျားလိုက် လှည့်လိုက်ပါက Move, Shoot, Scope ခလုတ်များဖြင့် မိုဘိုင်းဂိမ်းအစစ်အတိုင်း ပိုမိုကောင်းမွန်စွာ ကစားနိုင်ပါမည်။',
+                lang
+              )}
+            </p>
+            <div className="flex flex-col gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => void gameEngineSingleton.requestLandscapeFullscreen()}
+                className="w-full py-2.5 px-4 rounded-sm bg-accent text-accent-contrast font-mono text-xs font-bold inline-flex items-center justify-center gap-2 font-myanmar"
+              >
+                <Maximize className="w-4 h-4" />
+                {tText(
+                  'FULLSCREEN LANDSCAPE MODE',
+                  'အလျားလိုက် မျက်နှာပြင်အပြည့် ဖွင့်မည်',
+                  lang
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => setPortraitDismissed(true)}
+                className="w-full py-1.5 text-xs font-mono text-text-muted hover:text-text-primary font-myanmar"
+              >
+                {tText('Continue in Portrait Anyway', 'ဒေါင်လိုက်အတိုင်း ဆက်ကစားမည်', lang)}
+              </button>
+            </div>
+          </Card>
         </div>
       )}
     </div>

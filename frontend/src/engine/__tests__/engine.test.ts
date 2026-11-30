@@ -666,4 +666,33 @@ describe('Vanguard Myanmar Forest Warfare Gameplay, Physics & Weapon Mechanics',
     expect(cam.yaw).toBeLessThan(0);
     expect(cam.pitch).toBeGreaterThan(0);
   });
+
+  it('ships valid fullscreen landscape PWA manifest, PNG emblem icons, and offline service worker', async () => {
+    const fsName: string = 'node:fs';
+    const fsMod = (await import(/* @vite-ignore */ fsName)) as unknown as {
+      existsSync: (p: string) => boolean;
+      readFileSync: (p: string, enc: string) => string;
+      statSync: (p: string) => { size: number };
+    };
+    const proc = (globalThis as unknown as { process?: { cwd: () => string } }).process;
+    const cwd = proc ? proc.cwd() : '/home/htetagg/Desktop/Test/frontend';
+    const pub = cwd.endsWith('frontend') ? `${cwd}/public` : `${cwd}/frontend/public`;
+
+    const manifestPath = `${pub}/manifest.webmanifest`;
+    expect(fsMod.existsSync(manifestPath)).toBe(true);
+    const manifest = JSON.parse(fsMod.readFileSync(manifestPath, 'utf-8')) as {
+      display: string;
+      orientation: string;
+      icons: Array<{ src: string; sizes: string; type: string }>;
+    };
+    expect(manifest.display).toBe('fullscreen');
+    expect(manifest.orientation).toBe('landscape');
+    expect(manifest.icons.length).toBeGreaterThanOrEqual(2);
+
+    expect(fsMod.existsSync(`${pub}/icons/icon-192.png`)).toBe(true);
+    expect(fsMod.statSync(`${pub}/icons/icon-192.png`).size).toBeGreaterThan(500);
+    expect(fsMod.existsSync(`${pub}/icons/icon-512.png`)).toBe(true);
+    expect(fsMod.statSync(`${pub}/icons/icon-512.png`).size).toBeGreaterThan(1000);
+    expect(fsMod.existsSync(`${pub}/sw.js`)).toBe(true);
+  });
 });

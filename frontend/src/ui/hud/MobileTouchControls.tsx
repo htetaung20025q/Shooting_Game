@@ -6,6 +6,7 @@ import {
   Hand,
   Plane,
   RotateCw,
+  Shield,
   Target,
 } from 'lucide-react';
 import type { HudTelemetrySnapshot } from '../../contracts/game.contracts';
@@ -34,14 +35,22 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({ hud, m
   const stickPointerIdRef = useRef<number | null>(null);
   const lookPointerIdRef = useRef<number | null>(null);
   const lookPrevRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
-  const firePointerIdRef = useRef<number | null>(null);
-  const firePrevRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  const rightFirePointerIdRef = useRef<number | null>(null);
+  const rightFirePrevRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  const activeFireIdsRef = useRef<Set<number>>(new Set());
+
+  const syncFireFromPointers = (): void => {
+    const active = activeFireIdsRef.current.size > 0;
+    setFiringHeld(active);
+    gameEngineSingleton.setTouchFire(active);
+  };
 
   useEffect(() => {
     const clearAllTouch = (): void => {
       stickPointerIdRef.current = null;
       lookPointerIdRef.current = null;
-      firePointerIdRef.current = null;
+      rightFirePointerIdRef.current = null;
+      activeFireIdsRef.current.clear();
       setJoystickActive(false);
       setSprintingStick(false);
       setFiringHeld(false);
@@ -66,6 +75,7 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({ hud, m
 
   const lang = hud.language;
   const isAds = gameEngineSingleton.player.input.adsHeld;
+  const isLowHp = hud.health <= 35;
   const canLaunchDrone =
     hud.playerFaction === 'EAO' ||
     hud.mode === 'PRACTICE_RANGE' ||
@@ -104,9 +114,9 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({ hud, m
 
   return (
     <div className="fixed inset-0 z-20 pointer-events-none select-none">
-      {/* Right-Screen Touch Aim Zone (drag anywhere to look 360°) */}
+      {/* Right-Screen Full-Height Touch Look Aim Surface */}
       <div
-        className="absolute inset-y-0 left-[34%] right-0 pointer-events-auto touch-action-surface"
+        className="absolute inset-y-0 left-[32%] right-0 pointer-events-auto touch-action-surface"
         onPointerDown={(e) => {
           if (lookPointerIdRef.current !== null) return;
           e.currentTarget.setPointerCapture(e.pointerId);
@@ -133,11 +143,14 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({ hud, m
         }}
       />
 
-      {/* Top-Left-Under Radar: Quick Squad Orders on Mobile Campaign */}
+      {/* Top-Left Beside Compact Radar: Squad Command Strip (Zero overlap with left stick in landscape!) */}
       {mHud && (
         <div
-          className="fixed left-3 top-[172px] pointer-events-auto flex items-center gap-1"
-          style={{ paddingLeft: 'var(--safe-left)' }}
+          className="fixed left-[116px] top-2.5 sm:top-3 pointer-events-auto flex items-center gap-1"
+          style={{
+            paddingTop: 'var(--safe-top)',
+            paddingLeft: 'var(--safe-left)',
+          }}
         >
           {(
             [
@@ -155,10 +168,10 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({ hud, m
                   gameEngineSingleton.player.feetPos
                 )
               }
-              className={`px-2 py-1 rounded-xs border font-mono text-2xs font-myanmar ${
+              className={`px-2 py-1 rounded-xs border font-mono text-[10px] font-myanmar ${
                 mHud.squadCommand === o.cmd
                   ? 'bg-accent text-accent-contrast border-accent font-bold'
-                  : 'bg-surface-strong text-text-secondary border-surface-border'
+                  : 'bg-surface-strong/85 text-text-secondary border-surface-border'
               }`}
             >
               {o.label}
@@ -167,21 +180,38 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({ hud, m
         </div>
       )}
 
-      {/* Bottom-Left: Virtual Analog Movement Joystick + Compact Vitals */}
+      {/* Bottom-Left Landscape Ergonomics: Secondary Left FIRE Trigger + Virtual Analog MOVE Stick */}
       <div
-        className="fixed left-4 bottom-4 pointer-events-none flex flex-col items-start gap-2"
+        className="fixed left-3 bottom-2.5 sm:left-4 sm:bottom-3 pointer-events-none flex flex-col items-start gap-2"
         style={{
           paddingLeft: 'var(--safe-left)',
           paddingBottom: 'var(--safe-bottom)',
         }}
       >
-        <div className="tactical-glass px-2.5 py-1 rounded-xs font-mono text-2xs flex items-center gap-2">
-          <span className={hud.health <= 35 ? 'text-hostile font-bold' : 'text-ally font-bold'}>
-            HP {hud.health}
-          </span>
-          <span className="text-text-muted">|</span>
-          <span className="text-text-secondary">STM {hud.stamina}%</span>
-          {sprintingStick && <Badge variant="accent">RUN</Badge>}
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            aria-label="Left Shoot Button"
+            onPointerDown={(e) => {
+              e.currentTarget.setPointerCapture(e.pointerId);
+              activeFireIdsRef.current.add(e.pointerId);
+              syncFireFromPointers();
+            }}
+            onPointerUp={(e) => {
+              activeFireIdsRef.current.delete(e.pointerId);
+              syncFireFromPointers();
+            }}
+            onPointerCancel={(e) => {
+              activeFireIdsRef.current.delete(e.pointerId);
+              syncFireFromPointers();
+            }}
+            className={`pointer-events-auto w-11 h-11 rounded-full touch-fire-pad flex items-center justify-center font-mono text-[9px] font-bold ${
+              firingHeld ? 'scale-95 shadow-glow' : ''
+            }`}
+          >
+            <Target className="w-5 h-5 text-hostile" />
+          </button>
+          {sprintingStick && <Badge variant="accent">SPRINT LOCK</Badge>}
         </div>
 
         <div
@@ -204,25 +234,34 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({ hud, m
           onPointerCancel={(e) => {
             if (stickPointerIdRef.current === e.pointerId) resetJoystick();
           }}
-          className={`pointer-events-auto relative w-28 h-28 sm:w-32 sm:h-32 rounded-full touch-joystick-base flex items-center justify-center ${
+          className={`pointer-events-auto relative w-[108px] h-[108px] sm:w-[116px] sm:h-[116px] rounded-full touch-joystick-base flex items-center justify-center ${
             joystickActive ? 'border-accent' : ''
           }`}
         >
+          <span className="absolute top-1 font-mono text-[9px] text-text-muted pointer-events-none">
+            ▲
+          </span>
+          <span className="absolute bottom-1 font-mono text-[9px] text-text-muted pointer-events-none">
+            MOVE
+          </span>
+          <span className="absolute left-1.5 font-mono text-[9px] text-text-muted pointer-events-none">
+            ◀
+          </span>
+          <span className="absolute right-1.5 font-mono text-[9px] text-text-muted pointer-events-none">
+            ▶
+          </span>
           <div
-            className="w-12 h-12 rounded-full touch-joystick-knob pointer-events-none transition-transform duration-75"
+            className="w-11 h-11 rounded-full touch-joystick-knob pointer-events-none transition-transform duration-75"
             style={{
               transform: `translate(${knobOffset.x}px, ${knobOffset.y}px)`,
             }}
           />
-          <span className="absolute bottom-1.5 font-mono text-2xs text-text-muted pointer-events-none">
-            MOVE
-          </span>
         </div>
       </div>
 
-      {/* Center-Bottom: Contextual Rescue [E] & Compact Weapon Slot Switcher */}
+      {/* Center-Bottom Integrated Mobile Shooter Bar: HP + Stamina + Ammo + [1][2][3] */}
       <div
-        className="fixed bottom-3 left-1/2 -translate-x-1/2 flex flex-col items-center gap-2 pointer-events-none"
+        className="fixed bottom-2 left-1/2 -translate-x-1/2 flex flex-col items-center gap-1.5 pointer-events-none max-w-[46vw] sm:max-w-md"
         style={{ paddingBottom: 'var(--safe-bottom)' }}
       >
         {mHud?.vipPrompt?.canInteract && (
@@ -234,7 +273,7 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({ hud, m
             }}
             onPointerUp={() => gameEngineSingleton.setTouchInteract(false)}
             onPointerCancel={() => gameEngineSingleton.setTouchInteract(false)}
-            className="pointer-events-auto touch-action-surface px-4 py-2 rounded-sm bg-ally-muted border-2 border-ally text-text-primary font-mono text-xs font-bold flex flex-col items-center gap-1 min-w-44 shadow-panel"
+            className="pointer-events-auto touch-action-surface px-4 py-1.5 rounded-sm bg-ally-muted border-2 border-ally text-text-primary font-mono text-xs font-bold flex flex-col items-center gap-1 min-w-44 shadow-panel"
           >
             <span className="inline-flex items-center gap-1.5 font-myanmar">
               <Hand className="w-4 h-4 text-ally" />
@@ -249,13 +288,30 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({ hud, m
           </button>
         )}
 
-        {/* Weapon Slots [1][2][3] & Live Ammo Readout */}
-        <div className="pointer-events-auto tactical-glass px-2.5 py-1.5 rounded-sm flex items-center gap-2">
-          <div className="font-mono text-xs pr-1 border-r border-surface-border">
+        {/* Slim Integrated HP + Stamina Strip */}
+        <div className="tactical-glass px-2.5 py-1 rounded-xs flex items-center gap-2 font-mono text-[10px] w-full">
+          <Shield className={`w-3.5 h-3.5 shrink-0 ${isLowHp ? 'text-hostile' : 'text-ally'}`} />
+          <span className={`font-bold shrink-0 ${isLowHp ? 'text-hostile' : 'text-text-primary'}`}>
+            {hud.health}
+          </span>
+          <div className="flex-1 min-w-16">
+            <ProgressBar
+              value={hud.health}
+              max={hud.maxHealth}
+              variant={isLowHp ? 'hostile' : 'success'}
+              size="sm"
+            />
+          </div>
+          <span className="text-text-muted shrink-0">STM {hud.stamina}%</span>
+        </div>
+
+        {/* Weapon Quick Slots [1][2][3] & Live Ammo Counter */}
+        <div className="pointer-events-auto tactical-glass px-2 py-1 rounded-sm flex items-center gap-1.5 overflow-x-auto max-w-full">
+          <div className="font-mono text-xs pr-1.5 border-r border-surface-border shrink-0">
             <span className={hud.ammoInMag <= 5 ? 'text-hostile font-bold' : 'text-text-primary font-bold'}>
               {String(hud.ammoInMag).padStart(2, '0')}
             </span>
-            <span className="text-text-muted">/{hud.ammoReserve}</span>
+            <span className="text-text-muted text-[10px]">/{hud.ammoReserve}</span>
           </div>
           {(
             [
@@ -268,7 +324,7 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({ hud, m
               key={s.tag}
               type="button"
               onClick={() => gameEngineSingleton.switchToWeaponSlot(s.slot)}
-              className={`px-2 py-1 rounded-xs border font-mono text-2xs transition-colors ${
+              className={`px-1.5 py-1 rounded-xs border font-mono text-[10px] shrink-0 transition-colors ${
                 hud.activeWeaponId === s.id
                   ? 'bg-accent text-accent-contrast border-accent font-bold'
                   : 'bg-surface-muted text-text-secondary border-surface-border'
@@ -280,20 +336,20 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({ hud, m
         </div>
       </div>
 
-      {/* Bottom-Right: Hold-and-Track FIRE Button, ADS Scope, Reload, Jump, Crouch & UAV */}
+      {/* Bottom-Right Mobile Shooter Cluster: Big SHOOT + SCOPE (ADS) + RELOAD + JUMP + CROUCH + UAV */}
       <div
-        className="fixed right-4 bottom-4 pointer-events-none flex items-end gap-2.5"
+        className="fixed right-3 bottom-2.5 sm:right-4 sm:bottom-3 pointer-events-none flex items-end gap-2"
         style={{
           paddingRight: 'var(--safe-right)',
           paddingBottom: 'var(--safe-bottom)',
         }}
       >
-        <div className="flex flex-col items-end gap-2">
+        <div className="flex flex-col items-end gap-1.5">
           {canLaunchDrone && (
             <button
               type="button"
               onClick={() => gameEngineSingleton.toggleDroneMode()}
-              className={`pointer-events-auto h-10 px-3 rounded-sm border font-mono text-2xs font-bold inline-flex items-center gap-1 ${
+              className={`pointer-events-auto h-8 px-2.5 rounded-sm border font-mono text-[10px] font-bold inline-flex items-center gap-1 ${
                 hud.isDroneFpActive
                   ? 'bg-accent text-accent-contrast border-accent'
                   : 'tactical-glass text-accent border-accent/60'
@@ -304,7 +360,7 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({ hud, m
             </button>
           )}
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5">
             <button
               type="button"
               onClick={() => {
@@ -312,31 +368,33 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({ hud, m
                 gameEngineSingleton.toggleTouchCrouch();
               }}
               aria-label="Crouch"
-              className={`pointer-events-auto w-11 h-11 rounded-full border flex items-center justify-center font-mono text-2xs font-bold ${
+              className={`pointer-events-auto w-10 h-10 sm:w-11 sm:h-11 rounded-full border flex flex-col items-center justify-center font-mono text-[8px] font-bold ${
                 crouched || hud.stance === 'CROUCH'
                   ? 'bg-accent text-accent-contrast border-accent'
                   : 'tactical-glass text-text-primary border-surface-border'
               }`}
             >
-              <ArrowDown className="w-4 h-4" />
+              <ArrowDown className="w-3.5 h-3.5" />
+              <span>DUCK</span>
             </button>
 
             <button
               type="button"
               onClick={() => gameEngineSingleton.triggerTouchJump()}
               aria-label="Jump"
-              className="pointer-events-auto w-11 h-11 rounded-full tactical-glass border border-surface-border text-text-primary flex items-center justify-center active:border-accent"
+              className="pointer-events-auto w-10 h-10 sm:w-11 sm:h-11 rounded-full tactical-glass border border-surface-border text-text-primary flex flex-col items-center justify-center font-mono text-[8px] font-bold active:border-accent"
             >
-              <ArrowUp className="w-4 h-4" />
+              <ArrowUp className="w-3.5 h-3.5" />
+              <span>JUMP</span>
             </button>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5">
             <button
               type="button"
               onClick={() => gameEngineSingleton.triggerTouchReload()}
               aria-label="Reload"
-              className={`pointer-events-auto w-12 h-12 rounded-full border flex flex-col items-center justify-center font-mono text-2xs font-bold ${
+              className={`pointer-events-auto w-11 h-11 sm:w-12 sm:h-12 rounded-full border flex flex-col items-center justify-center font-mono text-[9px] font-bold ${
                 hud.isReloading
                   ? 'bg-accent text-accent-contrast border-accent'
                   : hud.ammoInMag <= 5
@@ -344,66 +402,66 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({ hud, m
                     : 'tactical-glass text-text-primary border-surface-border'
               }`}
             >
-              <RotateCw className={`w-4 h-4 ${hud.isReloading ? 'animate-spin' : ''}`} />
+              <RotateCw className={`w-3.5 h-3.5 ${hud.isReloading ? 'animate-spin' : ''}`} />
               <span>{hud.isReloading ? `${Math.round(hud.reloadProgress * 100)}%` : 'RLD'}</span>
             </button>
 
             <button
               type="button"
               onClick={() => gameEngineSingleton.toggleTouchAds()}
-              aria-label="Aim Down Sights"
-              className={`pointer-events-auto w-12 h-12 rounded-full border flex flex-col items-center justify-center font-mono text-2xs font-bold ${
+              aria-label="Scope Aim Down Sights"
+              className={`pointer-events-auto w-11 h-11 sm:w-12 sm:h-12 rounded-full border flex flex-col items-center justify-center font-mono text-[9px] font-bold ${
                 isAds || hud.isAds
                   ? 'bg-accent text-accent-contrast border-accent'
                   : 'tactical-glass text-ally border-ally/60'
               }`}
             >
               <Crosshair className="w-4 h-4" />
-              <span>ADS</span>
+              <span>SCOPE</span>
             </button>
           </div>
         </div>
 
-        {/* Dedicated Large Hold + Aim-Track FIRE Trigger */}
+        {/* Big Right Thumb SHOOT Trigger (Hold + Track Aim Simultaneously) */}
         <button
           type="button"
-          aria-label="Fire Weapon"
+          aria-label="Shoot Weapon"
           onPointerDown={(e) => {
-            if (firePointerIdRef.current !== null) return;
+            if (rightFirePointerIdRef.current !== null) return;
             e.currentTarget.setPointerCapture(e.pointerId);
-            firePointerIdRef.current = e.pointerId;
-            firePrevRef.current = { x: e.clientX, y: e.clientY };
-            setFiringHeld(true);
-            gameEngineSingleton.setTouchFire(true);
+            rightFirePointerIdRef.current = e.pointerId;
+            rightFirePrevRef.current = { x: e.clientX, y: e.clientY };
+            activeFireIdsRef.current.add(e.pointerId);
+            syncFireFromPointers();
           }}
           onPointerMove={(e) => {
-            if (firePointerIdRef.current !== e.pointerId) return;
-            const dx = e.clientX - firePrevRef.current.x;
-            const dy = e.clientY - firePrevRef.current.y;
-            firePrevRef.current = { x: e.clientX, y: e.clientY };
+            if (rightFirePointerIdRef.current !== e.pointerId) return;
+            const dx = e.clientX - rightFirePrevRef.current.x;
+            const dy = e.clientY - rightFirePrevRef.current.y;
+            rightFirePrevRef.current = { x: e.clientX, y: e.clientY };
             gameEngineSingleton.applyTouchLook(dx, dy);
           }}
           onPointerUp={(e) => {
-            if (firePointerIdRef.current === e.pointerId) {
-              firePointerIdRef.current = null;
-              setFiringHeld(false);
-              gameEngineSingleton.setTouchFire(false);
+            if (rightFirePointerIdRef.current === e.pointerId) {
+              rightFirePointerIdRef.current = null;
             }
+            activeFireIdsRef.current.delete(e.pointerId);
+            syncFireFromPointers();
           }}
           onPointerCancel={(e) => {
-            if (firePointerIdRef.current === e.pointerId) {
-              firePointerIdRef.current = null;
-              setFiringHeld(false);
-              gameEngineSingleton.setTouchFire(false);
+            if (rightFirePointerIdRef.current === e.pointerId) {
+              rightFirePointerIdRef.current = null;
             }
+            activeFireIdsRef.current.delete(e.pointerId);
+            syncFireFromPointers();
           }}
-          className={`pointer-events-auto w-20 h-20 rounded-full touch-fire-pad flex flex-col items-center justify-center font-display text-xs uppercase tracking-wider text-text-primary transition-transform ${
+          className={`pointer-events-auto w-[74px] h-[74px] sm:w-20 sm:h-20 rounded-full touch-fire-pad flex flex-col items-center justify-center font-display text-xs uppercase tracking-wider text-text-primary transition-transform ${
             firingHeld ? 'scale-95 shadow-glow' : ''
           }`}
         >
           <Target className="w-7 h-7 text-hostile" />
-          <span className="font-mono text-2xs font-bold">
-            {hud.isDroneFpActive ? 'BOMB' : 'FIRE'}
+          <span className="font-mono text-[10px] font-bold">
+            {hud.isDroneFpActive ? 'BOMB' : lang === 'MM' ? 'ပစ်' : 'SHOOT'}
           </span>
         </button>
       </div>

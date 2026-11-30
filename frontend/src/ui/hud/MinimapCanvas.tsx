@@ -106,7 +106,7 @@ export const MinimapCanvas: React.FC<MinimapCanvasProps> = ({
 
       const size = canvas.width;
       const half = size * 0.5;
-      const metersToPx = isCompact ? 0.68 : 1.05;
+      const metersToPx = isCompact ? 0.58 : 1.05;
 
       ctx.clearRect(0, 0, size, size);
       ctx.fillStyle = colBg;
@@ -346,12 +346,12 @@ export const MinimapCanvas: React.FC<MinimapCanvasProps> = ({
     return () => cancelAnimationFrame(rafId);
   }, []);
 
-  const pxSize = compact ? 112 : 156;
+  const pxSize = compact ? 96 : 156;
 
   return (
     <div
       className={`bg-bg-primary/75 backdrop-blur-md border border-surface-border rounded-sm p-1 shadow-panel ${
-        compact ? 'w-[120px]' : 'w-[164px]'
+        compact ? 'w-[104px]' : 'w-[164px]'
       }`}
     >
       <div className="relative">
