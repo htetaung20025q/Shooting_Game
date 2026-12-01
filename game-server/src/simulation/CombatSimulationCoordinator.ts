@@ -1,8 +1,10 @@
 import type { Client } from '@colyseus/core';
 import type { Logger } from 'pino';
 import {
+  HEAL_CONSTANTS,
   SIMULATION_CONSTANTS,
   type HitboxZone,
+  type MultiplayerMapId,
   type PlayerStance,
 } from '../../../shared/multiplayerTypes.js';
 import { SHARED_WEAPON_SPECS, type SharedWeaponId } from '../../../shared/weaponSpecs.js';
@@ -10,7 +12,7 @@ import type { MatchController } from '../rooms/MatchController.js';
 import type { GameState } from '../state/GameState.js';
 import type { PlayerState } from '../state/PlayerState.js';
 import { AntiCheatService } from './AntiCheat.js';
-import { DamageSystem } from './DamageSystem.js';
+import { DamageSystem, type DamageSourceWeaponId } from './DamageSystem.js';
 import {
   forwardVectorFromAngles,
   HitDetectionSystem,
@@ -21,6 +23,7 @@ import { InputValidator } from './InputValidator.js';
 import { MovementSystem } from './MovementSystem.js';
 import { RespawnSystem } from './RespawnSystem.js';
 import { SnapshotManager } from './SnapshotManager.js';
+import { VehicleSystem } from './VehicleSystem.js';
 import { WeaponSystem } from './WeaponSystem.js';
 
 export interface CombatBroadcaster {
@@ -38,6 +41,13 @@ function deterministicHashFloat(seedStr: string, index: number): number {
   return ((h >>> 0) % 10_000) / 10_000 - 0.5;
 }
 
+interface BotRuntimeAiState {
+  fireCooldownSec: number;
+  strafeSign: 1 | -1;
+  strafeFlipTimerSec: number;
+  shotSeq: number;
+}
+
 export class CombatSimulationCoordinator {
   public readonly inputValidator = new InputValidator();
   public readonly antiCheat: AntiCheatService;
@@ -47,7 +57,9 @@ export class CombatSimulationCoordinator {
   public readonly hitDetection = new HitDetectionSystem();
   public readonly damage = new DamageSystem();
   public readonly respawns = new RespawnSystem();
+  public readonly vehicles = new VehicleSystem();
 
+  private readonly botAi = new Map<string, BotRuntimeAiState>();
   private eventSeq = 0;
 
   public constructor(
@@ -62,15 +74,29 @@ export class CombatSimulationCoordinator {
     this.weapons.initPlayer(player);
   }
 
-  public onPlayerRemoved(playerId: string): void {
+  public onPlayerRemoved(playerId: string, state?: GameState): void {
+    if (state) {
+      const player = state.players.get(playerId);
+      if (player) {
+        this.vehicles.vacatePlayerFromAnyVehicle(state, player, this.movement.getWorldColliders());
+      }
+    }
     this.movement.clearPlayer(playerId);
     this.weapons.clearPlayer(playerId);
     this.snapshots.clearPlayer(playerId);
     this.antiCheat.clearPlayer(playerId);
+    this.botAi.delete(playerId);
+  }
+
+  public setMapId(mapId: MultiplayerMapId): void {
+    this.movement.setMapId(mapId);
   }
 
   public onMatchStarted(state: GameState): void {
+    this.setMapId(state.mapId);
+    this.botAi.clear();
     this.snapshots.clearAll();
+    this.vehicles.spawnInitialVehicles(state);
     const nowMs = Date.now();
     state.players.forEach((p) => {
       this.movement.initPlayer(p.playerId);
@@ -117,6 +143,15 @@ export class CombatSimulationCoordinator {
       return;
     }
 
+    if (player.vehicleId) {
+      player.lastAckSeq = cmd.seq;
+      if (player.seatIndex !== 0) {
+        player.yaw = cmd.yaw;
+        player.pitch = cmd.pitch;
+      }
+      return;
+    }
+
     const prevX = player.x;
     const prevZ = player.z;
     const speedMult = this.weapons.getMoveSpeedMultiplier(player.playerId);
@@ -147,6 +182,133 @@ export class CombatSimulationCoordinator {
     }
   }
 
+  public handleVehicleInteract(state: GameState, player: PlayerState, raw: unknown): void {
+    if (!this.antiCheat.checkInputRateLimit(player.playerId, Date.now(), 40)) return;
+    const validated = this.inputValidator.validateVehicleInteract(raw);
+    if (!validated.ok) return;
+
+    const res = this.vehicles.toggleInteract(
+      state,
+      player,
+      validated.cmd.vehicleId,
+      this.movement.getWorldColliders()
+    );
+    if (!res.ok) {
+      this.broadcaster.sendToPlayer(player.playerId, 'room:error', { message: res.reason });
+    }
+  }
+
+  public handleVehicleDrive(
+    state: GameState,
+    player: PlayerState,
+    raw: unknown,
+    nowMs = Date.now()
+  ): void {
+    if (!this.antiCheat.checkInputRateLimit(player.playerId, nowMs, 90)) return;
+    const validated = this.inputValidator.validateVehicleDrive(raw);
+    if (!validated.ok) return;
+
+    this.vehicles.handleDriveInput(state, player, validated.cmd, nowMs);
+  }
+
+  public handleTankFire(
+    state: GameState,
+    attacker: PlayerState,
+    raw: unknown,
+    nowMs = Date.now()
+  ): void {
+    if (!this.antiCheat.checkInputRateLimit(attacker.playerId, nowMs, 40)) return;
+    const validated = this.inputValidator.validateTankFire(raw);
+    if (!validated.ok) return;
+    const cmd = validated.cmd;
+
+    if (!this.antiCheat.checkUniqueShotId(attacker.playerId, cmd.shotId)) {
+      return;
+    }
+
+    const prep = this.vehicles.prepareTankFire(state, attacker, cmd);
+    if (!prep.ok) return;
+
+    const colliders = this.movement.getWorldColliders();
+    const rewindMs = Math.max(0, Math.min(250, attacker.pingMs * 0.5 + SIMULATION_CONSTANTS.DEFAULT_INTERP_BUFFER_MS));
+    const enemyTargets = this.collectLagCompensatedTargets(state, attacker, nowMs, rewindMs);
+
+    let impactDist = this.hitDetection.castWorldRayDistance(
+      prep.muzzleOrigin,
+      prep.dir,
+      colliders,
+      prep.maxRangeMeters,
+      state.mapId
+    );
+
+    const directPlayerHit = this.hitDetection.raycastPlayers(
+      prep.muzzleOrigin,
+      prep.dir,
+      impactDist,
+      enemyTargets
+    );
+    if (directPlayerHit && directPlayerHit.distance < impactDist) {
+      impactDist = directPlayerHit.distance;
+    }
+
+    const directVehicleHit = this.vehicles.raycastVehicles(
+      state,
+      prep.muzzleOrigin,
+      prep.dir,
+      impactDist,
+      prep.vehicle.vehicleId
+    );
+    if (directVehicleHit && directVehicleHit.distance < impactDist) {
+      impactDist = directVehicleHit.distance;
+    }
+
+    const blastPos: Vec3 = {
+      x: prep.muzzleOrigin.x + prep.dir.x * impactDist,
+      y: prep.muzzleOrigin.y + prep.dir.y * impactDist,
+      z: prep.muzzleOrigin.z + prep.dir.z * impactDist,
+    };
+
+    this.broadcaster.broadcast('vehicle:tank_shot_fx', {
+      eventId: ++this.eventSeq,
+      attackerId: attacker.playerId,
+      vehicleId: prep.vehicle.vehicleId,
+      weaponId: prep.weaponId,
+      team: attacker.team,
+      origin: [prep.muzzleOrigin.x, prep.muzzleOrigin.y, prep.muzzleOrigin.z],
+      endPoint: [blastPos.x, blastPos.y, blastPos.z],
+      shotId: cmd.shotId,
+    });
+
+    // Apply direct armor hit + splash damage to players & enemy vehicles
+    if (directVehicleHit && Math.abs(directVehicleHit.distance - impactDist) < 0.35) {
+      this.damageVehicleAndBroadcast(
+        state,
+        attacker,
+        directVehicleHit.vehicle.vehicleId,
+        prep.vehicleDirectDamage,
+        blastPos
+      );
+    }
+    this.resolveCustomExplosion(
+      state,
+      attacker,
+      prep.weaponId,
+      blastPos,
+      prep.infantrySplashDamage,
+      prep.splashRadiusMeters,
+      directVehicleHit?.vehicle.vehicleId ?? prep.vehicle.vehicleId
+    );
+  }
+
+  public handleStartHeal(state: GameState, player: PlayerState, nowMs = Date.now()): void {
+    if (!this.antiCheat.checkInputRateLimit(player.playerId, nowMs, 30)) return;
+    if (state.status !== 'IN_PROGRESS' || !player.alive) return;
+    if (player.isHealing || player.medkits <= 0 || player.hp >= player.maxHp) return;
+
+    player.isHealing = true;
+    player.healProgress = 0;
+  }
+
   public handleFire(
     state: GameState,
     attacker: PlayerState,
@@ -154,6 +316,7 @@ export class CombatSimulationCoordinator {
     nowMs = Date.now()
   ): void {
     if (!this.antiCheat.checkInputRateLimit(attacker.playerId, nowMs, 90)) return;
+    if (attacker.seatIndex === 0) return;
 
     const parsed = this.inputValidator.validateFireCommand(raw);
     if (!parsed.ok) return;
@@ -178,6 +341,8 @@ export class CombatSimulationCoordinator {
       return;
     }
 
+    attacker.isHealing = false;
+    attacker.healProgress = 0;
     attacker.yaw = cmd.yaw;
     attacker.pitch = cmd.pitch;
 
@@ -199,8 +364,20 @@ export class CombatSimulationCoordinator {
       origin,
       centerDir,
       colliders,
-      spec.maxRangeMeters
+      spec.maxRangeMeters,
+      state.mapId
     );
+
+    const vehicleHit = this.vehicles.raycastVehicles(
+      state,
+      origin,
+      centerDir,
+      worldRayDist,
+      attacker.vehicleId || undefined
+    );
+    if (vehicleHit && vehicleHit.distance < worldRayDist) {
+      worldRayDist = vehicleHit.distance;
+    }
 
     // For explosive ordnance (RPG-7, M79, Drone Bomber), detonate on direct player hits too!
     if (spec.isRocketLauncher) {
@@ -229,8 +406,26 @@ export class CombatSimulationCoordinator {
     });
 
     if (spec.isRocketLauncher) {
-      this.resolveExplosiveHit(state, attacker, cmd.weaponId, fxEndPoint);
+      if (vehicleHit && Math.abs(vehicleHit.distance - worldRayDist) < 0.35) {
+        this.damageVehicleAndBroadcast(
+          state,
+          attacker,
+          vehicleHit.vehicle.vehicleId,
+          Math.max(180, Math.round(spec.damage * 2.2)),
+          fxEndPoint
+        );
+      }
+      this.resolveExplosiveHit(state, attacker, cmd.weaponId, fxEndPoint, vehicleHit?.vehicle.vehicleId);
       return;
+    }
+
+    if (
+      vehicleHit &&
+      Math.abs(vehicleHit.distance - worldRayDist) < 0.25 &&
+      vehicleHit.vehicle.occupyingTeam !== attacker.team
+    ) {
+      const armorDmg = vehicleHit.vehicle.typeId === 'tank' ? Math.max(4, Math.round(spec.damage * 0.22)) : spec.damage;
+      this.damageVehicleAndBroadcast(state, attacker, vehicleHit.vehicle.vehicleId, armorDmg, fxEndPoint);
     }
 
     const damageAccumulator = new Map<
@@ -249,7 +444,8 @@ export class CombatSimulationCoordinator {
           origin,
           rayDir,
           colliders,
-          spec.maxRangeMeters
+          spec.maxRangeMeters,
+          state.mapId
         );
       }
 
@@ -301,6 +497,9 @@ export class CombatSimulationCoordinator {
     if (state.status !== 'IN_PROGRESS') return;
 
     this.weapons.stepReloadTimers(state.players.values(), nowMs);
+    this.vehicles.stepVehicles(state, dt, this.movement.getWorldColliders(), nowMs);
+    this.stepHealing(state, dt);
+    this.stepTestBots(state, dt, nowMs);
 
     this.respawns.stepRespawns(
       state.players.values(),
@@ -361,11 +560,65 @@ export class CombatSimulationCoordinator {
     return out;
   }
 
+  private stepHealing(state: GameState, dt: number): void {
+    state.players.forEach((p) => {
+      if (!p.alive || !p.isHealing) {
+        if (p.isHealing) {
+          p.isHealing = false;
+          p.healProgress = 0;
+        }
+        return;
+      }
+      if (p.medkits <= 0 || p.hp >= p.maxHp) {
+        p.isHealing = false;
+        p.healProgress = 0;
+        return;
+      }
+
+      p.healProgress = Math.min(1, p.healProgress + dt / HEAL_CONSTANTS.CHANNEL_DURATION_SEC);
+      if (p.healProgress >= 1) {
+        p.medkits = Math.max(0, p.medkits - 1);
+        p.hp = Math.min(p.maxHp, p.hp + HEAL_CONSTANTS.HEAL_AMOUNT);
+        p.isHealing = false;
+        p.healProgress = 0;
+        this.broadcaster.sendToPlayer(p.playerId, 'combat:heal_fx', {
+          eventId: ++this.eventSeq,
+          playerId: p.playerId,
+          hp: p.hp,
+          medkits: p.medkits,
+        });
+      }
+    });
+  }
+
   private resolveExplosiveHit(
     state: GameState,
     attacker: PlayerState,
     weaponId: SharedWeaponId,
-    blastPos: Vec3
+    blastPos: Vec3,
+    directHitVehicleId?: string
+  ): void {
+    const spec = SHARED_WEAPON_SPECS[weaponId];
+    const radius = spec.splashRadiusMeters ?? 6.5;
+    this.resolveCustomExplosion(
+      state,
+      attacker,
+      weaponId,
+      blastPos,
+      spec.damage,
+      radius,
+      directHitVehicleId
+    );
+  }
+
+  private resolveCustomExplosion(
+    state: GameState,
+    attacker: PlayerState,
+    weaponId: DamageSourceWeaponId,
+    blastPos: Vec3,
+    maxDamage: number,
+    radius: number,
+    skipSplashVehicleId?: string
   ): void {
     const origin: Vec3 = blastPos;
     state.players.forEach((victim) => {
@@ -377,11 +630,75 @@ export class CombatSimulationCoordinator {
         victim.y + 0.9 - blastPos.y,
         victim.z - blastPos.z
       );
-      const splashDmg = this.damage.computeSplashDamage(weaponId, dist);
-      if (splashDmg > 0) {
-        this.applyAndBroadcastDamage(state, attacker, victim, splashDmg, 'TORSO', weaponId, origin);
+      if (dist > radius) return;
+      const falloff = Math.max(0.2, 1 - dist / radius);
+      const splashDmg = Math.max(1, Math.round(maxDamage * falloff));
+      this.applyAndBroadcastDamage(state, attacker, victim, splashDmg, 'TORSO', weaponId, origin);
+    });
+
+    // Splash damage against nearby enemy/empty vehicles
+    state.vehicles.forEach((veh) => {
+      if (veh.destroyed || veh.vehicleId === skipSplashVehicleId) return;
+      if (veh.occupyingTeam === attacker.team) return;
+      const dist = Math.hypot(veh.x - blastPos.x, veh.y + 1.1 - blastPos.y, veh.z - blastPos.z);
+      if (dist <= radius + 2.5) {
+        const falloff = Math.max(0.2, 1 - dist / (radius + 2.5));
+        this.damageVehicleAndBroadcast(
+          state,
+          attacker,
+          veh.vehicleId,
+          Math.max(40, Math.round(maxDamage * 2.1 * falloff)),
+          blastPos
+        );
       }
     });
+  }
+
+  private damageVehicleAndBroadcast(
+    state: GameState,
+    attacker: PlayerState,
+    vehicleId: string,
+    rawDamage: number,
+    hitPos: Vec3
+  ): void {
+    const veh = state.vehicles.get(vehicleId);
+    if (!veh || veh.destroyed) return;
+    if (veh.occupyingTeam === attacker.team) return;
+
+    const dmgRes = this.vehicles.applyVehicleDamage(
+      state,
+      veh,
+      rawDamage,
+      this.movement.getWorldColliders()
+    );
+    if (!dmgRes) return;
+
+    this.broadcaster.sendToPlayer(attacker.playerId, 'combat:hit_confirmed', {
+      eventId: ++this.eventSeq,
+      victimId: vehicleId,
+      zone: 'TORSO',
+      damage: dmgRes.damageApplied,
+      fatal: dmgRes.destroyedNow,
+    });
+
+    if (dmgRes.destroyedNow) {
+      this.broadcaster.broadcast('vehicle:destroyed_fx', {
+        eventId: ++this.eventSeq,
+        vehicleId: dmgRes.vehicleId,
+        pos: [dmgRes.blastCenter.x, dmgRes.blastCenter.y, dmgRes.blastCenter.z],
+      });
+      for (const ejected of dmgRes.ejectedVictims) {
+        this.applyAndBroadcastDamage(
+          state,
+          attacker,
+          ejected,
+          85,
+          'TORSO',
+          'vehicle_blast',
+          hitPos
+        );
+      }
+    }
   }
 
   private applyAndBroadcastDamage(
@@ -390,7 +707,7 @@ export class CombatSimulationCoordinator {
     victim: PlayerState,
     rawDamage: number,
     zone: HitboxZone,
-    weaponId: SharedWeaponId,
+    weaponId: DamageSourceWeaponId,
     origin: Vec3
   ): void {
     const res = this.damage.applyDamage(
@@ -403,6 +720,10 @@ export class CombatSimulationCoordinator {
       SIMULATION_CONSTANTS.RESPAWN_DELAY_SEC
     );
     if (!res) return;
+
+    if (res.fatal) {
+      this.vehicles.vacatePlayerFromAnyVehicle(state, victim, this.movement.getWorldColliders());
+    }
 
     this.broadcaster.sendToPlayer(attacker.playerId, 'combat:hit_confirmed', {
       eventId: ++this.eventSeq,
@@ -433,5 +754,141 @@ export class CombatSimulationCoordinator {
         headshot: zone === 'HEAD',
       });
     }
+  }
+
+  /**
+   * Authoritative AI loop for online practice/test enemy bots inside Private Rooms.
+   * Uses the exact same MovementSystem, HitDetectionSystem, WeaponSystem & DamageSystem
+   * as human players so movement, LOS, damage, kills & respawns behave identically.
+   */
+  private stepTestBots(state: GameState, dt: number, nowMs: number): void {
+    const colliders = this.movement.getWorldColliders();
+    state.players.forEach((bot) => {
+      if (!bot.isBot || !bot.alive) return;
+
+      let ai = this.botAi.get(bot.playerId);
+      if (!ai) {
+        ai = {
+          fireCooldownSec: 0.75,
+          strafeSign: 1,
+          strafeFlipTimerSec: 2.2,
+          shotSeq: 0,
+        };
+        this.botAi.set(bot.playerId, ai);
+      }
+
+      ai.fireCooldownSec = Math.max(0, ai.fireCooldownSec - dt);
+      ai.strafeFlipTimerSec -= dt;
+      if (ai.strafeFlipTimerSec <= 0) {
+        ai.strafeSign = ai.strafeSign === 1 ? -1 : 1;
+        ai.strafeFlipTimerSec = 1.8 + ((ai.shotSeq % 5) * 0.35);
+      }
+
+      // Find nearest alive opposing player
+      let nearest: PlayerState | null = null;
+      let nearestDist = Infinity;
+      state.players.forEach((other) => {
+        if (other.playerId === bot.playerId || other.team === bot.team || !other.alive) return;
+        const d = Math.hypot(other.x - bot.x, other.y - bot.y, other.z - bot.z);
+        if (d < nearestDist) {
+          nearestDist = d;
+          nearest = other;
+        }
+      });
+
+      if (!nearest) return;
+      const target = nearest as PlayerState;
+      const dx = target.x - bot.x;
+      const dy = target.y + 1.18 - (bot.y + 1.56);
+      const dz = target.z - bot.z;
+      const horiz = Math.max(0.01, Math.hypot(dx, dz));
+      const desiredYaw = Math.atan2(-dx, -dz);
+      const desiredPitch = Math.atan2(dy, horiz);
+
+      // Walk/sprint closer if far away (> 36m), strafe sideways when within duel range (<= 36m)
+      const moveForward = nearestDist > 34;
+      const moveLeft = nearestDist <= 42 && ai.strafeSign > 0;
+      const moveRight = nearestDist <= 42 && ai.strafeSign < 0;
+      const speedMult = this.weapons.getMoveSpeedMultiplier(bot.playerId);
+
+      bot.lastAckSeq = (bot.lastAckSeq + 1) >>> 0;
+      this.movement.stepPlayerInput(
+        bot,
+        {
+          seq: bot.lastAckSeq,
+          dt,
+          forward: moveForward,
+          backward: false,
+          left: moveLeft,
+          right: moveRight,
+          analogX: 0,
+          analogZ: 0,
+          sprint: nearestDist > 55,
+          crouch: false,
+          jump: false,
+          ads: nearestDist <= 50,
+          yaw: desiredYaw,
+          pitch: desiredPitch,
+          weaponSlot: 0,
+        },
+        speedMult
+      );
+
+      // Auto-reload when magazine runs empty
+      if (bot.ammoInMag <= 0 && !bot.isReloading && bot.ammoReserve > 0) {
+        const started = this.weapons.startReload(bot, bot.activeWeaponId, nowMs);
+        if (started) {
+          this.broadcaster.broadcast('combat:reload_fx', {
+            eventId: ++this.eventSeq,
+            playerId: bot.playerId,
+            weaponId: bot.activeWeaponId,
+          });
+        }
+        return;
+      }
+
+      if (bot.isReloading || ai.fireCooldownSec > 0 || nearestDist > 140) return;
+
+      // Check world obstruction LOS before firing
+      const eyeOrigin: Vec3 = this.hitDetection.getPlayerEyeOrigin(
+        bot.x,
+        bot.y,
+        bot.z,
+        bot.stance as PlayerStance
+      );
+      const aimDir = forwardVectorFromAngles(desiredYaw, desiredPitch);
+      const obstacleDist = this.hitDetection.castWorldRayDistance(
+        eyeOrigin,
+        aimDir,
+        colliders,
+        nearestDist + 1.0,
+        state.mapId
+      );
+      if (obstacleDist + 0.6 < nearestDist) {
+        ai.fireCooldownSec = 0.25;
+        return;
+      }
+
+      // Moderate test accuracy jitter so bot provides fair combat feedback without aimbotting
+      const jitterYaw = deterministicHashFloat(`bot_${ai.shotSeq}`, 1) * 0.085;
+      const jitterPitch = deterministicHashFloat(`bot_${ai.shotSeq}`, 2) * 0.055;
+      ai.shotSeq += 1;
+      ai.fireCooldownSec = 0.62;
+
+      this.handleFire(
+        state,
+        bot,
+        {
+          seq: ai.shotSeq,
+          shotId: `bot_shot_${bot.playerId}_${ai.shotSeq}_${nowMs}`,
+          yaw: desiredYaw + jitterYaw,
+          pitch: desiredPitch + jitterPitch,
+          ads: true,
+          weaponId: bot.activeWeaponId,
+          interpDelayMs: 0,
+        },
+        nowMs
+      );
+    });
   }
 }

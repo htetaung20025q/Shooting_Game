@@ -10,6 +10,7 @@ export type AntiCheatViolationType =
   | 'RELOAD_IN_PROGRESS_FIRE'
   | 'WEAPON_MISMATCH'
   | 'SPEED_OR_TELEPORT_ANOMALY'
+  | 'VEHICLE_RULE_VIOLATION'
   | 'UNAUTHORIZED_MESSAGE_TYPE';
 
 interface PlayerRateState {

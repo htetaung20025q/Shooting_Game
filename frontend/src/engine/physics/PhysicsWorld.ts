@@ -45,7 +45,10 @@ export class PhysicsWorld {
     compiledTerrainOverride?: CompiledTerrainData
   ): void {
     this.world = new RAPIER.World({ x: 0, y: -22.0, z: 0 });
-    this.borderClamp = Math.max(162, mapDef.boundsHalfExtent - 16);
+    this.borderClamp =
+      mapDef.id === 'city_district' || mapDef.id === 'highland_village'
+        ? 300
+        : Math.max(162, mapDef.boundsHalfExtent - 16);
     this.colliderMeta.clear();
     this.propColliders.clear();
 

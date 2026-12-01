@@ -28,6 +28,7 @@ describe('Phase 5: Private Multiplayer Store & API Client Integration', () => {
       dbRoomId: 'db_room_1',
       roomCode: 'VG4X-9K2M',
       mode: 'TEAM_5V5',
+      mapId: 'sector_zero',
       status: 'LOBBY',
       hostPlayerId: 'player_host',
       selfPlayerId: 'player_host',

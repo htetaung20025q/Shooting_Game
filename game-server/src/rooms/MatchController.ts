@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Logger } from 'pino';
 import {
+  HEAL_CONSTANTS,
   SIMULATION_CONSTANTS,
   type CompletedMatchPlayerInput,
   type MatchOutcome,
@@ -116,7 +117,7 @@ export class MatchController {
 
   public async updateConfig(
     requesterPlayerId: string,
-    patch: Partial<Pick<PrivateMatchConfig, 'matchDurationSec' | 'scoreLimit'>>
+    patch: Partial<Pick<PrivateMatchConfig, 'matchDurationSec' | 'scoreLimit' | 'mapId'>>
   ): Promise<{ ok: true } | { ok: false; reason: string }> {
     if (requesterPlayerId !== this.state.hostPlayerId) {
       return { ok: false, reason: 'Only host can change match configuration' };
@@ -137,13 +138,16 @@ export class MatchController {
       const maxLimit = this.state.mode === 'DUEL_1V1' ? 30 : 150;
       this.state.scoreLimit = Math.max(minLimit, Math.min(maxLimit, Math.round(patch.scoreLimit)));
     }
+    if (patch.mapId) {
+      this.state.mapId = patch.mapId;
+    }
 
     if (this.roomRepo && this.state.roomId) {
       await this.roomRepo.updateConfig(this.state.roomId, {
         mode: this.state.mode as MultiplayerMode,
         matchDurationSec: this.state.matchDurationSec,
         scoreLimit: this.state.scoreLimit,
-        mapId: 'sector_zero',
+        mapId: this.state.mapId,
       });
     }
     return { ok: true };
@@ -175,7 +179,9 @@ export class MatchController {
 
   public pickSpawnForTeam(team: TeamSide): { pos: readonly [number, number, number]; yaw: number } {
     const spawns =
-      this.state.mode === 'DUEL_1V1' ? buildDuelSpawns() : buildTeamBattleSpawns();
+      this.state.mode === 'DUEL_1V1'
+        ? buildDuelSpawns(this.state.mapId)
+        : buildTeamBattleSpawns(this.state.mapId);
     const sideSpawns = spawns.filter((s) => s.team === team);
     const pool = sideSpawns.length > 0 ? sideSpawns : spawns;
     const cursor = team === 'TATMADAW' ? this.tatmadawSpawnCursor++ : this.eaoSpawnCursor++;
@@ -197,6 +203,11 @@ export class MatchController {
     player.hp = player.maxHp;
     player.alive = true;
     player.isReloading = false;
+    player.medkits = HEAL_CONSTANTS.STARTING_MEDKITS;
+    player.isHealing = false;
+    player.healProgress = 0;
+    player.vehicleId = '';
+    player.seatIndex = -1;
     player.respawnTimerSec = 0;
     player.spawnProtectSec = withSpawnProtection ? SIMULATION_CONSTANTS.SPAWN_PROTECTION_SEC : 0;
   }
@@ -295,8 +306,13 @@ export class MatchController {
     const matchId = this.currentMatchId ?? randomUUID();
 
     if (this.matchRepo && this.state.roomId) {
+      let hasBot = false;
       const players: CompletedMatchPlayerInput[] = [];
       this.state.players.forEach((p) => {
+        if (p.isBot) {
+          hasBot = true;
+          return;
+        }
         let result: MatchOutcome = 'DRAW';
         if (winnerTeam !== 'DRAW') {
           result = p.team === winnerTeam ? 'WIN' : 'LOSS';
@@ -313,22 +329,24 @@ export class MatchController {
         });
       });
 
-      try {
-        await this.matchRepo.recordCompletedMatchAtomic({
-          matchId,
-          roomId: this.state.roomId,
-          mode: this.state.mode as MultiplayerMode,
-          winnerTeam,
-          winnerPlayerId,
-          tatmadawScore: this.state.tatmadawScore,
-          eaoScore: this.state.eaoScore,
-          durationSec,
-          startedAt,
-          endedAt,
-          players,
-        });
-      } catch (err) {
-        this.logger.error({ err, matchId, roomId: this.state.roomId }, 'Failed to persist completed match');
+      if (!hasBot) {
+        try {
+          await this.matchRepo.recordCompletedMatchAtomic({
+            matchId,
+            roomId: this.state.roomId,
+            mode: this.state.mode as MultiplayerMode,
+            winnerTeam,
+            winnerPlayerId,
+            tatmadawScore: this.state.tatmadawScore,
+            eaoScore: this.state.eaoScore,
+            durationSec,
+            startedAt,
+            endedAt,
+            players,
+          });
+        } catch (err) {
+          this.logger.error({ err, matchId, roomId: this.state.roomId }, 'Failed to persist completed match');
+        }
       }
     }
 
@@ -356,10 +374,16 @@ export class MatchController {
     this.state.winnerTeam = '';
     this.state.winnerPlayerId = '';
     this.state.matchTimerSec = this.state.matchDurationSec;
+    this.state.vehicles.clear();
     this.state.players.forEach((p) => {
-      p.ready = false;
+      p.ready = p.isBot;
       p.alive = true;
       p.hp = p.maxHp;
+      p.medkits = HEAL_CONSTANTS.STARTING_MEDKITS;
+      p.isHealing = false;
+      p.healProgress = 0;
+      p.vehicleId = '';
+      p.seatIndex = -1;
     });
     return { ok: true };
   }

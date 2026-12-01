@@ -1,3 +1,5 @@
+import { MULTIPLAYER_MAP_SPECS, type MultiplayerMapId } from './multiplayerTypes.js';
+
 export const TERRAIN_SIZE = 360;
 export const TERRAIN_HALF = TERRAIN_SIZE * 0.5;
 export const TERRAIN_SEGMENTS = 160;
@@ -206,4 +208,181 @@ export function sampleRegionName(x: number, z: number): string {
   }
   if (z < -70) return 'BAMBOO HIGHLAND RIDGE';
   return 'DIPTEROCARP RAINFOREST';
+}
+
+// ============================================================================
+// MULTI-ARENA 640m x 640m TERRAIN & WATERWAY FUNCTIONS (CITY DISTRICT & HIGHLAND VILLAGE)
+// ============================================================================
+
+export const CITY_DISTRICT_BRIDGES = [
+  { id: 'city_bridge_west', x: -72, z: 0, halfWidth: 9.0, halfLength: 14.5, deckY: 1.48 },
+  { id: 'city_bridge_center', x: 0, z: 0, halfWidth: 3.4, halfLength: 14.5, deckY: 1.56 },
+  { id: 'city_bridge_east', x: 72, z: 0, halfWidth: 9.0, halfLength: 14.5, deckY: 1.48 },
+] as const;
+
+export const HIGHLAND_VILLAGE_BRIDGE_ZS = [-68, 68] as const;
+
+export function sampleHighlandRiverCenterX(z: number): number {
+  return -10.0 + Math.sin(z * 0.017) * 26.0;
+}
+
+export function isCityAsphaltRoad(x: number, z: number): boolean {
+  const absX = Math.abs(x);
+  const absZ = Math.abs(z);
+  if (absX > 228 || absZ > 228) return false;
+  // North & South Avenue Boulevards, East/West Collector Streets, and Central Esplanade
+  if (absZ >= 85 && absZ <= 99) return true;
+  if (absX >= 64 && absX <= 80) return true;
+  if (absX <= 8 && absZ >= 14 && absZ <= 140) return true;
+  if (absX <= 22 && absZ >= 24 && absZ <= 42) return true;
+  return false;
+}
+
+export function sampleCityDistrictTerrainHeight(x: number, z: number): number {
+  const absX = Math.abs(x);
+  const absZ = Math.abs(z);
+  const micro = (fbm2D(x * 0.045 + 1.9, z * 0.045 - 3.4, 3) - 0.5) * 0.55;
+  let h = 1.2 + micro * 0.25;
+
+  // Flat urban asphalt/plaza basin inside |x|,|z| <= 170, gently undulating suburban hills outside
+  const cityMask = 1 - smoothstep(145, 225, Math.max(absX, absZ));
+  const suburbUndulation = (fbm2D(x * 0.008 - 4.2, z * 0.008 + 7.1, 4) - 0.45) * 7.2;
+  h = lerpNumber(1.2 + suburbUndulation + micro, 1.2 + micro * 0.04, cityMask);
+
+  // Outer perimeter forested ridge (255..320m) enclosing 640m map naturally
+  const edgeDist = Math.max(absX, absZ);
+  const rimBlend = smoothstep(255, 318, edgeDist);
+  h += rimBlend * (14.5 + fbm2D(x * 0.03 + 9.2, z * 0.03 + 5.7, 3) * 5.0);
+
+  // East-West Urban Canal along z in [-11.5 .. +11.5]
+  if (absX < 285) {
+    const canalDist = absZ;
+    const canalCarve = 1 - smoothstep(7.2, 12.2, canalDist);
+    h = lerpNumber(h, -2.35 + Math.sin(x * 0.22) * 0.08, canalCarve);
+  }
+
+  return h;
+}
+
+export function sampleCityDistrictWalkableHeight(x: number, z: number): number {
+  const ground = sampleCityDistrictTerrainHeight(x, z);
+  for (const br of CITY_DISTRICT_BRIDGES) {
+    const dx = Math.abs(x - br.x);
+    const dz = Math.abs(z - br.z);
+    if (dx <= br.halfWidth) {
+      if (dz <= br.halfLength) {
+        return Math.max(ground, br.deckY);
+      }
+      if (dz <= br.halfLength + 5.5) {
+        const rampT = 1 - (dz - br.halfLength) / 5.5;
+        return Math.max(ground, lerpNumber(ground, br.deckY, rampT));
+      }
+    }
+  }
+  return ground;
+}
+
+export function sampleHighlandVillageTerrainHeight(x: number, z: number): number {
+  const macro = (fbm2D(x * 0.0065 - 6.3, z * 0.0065 + 4.8, 4) - 0.44) * 11.0;
+  const micro = (fbm2D(x * 0.038 + 2.4, z * 0.038 - 1.9, 3) - 0.5) * 1.1;
+  let h = 1.45 + macro + micro;
+
+  // Flatten distinct village compounds smoothly
+  const zones: ReadonlyArray<readonly [number, number, number, number, number]> = [
+    [-110, -95, 30, 52, 1.55], // North Stilt Hamlet
+    [22, -18, 28, 48, 1.45],   // Central Brick Bazaar Square
+    [128, -72, 26, 46, 2.35],  // East Pagoda / Monastery Terrace (elevated!)
+    [105, 95, 30, 52, 1.35],   // South-East Waterfront Village
+    [-118, 105, 28, 50, 1.5],  // South-West Timber & Farm Compound
+    [98, 155, 32, 54, 1.15],   // Terraced Rice Paddies Basin
+  ];
+  for (const [zx, zz, rInner, rOuter, targetY] of zones) {
+    const w = 1 - smoothstep(rInner, rOuter, Math.hypot(x - zx, z - zz));
+    h = lerpNumber(h, targetY + micro * 0.14, w);
+  }
+
+  // Rolling highland boundary ridge (248..318m)
+  const edgeDist = Math.max(Math.abs(x), Math.abs(z));
+  const rimBlend = smoothstep(248, 318, edgeDist);
+  h += rimBlend * (16.5 + fbm2D(x * 0.028 + 14.1, z * 0.028 + 8.3, 3) * 6.5);
+
+  // Winding River Valley Channel down center
+  const riverDist = Math.abs(x - sampleHighlandRiverCenterX(z));
+  const bankFactor = 1 - smoothstep(5.5, 13.5, riverDist);
+  h = lerpNumber(h, -2.25 + (fbm2D(x * 0.1, z * 0.1, 2) - 0.5) * 0.16, bankFactor);
+
+  return h;
+}
+
+export function sampleHighlandVillageWalkableHeight(x: number, z: number): number {
+  const ground = sampleHighlandVillageTerrainHeight(x, z);
+  for (const bz of HIGHLAND_VILLAGE_BRIDGE_ZS) {
+    const bx = sampleHighlandRiverCenterX(bz);
+    const dx = Math.abs(x - bx);
+    if (Math.abs(z - bz) <= 3.1) {
+      if (dx <= 11.2) {
+        return Math.max(ground, 1.65);
+      }
+      if (dx <= 16.2) {
+        const rampT = 1 - (dx - 11.2) / 5.0;
+        return Math.max(ground, lerpNumber(ground, 1.65, rampT));
+      }
+    }
+  }
+  return ground;
+}
+
+export function getMapSize(mapId: MultiplayerMapId): number {
+  return MULTIPLAYER_MAP_SPECS[mapId]?.sizeMeters ?? TERRAIN_SIZE;
+}
+
+export function getMapSegments(mapId: MultiplayerMapId): number {
+  return MULTIPLAYER_MAP_SPECS[mapId]?.segments ?? TERRAIN_SEGMENTS;
+}
+
+export function getMapBoundsHalf(mapId: MultiplayerMapId): number {
+  return MULTIPLAYER_MAP_SPECS[mapId]?.boundsHalfExtent ?? 162;
+}
+
+export function sampleMapTerrainHeight(mapId: MultiplayerMapId, x: number, z: number): number {
+  if (mapId === 'city_district') return sampleCityDistrictTerrainHeight(x, z);
+  if (mapId === 'highland_village') return sampleHighlandVillageTerrainHeight(x, z);
+  return sampleTerrainHeight(x, z);
+}
+
+export function sampleMapWalkableHeight(mapId: MultiplayerMapId, x: number, z: number): number {
+  if (mapId === 'city_district') return sampleCityDistrictWalkableHeight(x, z);
+  if (mapId === 'highland_village') return sampleHighlandVillageWalkableHeight(x, z);
+  return sampleWalkableSurfaceHeight(x, z);
+}
+
+export function sampleMapRegionName(mapId: MultiplayerMapId, x: number, z: number): string {
+  if (mapId === 'city_district') {
+    if (Math.abs(z) < 15) {
+      for (const br of CITY_DISTRICT_BRIDGES) {
+        if (Math.abs(x - br.x) <= br.halfWidth + 3) return 'CANAL BRIDGE CROSSING';
+      }
+      return 'CENTRAL URBAN CANAL';
+    }
+    if (Math.abs(x) > 155) return x < 0 ? 'WEST TIMBER SUBURB' : 'EAST GARDEN VILLAGE';
+    if (z < -70) return Math.abs(x) < 42 ? 'MUNICIPAL TOWER PLAZA' : 'NORTH DOWNTOWN BLOCKS';
+    if (z > 70) return Math.abs(x) < 42 ? 'UNION BAZAAR PAVILION' : 'SOUTH FREIGHT & SHOPHOUSES';
+    return 'DOWNTOWN URBAN BOULEVARD';
+  }
+  if (mapId === 'highland_village') {
+    if (Math.abs(x - sampleHighlandRiverCenterX(z)) < 14) {
+      for (const bz of HIGHLAND_VILLAGE_BRIDGE_ZS) {
+        if (Math.abs(z - bz) < 10) return 'BAMBOO VILLAGE BRIDGE';
+      }
+      return 'HIGHLAND TRIBUTARY STREAM';
+    }
+    if (Math.hypot(x - 128, z + 72) < 42) return 'MONASTERY BRICK COURTYARD';
+    if (Math.hypot(x - 22, z + 18) < 40) return 'CENTRAL BRICK BAZAAR';
+    if (Math.hypot(x + 110, z + 95) < 46) return 'NORTH STILT HAMLET';
+    if (Math.hypot(x - 105, z - 95) < 48) return 'SOUTH WATERFRONT VILLAGE';
+    if (Math.hypot(x + 118, z - 105) < 46) return 'FARM & TIMBER COMPOUND';
+    if (Math.hypot(x - 98, z - 155) < 48) return 'TERRACED RICE PADDIES';
+    return 'SHAN HIGHLAND MEADOWS';
+  }
+  return sampleRegionName(x, z);
 }

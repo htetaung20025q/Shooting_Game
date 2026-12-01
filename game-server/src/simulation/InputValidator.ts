@@ -1,6 +1,13 @@
 import { z } from 'zod';
 import { clampNumber } from '../../../shared/terrainMath.js';
-import type { ClientFireCommand, ClientInputCommand, ClientReloadCommand } from '../../../shared/multiplayerTypes.js';
+import type {
+  ClientFireCommand,
+  ClientInputCommand,
+  ClientReloadCommand,
+  ClientTankFireCommand,
+  ClientVehicleDriveCommand,
+  ClientVehicleInteractCommand,
+} from '../../../shared/multiplayerTypes.js';
 import { ALL_SHARED_WEAPON_IDS, type SharedWeaponId } from '../../../shared/weaponSpecs.js';
 
 const WeaponIdEnum = z.enum(ALL_SHARED_WEAPON_IDS as [SharedWeaponId, ...SharedWeaponId[]]);
@@ -41,6 +48,30 @@ const LoadoutUpdateSchema = z.object({
   primaryId: WeaponIdEnum,
   secondaryId: WeaponIdEnum,
   heavyId: WeaponIdEnum,
+});
+
+const VehicleInteractSchema = z.object({
+  vehicleId: z.string().min(1).max(64).optional(),
+});
+
+const VehicleDriveSchema = z.object({
+  seq: z.number().int().min(0).max(2_000_000_000),
+  dt: z.number().finite().min(0.001).max(0.25),
+  throttle: z.number().finite().min(-1.5).max(1.5),
+  steer: z.number().finite().min(-1.5).max(1.5),
+  strafe: z.number().finite().min(-1.5).max(1.5).optional(),
+  ascend: z.boolean().optional(),
+  descend: z.boolean().optional(),
+  boost: z.boolean().optional(),
+  handbrake: z.boolean(),
+  turretYaw: z.number().finite().min(-1000).max(1000),
+  cannonPitch: z.number().finite().min(-Math.PI).max(Math.PI),
+});
+
+const TankFireSchema = z.object({
+  shotId: z.string().min(4).max(64),
+  turretYaw: z.number().finite().min(-1000).max(1000),
+  cannonPitch: z.number().finite().min(-Math.PI).max(Math.PI),
 });
 
 export class InputValidator {
@@ -110,5 +141,52 @@ export class InputValidator {
     const parsed = LoadoutUpdateSchema.safeParse(raw);
     if (!parsed.success) return { ok: false };
     return { ok: true, ...parsed.data };
+  }
+
+  public validateVehicleInteract(
+    raw: unknown
+  ): { ok: true; cmd: ClientVehicleInteractCommand } | { ok: false } {
+    const parsed = VehicleInteractSchema.safeParse(raw ?? {});
+    if (!parsed.success) return { ok: false };
+    return { ok: true, cmd: parsed.data };
+  }
+
+  public validateVehicleDrive(
+    raw: unknown
+  ): { ok: true; cmd: ClientVehicleDriveCommand } | { ok: false } {
+    const parsed = VehicleDriveSchema.safeParse(raw);
+    if (!parsed.success) return { ok: false };
+    const d = parsed.data;
+    return {
+      ok: true,
+      cmd: {
+        seq: d.seq,
+        dt: clampNumber(d.dt, 0.004, 0.08),
+        throttle: clampNumber(d.throttle, -1, 1),
+        steer: clampNumber(d.steer, -1, 1),
+        strafe: clampNumber(d.strafe ?? 0, -1, 1),
+        ascend: Boolean(d.ascend),
+        descend: Boolean(d.descend),
+        boost: Boolean(d.boost),
+        handbrake: d.handbrake,
+        turretYaw: d.turretYaw,
+        cannonPitch: clampNumber(d.cannonPitch, -0.95, 0.48),
+      },
+    };
+  }
+
+  public validateTankFire(
+    raw: unknown
+  ): { ok: true; cmd: ClientTankFireCommand } | { ok: false } {
+    const parsed = TankFireSchema.safeParse(raw);
+    if (!parsed.success) return { ok: false };
+    return {
+      ok: true,
+      cmd: {
+        shotId: parsed.data.shotId,
+        turretYaw: parsed.data.turretYaw,
+        cannonPitch: clampNumber(parsed.data.cannonPitch, -0.95, 0.48),
+      },
+    };
   }
 }

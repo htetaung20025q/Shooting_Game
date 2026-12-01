@@ -1,5 +1,11 @@
 import React, { useEffect, useRef } from 'react';
 import { Maximize2 } from 'lucide-react';
+import type { MultiplayerMapId } from '../../../../shared/multiplayerTypes';
+import {
+  CITY_DISTRICT_BRIDGES,
+  HIGHLAND_VILLAGE_BRIDGE_ZS,
+  sampleHighlandRiverCenterX,
+} from '../../../../shared/terrainMath';
 import type {
   GameModeId,
   LanguageMode,
@@ -18,6 +24,7 @@ import { tCompact } from '../../i18n/localization';
 
 interface MinimapCanvasProps {
   readonly mode?: GameModeId;
+  readonly mapId?: MultiplayerMapId | 'bago_open_world';
   readonly playerX: number;
   readonly playerZ: number;
   readonly playerYaw: number;
@@ -53,6 +60,7 @@ function drawChevronHead(
 
 export const MinimapCanvas: React.FC<MinimapCanvasProps> = ({
   mode,
+  mapId,
   playerX,
   playerZ,
   playerYaw,
@@ -66,6 +74,7 @@ export const MinimapCanvas: React.FC<MinimapCanvasProps> = ({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const propsRef = useRef({
     mode,
+    mapId,
     playerX,
     playerZ,
     playerYaw,
@@ -76,6 +85,7 @@ export const MinimapCanvas: React.FC<MinimapCanvasProps> = ({
   });
   propsRef.current = {
     mode,
+    mapId,
     playerX,
     playerZ,
     playerYaw,
@@ -115,6 +125,7 @@ export const MinimapCanvas: React.FC<MinimapCanvasProps> = ({
 
       const {
         mode: currentMode,
+        mapId: currentMapId,
         playerX: px,
         playerZ: pz,
         playerYaw: pyaw,
@@ -124,6 +135,7 @@ export const MinimapCanvas: React.FC<MinimapCanvasProps> = ({
         compact: isCompact,
       } = propsRef.current;
 
+      const is640Arena = currentMapId === 'city_district' || currentMapId === 'highland_village';
       const size = canvas.width;
       const half = size * 0.5;
       const metersToPx =
@@ -131,9 +143,13 @@ export const MinimapCanvas: React.FC<MinimapCanvasProps> = ({
           ? isCompact
             ? 0.34
             : 0.62
-          : isCompact
-            ? 0.58
-            : 1.05;
+          : is640Arena
+            ? isCompact
+              ? 0.44
+              : 0.78
+            : isCompact
+              ? 0.58
+              : 1.05;
 
       ctx.clearRect(0, 0, size, size);
       ctx.fillStyle = colBg;
@@ -200,6 +216,69 @@ export const MinimapCanvas: React.FC<MinimapCanvasProps> = ({
           const bh = Math.max(3, br.halfWidth * 2 * metersToPx);
           ctx.fillRect(-bw * 0.5, -bh * 0.5, bw, bh);
           ctx.restore();
+        }
+      } else if (currentMapId === 'city_district') {
+        // City Avenues & Downtown Grid
+        ctx.fillStyle = colBorder;
+        const [nwx, nwz] = toRadar(-178, -99);
+        ctx.fillRect(nwx, nwz, 356 * metersToPx, 15 * metersToPx);
+        const [swx, swz] = toRadar(-178, 84);
+        ctx.fillRect(swx, swz, 356 * metersToPx, 15 * metersToPx);
+        const [wwx, wwz] = toRadar(-80, -145);
+        ctx.fillRect(wwx, wwz, 16 * metersToPx, 290 * metersToPx);
+        const [ewx, ewz] = toRadar(64, -145);
+        ctx.fillRect(ewx, ewz, 16 * metersToPx, 290 * metersToPx);
+
+        // East-West Canal
+        ctx.fillStyle = colWater;
+        const [cx, cz] = toRadar(-280, -11.5);
+        ctx.fillRect(cx, cz, 560 * metersToPx, 23 * metersToPx);
+
+        // 3 Urban Canal Bridges
+        ctx.fillStyle = colBridge;
+        for (const br of CITY_DISTRICT_BRIDGES) {
+          const [bx, bz] = toRadar(br.x - br.halfWidth, br.z - br.halfLength);
+          ctx.fillRect(bx, bz, br.halfWidth * 2 * metersToPx, br.halfLength * 2 * metersToPx);
+        }
+
+        // Major City Blocks & Suburbs
+        ctx.strokeStyle = colBorder;
+        ctx.lineWidth = 1;
+        for (const [bx, bz, bw, bd] of [
+          [-11, -132, 22, 16], [-11, 116, 22, 16],
+          [-42, -55, 16, 14], [26, -55, 16, 14],
+          [-42, 41, 16, 14], [26, 41, 16, 14],
+          [-215, -45, 36, 95], [179, -45, 36, 95],
+        ] as const) {
+          const [rx, rz] = toRadar(bx, bz);
+          ctx.strokeRect(rx, rz, bw * metersToPx, bd * metersToPx);
+        }
+      } else if (currentMapId === 'highland_village') {
+        ctx.fillStyle = colForest;
+        for (const [vx, vz, rad] of [
+          [-110, -95, 36], [22, -18, 30], [128, -72, 28], [105, 95, 34], [-118, 105, 32],
+        ] as const) {
+          const [rx, rz] = toRadar(vx, vz);
+          ctx.beginPath();
+          ctx.arc(rx, rz, rad * metersToPx, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.strokeStyle = colWater;
+        ctx.lineWidth = 16 * metersToPx;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        for (let z = -290; z <= 290; z += 18) {
+          const [rx, rz] = toRadar(sampleHighlandRiverCenterX(z), z);
+          if (z === -290) ctx.moveTo(rx, rz);
+          else ctx.lineTo(rx, rz);
+        }
+        ctx.stroke();
+
+        ctx.fillStyle = colBridge;
+        for (const bz of HIGHLAND_VILLAGE_BRIDGE_ZS) {
+          const bx = sampleHighlandRiverCenterX(bz);
+          const [rx, rz] = toRadar(bx - 11.2, bz - 3.1);
+          ctx.fillRect(rx, rz, 22.4 * metersToPx, 6.2 * metersToPx);
         }
       } else {
         // 1. Forest Sector Contours

@@ -1,5 +1,5 @@
 import { Schema, type } from '@colyseus/schema';
-import type { PlayerStance, TeamSide } from '../../../shared/multiplayerTypes.js';
+import { HEAL_CONSTANTS, type PlayerStance, type TeamSide } from '../../../shared/multiplayerTypes.js';
 import type { SharedWeaponId } from '../../../shared/weaponSpecs.js';
 
 export class PlayerState extends Schema {
@@ -8,6 +8,7 @@ export class PlayerState extends Schema {
   @type('string') public callsign = 'OPERATOR';
   @type('string') public team: TeamSide = 'EAO';
   @type('boolean') public isHost = false;
+  @type('boolean') public isBot = false;
   @type('boolean') public ready = false;
   @type('boolean') public connected = true;
   @type('boolean') public alive = true;
@@ -31,6 +32,11 @@ export class PlayerState extends Schema {
   @type('uint16') public ammoInMag = 35;
   @type('uint16') public ammoReserve = 175;
   @type('boolean') public isReloading = false;
+  @type('uint8') public medkits: number = HEAL_CONSTANTS.STARTING_MEDKITS;
+  @type('boolean') public isHealing = false;
+  @type('float32') public healProgress = 0;
+  @type('string') public vehicleId = '';
+  @type('int8') public seatIndex = -1;
   @type('float32') public spawnProtectSec = 0;
   @type('float32') public respawnTimerSec = 0;
 

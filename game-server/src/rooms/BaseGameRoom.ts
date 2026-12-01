@@ -56,6 +56,7 @@ const SelectTeamSchema = z.object({
 const UpdateConfigSchema = z.object({
   matchDurationSec: z.number().int().min(120).max(1200).optional(),
   scoreLimit: z.number().int().min(3).max(150).optional(),
+  mapId: z.enum(['sector_zero', 'city_district', 'highland_village']).optional(),
 });
 
 const RoomAuthOptionsSchema = z.object({
@@ -86,6 +87,10 @@ export interface CombatTickHooks {
   onPlayerInput?(player: PlayerState, rawMessage: unknown): void;
   onPlayerFire?(player: PlayerState, rawMessage: unknown): void;
   onPlayerReload?(player: PlayerState, rawMessage: unknown): void;
+  onVehicleInteract?(player: PlayerState, rawMessage: unknown): void;
+  onVehicleDrive?(player: PlayerState, rawMessage: unknown): void;
+  onTankFire?(player: PlayerState, rawMessage: unknown): void;
+  onPlayerHeal?(player: PlayerState): void;
   onPlayerJoinCombatSetup?(player: PlayerState): void;
 }
 
@@ -122,6 +127,7 @@ export abstract class BaseGameRoom extends Room<GameState, { mode: MultiplayerMo
     const state = new GameState();
     state.roomId = grant.dbRoomId;
     state.mode = grant.mode;
+    state.mapId = grant.config.mapId;
     state.status = 'LOBBY';
     state.hostPlayerId = grant.hostPlayerId;
     state.maxPlayers = this.maxClients;
@@ -144,6 +150,7 @@ export abstract class BaseGameRoom extends Room<GameState, { mode: MultiplayerMo
           this.broadcast('match:started', {
             matchId,
             mode: this.state.mode,
+            mapId: this.state.mapId,
             durationSec: this.state.matchDurationSec,
             scoreLimit: this.state.scoreLimit,
           });
@@ -161,6 +168,7 @@ export abstract class BaseGameRoom extends Room<GameState, { mode: MultiplayerMo
         targetClient?.send(type, message);
       },
     });
+    this.simulation.setMapId(this.state.mapId);
 
     this.combatHooks = {
       onPlayerJoinCombatSetup: (player) => this.simulation.onPlayerJoined(player),
@@ -169,6 +177,10 @@ export abstract class BaseGameRoom extends Room<GameState, { mode: MultiplayerMo
       onPlayerInput: (player, raw) => this.simulation.handleMoveInput(player, raw),
       onPlayerFire: (player, raw) => this.simulation.handleFire(this.state, player, raw),
       onPlayerReload: (player, raw) => this.simulation.handleReload(player, raw),
+      onVehicleInteract: (player, raw) => this.simulation.handleVehicleInteract(this.state, player, raw),
+      onVehicleDrive: (player, raw) => this.simulation.handleVehicleDrive(this.state, player, raw),
+      onTankFire: (player, raw) => this.simulation.handleTankFire(this.state, player, raw),
+      onPlayerHeal: (player) => this.simulation.handleStartHeal(this.state, player),
     };
 
     this.registerLobbyAndCombatHandlers();
@@ -225,7 +237,17 @@ export abstract class BaseGameRoom extends Room<GameState, { mode: MultiplayerMo
         throw new Error('Cannot join match after it has already started');
       }
       if (this.state.players.size >= this.state.maxPlayers) {
-        throw new Error(`Room capacity exceeded (${this.state.maxPlayers} max)`);
+        // Allow real challengers to replace a practice bot automatically if room has a test bot
+        let evictedBotId: string | null = null;
+        this.state.players.forEach((p) => {
+          if (p.isBot && !evictedBotId) evictedBotId = p.playerId;
+        });
+        if (evictedBotId) {
+          this.state.players.delete(evictedBotId);
+          this.simulation.onPlayerRemoved(evictedBotId);
+        } else {
+          throw new Error(`Room capacity exceeded (${this.state.maxPlayers} max)`);
+        }
       }
     }
 
@@ -344,7 +366,7 @@ export abstract class BaseGameRoom extends Room<GameState, { mode: MultiplayerMo
     }
 
     this.services.reconnectionManager.releaseSession(playerId, this.roomId, client.sessionId);
-    this.simulation.onPlayerRemoved(playerId);
+    this.simulation.onPlayerRemoved(playerId, this.state);
     this.state.players.delete(playerId);
 
     if (this.state.status === 'COUNTDOWN') {
@@ -400,6 +422,27 @@ export abstract class BaseGameRoom extends Room<GameState, { mode: MultiplayerMo
       const player = this.resolveConnectedPlayer(client);
       if (!parsed.success || !player) return;
 
+      // In 1v1 with a practice bot, automatically swap the bot to the vacated opposite side
+      let swappedBot: PlayerState | null = null;
+      if (this.state.mode === 'DUEL_1V1') {
+        this.state.players.forEach((p) => {
+          if (p.isBot && p.team === parsed.data.team) {
+            swappedBot = p;
+          }
+        });
+      }
+
+      if (swappedBot) {
+        const botRef = swappedBot as PlayerState;
+        const oldTeam = player.team as TeamSide;
+        player.team = parsed.data.team;
+        player.ready = false;
+        botRef.team = oldTeam;
+        this.matchController.spawnPlayerAtTeamPoint(player, false);
+        this.matchController.spawnPlayerAtTeamPoint(botRef, false);
+        return;
+      }
+
       const allowed = TeamBalancer.canSwitchTeam(
         this.state.mode as MultiplayerMode,
         player.team as TeamSide,
@@ -416,6 +459,65 @@ export abstract class BaseGameRoom extends Room<GameState, { mode: MultiplayerMo
       this.matchController.spawnPlayerAtTeamPoint(player, false);
     });
 
+    this.onMessage('lobby:add_test_bot', (client) => {
+      if (this.state.status !== 'LOBBY') return;
+      const player = this.resolveConnectedPlayer(client);
+      if (!player || player.playerId !== this.state.hostPlayerId) {
+        client.send('room:error', { message: 'Only host can add a test enemy' });
+        return;
+      }
+      let existingBot = false;
+      this.state.players.forEach((p) => {
+        if (p.isBot) existingBot = true;
+      });
+      if (existingBot) return;
+
+      const hostOpposite: TeamSide = player.team === 'TATMADAW' ? 'EAO' : 'TATMADAW';
+      const botTeam = TeamBalancer.pickInitialTeam(
+        this.state.mode as MultiplayerMode,
+        this.matchController.getTeamCounts(),
+        hostOpposite
+      );
+      if (!botTeam) {
+        client.send('room:error', { message: 'Room is already full' });
+        return;
+      }
+
+      const bot = new PlayerState();
+      bot.playerId = 'bot_rival_01';
+      bot.sessionId = 'bot_session_01';
+      bot.callsign = 'BOT-RIVAL-01';
+      bot.team = botTeam;
+      bot.isHost = false;
+      bot.isBot = true;
+      bot.ready = true;
+      bot.connected = true;
+      bot.alive = true;
+      bot.hp = 100;
+      bot.maxHp = 100;
+
+      this.matchController.spawnPlayerAtTeamPoint(bot, false);
+      this.simulation.onPlayerJoined(bot);
+      this.state.players.set(bot.playerId, bot);
+    });
+
+    this.onMessage('lobby:remove_test_bot', (client) => {
+      if (this.state.status !== 'LOBBY') return;
+      const player = this.resolveConnectedPlayer(client);
+      if (!player || player.playerId !== this.state.hostPlayerId) {
+        client.send('room:error', { message: 'Only host can remove the test enemy' });
+        return;
+      }
+      const botIds: string[] = [];
+      this.state.players.forEach((p) => {
+        if (p.isBot) botIds.push(p.playerId);
+      });
+      for (const id of botIds) {
+        this.state.players.delete(id);
+        this.simulation.onPlayerRemoved(id);
+      }
+    });
+
     this.onMessage('lobby:update_config', async (client, raw) => {
       const parsed = UpdateConfigSchema.safeParse(raw);
       const player = this.resolveConnectedPlayer(client);
@@ -424,6 +526,8 @@ export abstract class BaseGameRoom extends Room<GameState, { mode: MultiplayerMo
       const result = await this.matchController.updateConfig(player.playerId, parsed.data);
       if (!result.ok) {
         client.send('room:error', { message: result.reason });
+      } else if (parsed.data.mapId) {
+        this.simulation.setMapId(this.state.mapId);
       }
     });
 
@@ -488,6 +592,36 @@ export abstract class BaseGameRoom extends Room<GameState, { mode: MultiplayerMo
       const player = this.resolveConnectedPlayer(client);
       if (!player || this.state.status !== 'IN_PROGRESS') return;
       this.combatHooks.onPlayerReload?.(player, raw);
+    });
+
+    this.onMessage('combat:heal', (client) => {
+      const player = this.resolveConnectedPlayer(client);
+      if (!player || this.state.status !== 'IN_PROGRESS') return;
+      this.combatHooks.onPlayerHeal?.(player);
+    });
+
+    this.onMessage('vehicle:interact', (client, raw) => {
+      const player = this.resolveConnectedPlayer(client);
+      if (!player || this.state.status !== 'IN_PROGRESS') return;
+      this.combatHooks.onVehicleInteract?.(player, raw);
+    });
+
+    this.onMessage('vehicle:drive', (client, raw) => {
+      const player = this.resolveConnectedPlayer(client);
+      if (!player || this.state.status !== 'IN_PROGRESS') return;
+      this.combatHooks.onVehicleDrive?.(player, raw);
+    });
+
+    this.onMessage('vehicle:tank_fire', (client, raw) => {
+      const player = this.resolveConnectedPlayer(client);
+      if (!player || this.state.status !== 'IN_PROGRESS') return;
+      this.combatHooks.onTankFire?.(player, raw);
+    });
+
+    this.onMessage('vehicle:heli_fire', (client, raw) => {
+      const player = this.resolveConnectedPlayer(client);
+      if (!player || this.state.status !== 'IN_PROGRESS') return;
+      this.combatHooks.onTankFire?.(player, raw);
     });
 
     this.onMessage('*', (client, type) => {

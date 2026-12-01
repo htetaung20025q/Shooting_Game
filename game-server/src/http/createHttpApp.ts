@@ -8,6 +8,7 @@ import { RoomAccessError, type RoomManager } from '../services/RoomManager.js';
 
 const CreateRoomBodySchema = z.object({
   mode: z.enum(['DUEL_1V1', 'TEAM_5V5']),
+  mapId: z.enum(['sector_zero', 'city_district', 'highland_village']).optional(),
   matchDurationSec: z.number().int().min(120).max(1200).optional(),
   scoreLimit: z.number().int().min(3).max(150).optional(),
   preferredTeam: z.enum(['TATMADAW', 'EAO']).optional(),
@@ -74,6 +75,7 @@ export function createHttpApp(deps: HttpAppDeps): Express {
       }
 
       const created = await deps.roomManager.createPrivateRoom(player, parsed.data.mode, {
+        mapId: parsed.data.mapId,
         matchDurationSec: parsed.data.matchDurationSec,
         scoreLimit: parsed.data.scoreLimit,
         preferredTeam: parsed.data.preferredTeam,

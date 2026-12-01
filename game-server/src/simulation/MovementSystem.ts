@@ -1,12 +1,14 @@
-import { buildSectorZeroServerColliders, type ColliderBoxSpec } from '../../../shared/mapLayout.js';
+import { buildMapServerColliders, type ColliderBoxSpec } from '../../../shared/mapLayout.js';
 import {
   clampNumber,
-  sampleTerrainHeight,
-  sampleWalkableSurfaceHeight,
+  getMapBoundsHalf,
+  sampleMapTerrainHeight,
+  sampleMapWalkableHeight,
 } from '../../../shared/terrainMath.js';
 import {
   SIMULATION_CONSTANTS,
   type ClientInputCommand,
+  type MultiplayerMapId,
 } from '../../../shared/multiplayerTypes.js';
 import type { PlayerState } from '../state/PlayerState.js';
 
@@ -18,11 +20,22 @@ interface RuntimeMoveState {
 
 /**
  * Authoritative 30 Hz kinematic player movement simulation mirroring `FPSController.ts`
- * speeds, gravity, stance heights, terrain/bridge surfaces, and Sector Zero static box colliders.
+ * speeds, gravity, stance heights, terrain/bridge surfaces, and map-specific static box colliders.
  */
 export class MovementSystem {
-  private readonly colliders: readonly ColliderBoxSpec[] = buildSectorZeroServerColliders();
+  private mapId: MultiplayerMapId = 'sector_zero';
+  private colliders: readonly ColliderBoxSpec[] = buildMapServerColliders('sector_zero');
   private readonly runtime = new Map<string, RuntimeMoveState>();
+
+  public setMapId(mapId: MultiplayerMapId): void {
+    if (this.mapId === mapId) return;
+    this.mapId = mapId;
+    this.colliders = buildMapServerColliders(mapId);
+  }
+
+  public getMapId(): MultiplayerMapId {
+    return this.mapId;
+  }
 
   public getWorldColliders(): readonly ColliderBoxSpec[] {
     return this.colliders;
@@ -150,9 +163,10 @@ export class MovementSystem {
       rt.grounded = false;
     }
 
-    // 4. Integrate & Resolve World Colliders + Valley Bounds
-    let nextX = clampNumber(player.x + vx * dt, -SIMULATION_CONSTANTS.WORLD_BOUNDS_HALF, SIMULATION_CONSTANTS.WORLD_BOUNDS_HALF);
-    let nextZ = clampNumber(player.z + vz * dt, -SIMULATION_CONSTANTS.WORLD_BOUNDS_HALF, SIMULATION_CONSTANTS.WORLD_BOUNDS_HALF);
+    // 4. Integrate & Resolve World Colliders + Map Bounds
+    const boundsHalf = getMapBoundsHalf(this.mapId);
+    let nextX = clampNumber(player.x + vx * dt, -boundsHalf, boundsHalf);
+    let nextZ = clampNumber(player.z + vz * dt, -boundsHalf, boundsHalf);
     let nextY = player.y + vy * dt;
 
     const playerHeight = wantsCrouch
@@ -161,8 +175,8 @@ export class MovementSystem {
     const radius = SIMULATION_CONSTANTS.PLAYER_CAPSULE_RADIUS;
 
     let floorY = Math.max(
-      sampleTerrainHeight(nextX, nextZ),
-      sampleWalkableSurfaceHeight(nextX, nextZ)
+      sampleMapTerrainHeight(this.mapId, nextX, nextZ),
+      sampleMapWalkableHeight(this.mapId, nextX, nextZ)
     );
 
     for (const col of this.colliders) {

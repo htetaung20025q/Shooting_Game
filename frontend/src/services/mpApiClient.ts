@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import {
   SIMULATION_CONSTANTS,
+  type MultiplayerMapId,
   type MultiplayerMode,
   type PlayerMatchHistoryItem,
   type PlayerStatisticsRecord,
@@ -30,7 +31,7 @@ const CreatePrivateRoomResponseSchema = z.object({
     mode: z.enum(['DUEL_1V1', 'TEAM_5V5']),
     matchDurationSec: z.number().int(),
     scoreLimit: z.number().int(),
-    mapId: z.literal('sector_zero'),
+    mapId: z.enum(['sector_zero', 'city_district', 'highland_village']).default('sector_zero'),
   }),
   roomEntryToken: z.string(),
   reservation: ReservationSchema,
@@ -103,7 +104,11 @@ function resolveMpApiBase(): string {
   return mpBase;
 }
 
-async function mpRequest<T>(path: string, schema: z.ZodType<T>, init: RequestInit): Promise<T> {
+async function mpRequest<T>(
+  path: string,
+  schema: z.ZodType<T, z.ZodTypeDef, unknown>,
+  init: RequestInit
+): Promise<T> {
   const token = apiClient.getAccessToken();
   if (!token) {
     throw new Error('Authentication required before accessing private multiplayer rooms');
@@ -132,6 +137,7 @@ async function mpRequest<T>(path: string, schema: z.ZodType<T>, init: RequestIni
 export const mpApiClient = {
   createPrivateRoom: async (params: {
     mode: MultiplayerMode;
+    mapId?: MultiplayerMapId;
     matchDurationSec?: number;
     scoreLimit?: number;
     preferredTeam?: TeamSide;
@@ -144,6 +150,7 @@ export const mpApiClient = {
       method: 'POST',
       body: JSON.stringify({
         mode: params.mode,
+        mapId: params.mapId,
         matchDurationSec: params.matchDurationSec ?? SIMULATION_CONSTANTS.DEFAULT_MATCH_DURATION_SEC,
         scoreLimit: params.scoreLimit ?? defaultScore,
         preferredTeam: params.preferredTeam,

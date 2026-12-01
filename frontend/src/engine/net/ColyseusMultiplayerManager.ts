@@ -1,10 +1,13 @@
 import { Client as ColyseusClient, type Room as ColyseusRoom } from 'colyseus.js';
 import * as THREE from 'three';
 import {
+  HEAL_CONSTANTS,
   SIMULATION_CONSTANTS,
   type ClientInputCommand,
+  type MultiplayerMapId,
   type MultiplayerMode,
   type RoomLifecycleStatus,
+  type SharedVehicleTypeId,
   type TeamSide,
 } from '../../../../shared/multiplayerTypes';
 import { SHARED_WEAPON_SPECS, type SharedWeaponId } from '../../../../shared/weaponSpecs';
@@ -18,6 +21,7 @@ import type {
 import { OperatorRigVisual } from '../combat/OperatorRigVisual';
 import { ObjectPool } from '../core/ObjectPool';
 import type { AssetRegistry } from '../renderer/AssetRegistry';
+import type { VehicleManager } from '../vehicle/VehicleManager';
 import { WEAPON_REGISTRY } from '../weapons/WeaponRegistry';
 import {
   createClientKinematicReplayStep,
@@ -35,6 +39,7 @@ export interface ColyseusPlayerSchemaLike {
   callsign: string;
   team: TeamSide;
   isHost: boolean;
+  isBot?: boolean;
   ready: boolean;
   connected: boolean;
   alive: boolean;
@@ -54,6 +59,11 @@ export interface ColyseusPlayerSchemaLike {
   ammoInMag: number;
   ammoReserve: number;
   isReloading: boolean;
+  medkits?: number;
+  isHealing?: boolean;
+  healProgress?: number;
+  vehicleId?: string;
+  seatIndex?: number;
   spawnProtectSec: number;
   respawnTimerSec: number;
   kills: number;
@@ -65,9 +75,34 @@ export interface ColyseusPlayerSchemaLike {
   pingMs: number;
 }
 
+export interface ColyseusVehicleSchemaLike {
+  vehicleId: string;
+  typeId: SharedVehicleTypeId;
+  initialTeam: TeamSide;
+  occupyingTeam: '' | TeamSide;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  pitchRad: number;
+  rollRad: number;
+  speedMps: number;
+  rotorRpm?: number;
+  turretYaw: number;
+  cannonPitch: number;
+  hp: number;
+  maxHp: number;
+  destroyed: boolean;
+  respawnTimerSec: number;
+  cannonCooldownSec: number;
+  driverPlayerId: string;
+  occupantIds?: { length: number; [idx: number]: string; forEach?: (cb: (val: string) => void) => void };
+}
+
 export interface ColyseusGameStateLike {
   roomId: string;
   mode: MultiplayerMode;
+  mapId?: MultiplayerMapId;
   status: RoomLifecycleStatus;
   hostPlayerId: string;
   maxPlayers: number;
@@ -81,6 +116,7 @@ export interface ColyseusGameStateLike {
   winnerPlayerId: string;
   serverTick: number;
   players: Map<string, ColyseusPlayerSchemaLike>;
+  vehicles?: Map<string, ColyseusVehicleSchemaLike>;
 }
 
 export interface PrivateLobbyPlayerView {
@@ -88,6 +124,7 @@ export interface PrivateLobbyPlayerView {
   readonly callsign: string;
   readonly team: TeamSide;
   readonly isHost: boolean;
+  readonly isBot?: boolean;
   readonly ready: boolean;
   readonly connected: boolean;
   readonly kills: number;
@@ -103,6 +140,7 @@ export interface PrivateLobbySnapshot {
   readonly dbRoomId: string;
   readonly roomCode: string | null;
   readonly mode: MultiplayerMode;
+  readonly mapId: MultiplayerMapId;
   readonly status: RoomLifecycleStatus;
   readonly hostPlayerId: string;
   readonly selfPlayerId: string;
@@ -124,6 +162,7 @@ export interface ColyseusCallbacks {
   onMatchCountdown: (seconds: number) => void;
   onMatchStarted: (payload: {
     mode: MultiplayerMode;
+    mapId: MultiplayerMapId;
     localTeam: TeamSide;
     spawnX: number;
     spawnY: number;
@@ -141,6 +180,11 @@ export interface ColyseusCallbacks {
     ammoInMag: number;
     ammoReserve: number;
     isReloading: boolean;
+    medkits: number;
+    isHealing: boolean;
+    healProgress: number;
+    vehicleId: string;
+    seatIndex: number;
     tatmadawScore: number;
     eaoScore: number;
     matchTimerSec: number;
@@ -150,6 +194,21 @@ export interface ColyseusCallbacks {
     headshots: number;
     score: number;
   }) => void;
+  onTankShotFx?: (fx: {
+    eventId: number;
+    attackerId: string;
+    vehicleId: string;
+    weaponId?: 'tank_cannon' | 'heli_cannon';
+    team: TeamSide;
+    origin: THREE.Vector3;
+    endPoint: THREE.Vector3;
+  }) => void;
+  onVehicleDestroyedFx?: (fx: {
+    eventId: number;
+    vehicleId: string;
+    pos: THREE.Vector3;
+  }) => void;
+  onHealCompleted?: (pkt: { hp: number; medkits: number; eventId: number }) => void;
   onRemoteShotFx: (fx: {
     eventId: number;
     attackerId: string;
@@ -184,6 +243,8 @@ interface RemoteVisualSlot {
   readonly poseScratch: InterpolatedEntityPose;
   wasAlive: boolean;
   equippedWeaponId: WeaponId;
+  vehicleId: string;
+  seatIndex: number;
 }
 
 /**
@@ -231,6 +292,7 @@ export function buildLobbySnapshotFromSchema(
       dbRoomId: '',
       roomCode: null,
       mode: 'DUEL_1V1',
+      mapId: 'sector_zero',
       status: 'LOBBY',
       hostPlayerId: '',
       selfPlayerId: '',
@@ -255,6 +317,7 @@ export function buildLobbySnapshotFromSchema(
       callsign: p.callsign ?? 'OPERATOR',
       team: p.team ?? 'TATMADAW',
       isHost: Boolean(p.isHost),
+      isBot: Boolean(p.isBot),
       ready: Boolean(p.ready),
       connected: p.connected ?? true,
       kills: Number.isFinite(p.kills) ? p.kills : 0,
@@ -280,6 +343,7 @@ export function buildLobbySnapshotFromSchema(
     dbRoomId: meta.dbRoomId,
     roomCode: meta.roomCode,
     mode: state.mode ?? 'DUEL_1V1',
+    mapId: state.mapId ?? 'sector_zero',
     status: state.status ?? 'LOBBY',
     hostPlayerId: state.hostPlayerId ?? '',
     selfPlayerId: meta.selfPlayerId,
@@ -301,7 +365,7 @@ export function buildLobbySnapshotFromSchema(
 
 export function formatLobbySnapshotHash(snap: PrivateLobbySnapshot): string {
   const safeCountdown = Number.isFinite(snap.countdownSec) ? snap.countdownSec : 0;
-  return `${snap.inRoom}|${snap.status}|${snap.roomCode}|${safeCountdown.toFixed(1)}|${snap.tatmadawScore}|${snap.eaoScore}|${snap.scoreLimit}|${snap.matchDurationSec}|${snap.lastError}|${snap.players.map((p) => `${p.playerId}:${p.team}:${p.ready}:${p.connected}:${p.kills}`).join(',')}`;
+  return `${snap.inRoom}|${snap.status}|${snap.roomCode}|${snap.mapId}|${safeCountdown.toFixed(1)}|${snap.tatmadawScore}|${snap.eaoScore}|${snap.scoreLimit}|${snap.matchDurationSec}|${snap.lastError}|${snap.players.map((p) => `${p.playerId}:${p.team}:${p.ready}:${p.connected}:${p.kills}`).join(',')}`;
 }
 
 export class ColyseusMultiplayerManager {
@@ -342,11 +406,18 @@ export class ColyseusMultiplayerManager {
   private readonly tmpVecB = new THREE.Vector3();
   private readonly tmpVecC = new THREE.Vector3();
 
+  private vehicleManager: VehicleManager | null = null;
+  private driveSeq = 0;
+
   public constructor(
     private readonly assets: AssetRegistry,
     private readonly sceneRoot: THREE.Group,
     private readonly callbacks: ColyseusCallbacks
   ) {}
+
+  public setVehicleManager(vm: VehicleManager | null): void {
+    this.vehicleManager = vm;
+  }
 
   public setInterpolationBufferMs(ms: number): void {
     this.interpBufferMs = Math.max(35, Math.min(250, ms));
@@ -469,7 +540,7 @@ export class ColyseusMultiplayerManager {
 
     room.onMessage(
       'match:started',
-      (pkt: { mode: MultiplayerMode; durationSec: number; scoreLimit: number }) => {
+      (pkt: { mode: MultiplayerMode; mapId?: MultiplayerMapId; durationSec: number; scoreLimit: number }) => {
         this.reconciliation.clear();
         this.lastSelfAlive = true;
         const self = room.state.players?.get(this.selfPlayerId);
@@ -477,6 +548,7 @@ export class ColyseusMultiplayerManager {
           this.selfTeam = self.team;
           this.callbacks.onMatchStarted({
             mode: pkt.mode,
+            mapId: pkt.mapId ?? room.state.mapId ?? 'sector_zero',
             localTeam: self.team,
             spawnX: self.x,
             spawnY: self.y,
@@ -583,7 +655,14 @@ export class ColyseusMultiplayerManager {
         headshot: boolean;
       }) => {
         if (!this.eventDedup.markAndCheckNew(pkt.eventId)) return;
-        const weaponName = WEAPON_REGISTRY[pkt.weaponId]?.name ?? pkt.weaponId;
+        const weaponName =
+          pkt.weaponId === ('tank_cannon' as string)
+            ? '105MM TANK CANNON'
+            : pkt.weaponId === ('heli_cannon' as string)
+              ? '20MM HELI AUTOCANNON'
+              : pkt.weaponId === ('vehicle_blast' as string)
+                ? 'VEHICLE EXPLOSION'
+                : (WEAPON_REGISTRY[pkt.weaponId]?.name ?? pkt.weaponId);
         this.callbacks.onKillEvent(
           {
             id: `${pkt.eventId}`,
@@ -635,6 +714,53 @@ export class ColyseusMultiplayerManager {
       }
     );
 
+    room.onMessage(
+      'vehicle:tank_shot_fx',
+      (pkt: {
+        eventId: number;
+        attackerId: string;
+        vehicleId: string;
+        weaponId?: 'tank_cannon' | 'heli_cannon';
+        team: TeamSide;
+        origin: [number, number, number];
+        endPoint: [number, number, number];
+      }) => {
+        if (!this.eventDedup.markAndCheckNew(pkt.eventId)) return;
+        this.vehicleManager?.triggerTankRecoil(pkt.vehicleId);
+        this.callbacks.onTankShotFx?.({
+          eventId: pkt.eventId,
+          attackerId: pkt.attackerId,
+          vehicleId: pkt.vehicleId,
+          weaponId: pkt.weaponId,
+          team: pkt.team,
+          origin: new THREE.Vector3(pkt.origin[0], pkt.origin[1], pkt.origin[2]),
+          endPoint: new THREE.Vector3(pkt.endPoint[0], pkt.endPoint[1], pkt.endPoint[2]),
+        });
+      }
+    );
+
+    room.onMessage(
+      'vehicle:destroyed_fx',
+      (pkt: { eventId: number; vehicleId: string; pos: [number, number, number] }) => {
+        if (!this.eventDedup.markAndCheckNew(pkt.eventId)) return;
+        this.callbacks.onVehicleDestroyedFx?.({
+          eventId: pkt.eventId,
+          vehicleId: pkt.vehicleId,
+          pos: new THREE.Vector3(pkt.pos[0], pkt.pos[1], pkt.pos[2]),
+        });
+      }
+    );
+
+    room.onMessage(
+      'combat:heal_fx',
+      (pkt: { eventId: number; playerId: string; hp: number; medkits: number }) => {
+        if (!this.eventDedup.markAndCheckNew(pkt.eventId)) return;
+        if (pkt.playerId === this.selfPlayerId) {
+          this.callbacks.onHealCompleted?.(pkt);
+        }
+      }
+    );
+
     room.onStateChange((state) => {
       this.onAuthoritativeStatePatch(state);
     });
@@ -674,9 +800,51 @@ export class ColyseusMultiplayerManager {
 
     const self = state.players?.get(this.selfPlayerId);
 
+    if (this.vehicleManager && state.vehicles && state.status === 'IN_PROGRESS') {
+      state.vehicles.forEach((v) => {
+        const occIds: string[] = [];
+        const occNames: string[] = [];
+        const len = v.occupantIds?.length ?? 0;
+        for (let i = 0; i < len; i++) {
+          const id = v.occupantIds?.[i] ?? '';
+          occIds.push(id);
+          if (id) {
+            const p = state.players?.get(id);
+            occNames.push(p?.callsign ?? id);
+          }
+        }
+        this.vehicleManager?.syncNetworkVehicle({
+          id: v.vehicleId,
+          typeId: v.typeId,
+          faction: v.initialTeam,
+          x: v.x,
+          y: v.y,
+          z: v.z,
+          yaw: v.yaw,
+          pitchRad: v.pitchRad,
+          rollRad: v.rollRad,
+          speedMps: v.speedMps,
+          rotorRpm: v.rotorRpm,
+          turretYaw: v.turretYaw,
+          cannonPitch: v.cannonPitch,
+          hp: v.hp,
+          maxHp: v.maxHp,
+          destroyed: v.destroyed,
+          cannonCooldownSec: v.cannonCooldownSec,
+          occupantIds: occIds,
+          occupantCallsigns: occNames,
+        });
+      });
+    }
+
     if (self) {
       this.pendingAckDirty = true;
       this.selfTeam = self.team ?? this.selfTeam;
+      const selfVehId = self.vehicleId ?? '';
+      const selfSeat = Number.isFinite(self.seatIndex) ? (self.seatIndex as number) : -1;
+      if (state.status === 'IN_PROGRESS') {
+        this.vehicleManager?.syncLocalNetworkOccupancy(selfVehId, selfSeat);
+      }
       this.callbacks.onAuthoritativeSelfSync({
         hp: Number.isFinite(self.hp) ? self.hp : 100,
         alive: self.alive ?? true,
@@ -685,6 +853,11 @@ export class ColyseusMultiplayerManager {
         ammoInMag: Number.isFinite(self.ammoInMag) ? self.ammoInMag : 0,
         ammoReserve: Number.isFinite(self.ammoReserve) ? self.ammoReserve : 0,
         isReloading: Boolean(self.isReloading),
+        medkits: Number.isFinite(self.medkits) ? (self.medkits as number) : HEAL_CONSTANTS.STARTING_MEDKITS,
+        isHealing: Boolean(self.isHealing),
+        healProgress: Number.isFinite(self.healProgress) ? (self.healProgress as number) : 0,
+        vehicleId: selfVehId,
+        seatIndex: selfSeat,
         tatmadawScore: Number.isFinite(state.tatmadawScore) ? state.tatmadawScore : 0,
         eaoScore: Number.isFinite(state.eaoScore) ? state.eaoScore : 0,
         matchTimerSec: Number.isFinite(state.matchTimerSec) ? state.matchTimerSec : 480,
@@ -745,12 +918,16 @@ export class ColyseusMultiplayerManager {
           },
           wasAlive: p.alive,
           equippedWeaponId: p.activeWeaponId,
+          vehicleId: p.vehicleId ?? '',
+          seatIndex: Number.isFinite(p.seatIndex) ? (p.seatIndex as number) : -1,
         };
         this.remoteSlots.set(id, slot);
       } else {
         slot.rig.setAllyStatus(isFriendly);
         slot.callsign = p.callsign;
         slot.team = p.team;
+        slot.vehicleId = p.vehicleId ?? '';
+        slot.seatIndex = Number.isFinite(p.seatIndex) ? (p.seatIndex as number) : -1;
         slot.rig.root.visible = state.status === 'IN_PROGRESS';
         if (slot.equippedWeaponId !== p.activeWeaponId) {
           slot.equippedWeaponId = p.activeWeaponId;
@@ -800,11 +977,16 @@ export class ColyseusMultiplayerManager {
     const state = this.room?.state;
     const self = state?.players?.get(this.selfPlayerId);
     if (!self || !self.alive || state?.status !== 'IN_PROGRESS') return;
+    if (self.vehicleId) {
+      this.reconciliation.clear();
+      return;
+    }
 
+    const activeMapId: MultiplayerMapId = state.mapId ?? 'sector_zero';
     const effectiveReplay =
       replayStep ??
       (weaponSlotIds
-        ? createClientKinematicReplayStep(self.vx, self.vy, self.vz, weaponSlotIds)
+        ? createClientKinematicReplayStep(self.vx, self.vy, self.vz, weaponSlotIds, activeMapId)
         : undefined);
 
     const adj = this.reconciliation.reconcile(
@@ -910,6 +1092,54 @@ export class ColyseusMultiplayerManager {
     this.room.send('combat:reload', { weaponId });
   }
 
+  public sendHealCommand(): void {
+    if (!this.room || !this.connected) return;
+    this.room.send('combat:heal', {});
+  }
+
+  public sendVehicleInteract(vehicleId?: string): void {
+    if (!this.room || !this.connected) return;
+    this.room.send('vehicle:interact', vehicleId ? { vehicleId } : {});
+  }
+
+  public sendVehicleDriveInput(params: {
+    dt: number;
+    throttle: number;
+    steer: number;
+    strafe?: number;
+    ascend?: boolean;
+    descend?: boolean;
+    boost?: boolean;
+    handbrake: boolean;
+    turretYaw: number;
+    cannonPitch: number;
+  }): void {
+    if (!this.room || !this.connected) return;
+    this.room.send('vehicle:drive', {
+      seq: ++this.driveSeq,
+      dt: params.dt,
+      throttle: params.throttle,
+      steer: params.steer,
+      strafe: params.strafe ?? 0,
+      ascend: Boolean(params.ascend),
+      descend: Boolean(params.descend),
+      boost: Boolean(params.boost),
+      handbrake: params.handbrake,
+      turretYaw: params.turretYaw,
+      cannonPitch: params.cannonPitch,
+    });
+  }
+
+  public sendTankFireCommand(turretYaw: number, cannonPitch: number): void {
+    if (!this.room || !this.connected) return;
+    const shotId = `tank_${this.selfPlayerId.slice(0, 6)}_${++this.driveSeq}_${Math.random().toString(36).slice(2, 6)}`;
+    this.room.send('vehicle:tank_fire', {
+      shotId,
+      turretYaw,
+      cannonPitch,
+    });
+  }
+
   public sendLobbyReady(ready: boolean): void {
     this.room?.send('lobby:ready', { ready });
   }
@@ -922,8 +1152,12 @@ export class ColyseusMultiplayerManager {
     this.room?.send('lobby:select_loadout', { primaryId, secondaryId, heavyId });
   }
 
-  public sendHostUpdateConfig(matchDurationSec?: number, scoreLimit?: number): void {
-    this.room?.send('lobby:update_config', { matchDurationSec, scoreLimit });
+  public sendHostUpdateConfig(
+    matchDurationSec?: number,
+    scoreLimit?: number,
+    mapId?: MultiplayerMapId
+  ): void {
+    this.room?.send('lobby:update_config', { matchDurationSec, scoreLimit, mapId });
   }
 
   public sendHostStartMatch(): void {
@@ -932,6 +1166,14 @@ export class ColyseusMultiplayerManager {
 
   public sendHostReturnToLobby(): void {
     this.room?.send('lobby:return_to_lobby', {});
+  }
+
+  public sendHostAddTestBot(): void {
+    this.room?.send('lobby:add_test_bot', {});
+  }
+
+  public sendHostRemoveTestBot(): void {
+    this.room?.send('lobby:remove_test_bot', {});
   }
 
   public updateRemoteRendering(dt: number, localCameraPos: THREE.Vector3): void {
@@ -946,21 +1188,36 @@ export class ColyseusMultiplayerManager {
       slot.wasAlive = pose.alive;
 
       this.tmpVecA.set(pose.x, pose.y, pose.z);
-      const dx = pose.x - localCameraPos.x;
-      const dy = pose.y - localCameraPos.y;
-      const dz = pose.z - localCameraPos.z;
+      let renderYaw = pose.yaw;
+      let isSeated = false;
+
+      if (slot.vehicleId && slot.seatIndex >= 0 && pose.alive && this.vehicleManager) {
+        const veh = this.vehicleManager.vehicles.find((v) => v.id === slot.vehicleId);
+        const seat = veh?.seats[slot.seatIndex];
+        if (veh && seat && !veh.destroyed) {
+          seat.anchor.getWorldPosition(this.tmpVecA);
+          this.tmpVecA.y -= 0.55;
+          renderYaw = veh.physics.yaw + seat.seatYawOffset;
+          isSeated = true;
+        }
+      }
+
+      const dx = this.tmpVecA.x - localCameraPos.x;
+      const dy = this.tmpVecA.y - localCameraPos.y;
+      const dz = this.tmpVecA.z - localCameraPos.z;
       const distSq = dx * dx + dy * dy + dz * dz;
 
       slot.rig.updateAnimation(
         dt,
         this.tmpVecA,
-        pose.yaw,
-        pose.horizontalSpeed,
+        renderYaw,
+        isSeated ? 0 : pose.horizontalSpeed,
         pose.crouched,
         !pose.alive,
         !pose.sprinting,
         pose.reloading,
-        distSq
+        distSq,
+        isSeated
       );
     }
   }

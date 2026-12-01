@@ -1,8 +1,9 @@
 import type { ColliderBoxSpec } from '../../../shared/mapLayout.js';
-import { sampleTerrainHeight } from '../../../shared/terrainMath.js';
+import { sampleMapTerrainHeight } from '../../../shared/terrainMath.js';
 import {
   SIMULATION_CONSTANTS,
   type HitboxZone,
+  type MultiplayerMapId,
   type PlayerStance,
 } from '../../../shared/multiplayerTypes.js';
 
@@ -161,7 +162,8 @@ export class HitDetectionSystem {
     origin: Vec3,
     dir: Vec3,
     colliders: readonly ColliderBoxSpec[],
-    maxDist: number
+    maxDist: number,
+    mapId: MultiplayerMapId = 'sector_zero'
   ): number {
     let closest = maxDist;
 
@@ -172,21 +174,21 @@ export class HitDetectionSystem {
       }
     }
 
-    // Coarse-to-fine heightfield terrain ray march (1.0m steps, refined 0.25m)
+    // Coarse-to-fine heightfield terrain ray march (1.0m steps, refined 0.2m)
     const step = 1.0;
     let prevT = 0;
     for (let t = step; t <= closest; t += step) {
       const px = origin.x + dir.x * t;
       const py = origin.y + dir.y * t;
       const pz = origin.z + dir.z * t;
-      const terrainY = sampleTerrainHeight(px, pz);
+      const terrainY = sampleMapTerrainHeight(mapId, px, pz);
       if (py <= terrainY) {
         let fineT = prevT;
         for (let ft = prevT + 0.2; ft <= t; ft += 0.2) {
           const fx = origin.x + dir.x * ft;
           const fy = origin.y + dir.y * ft;
           const fz = origin.z + dir.z * ft;
-          if (fy <= sampleTerrainHeight(fx, fz)) {
+          if (fy <= sampleMapTerrainHeight(mapId, fx, fz)) {
             fineT = ft;
             break;
           }

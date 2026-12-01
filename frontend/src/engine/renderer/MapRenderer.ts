@@ -29,6 +29,7 @@ import {
 import { ObjectPool } from '../core/ObjectPool';
 import {
   BATTLE_CRATERS,
+  buildCompiledMapTerrain,
   buildCompiledTerrain,
   type CompiledTerrainData,
   LANDMARKS,
@@ -40,6 +41,15 @@ import {
   TERRAIN_SEGMENTS,
   TERRAIN_SIZE,
 } from '../map/TerrainHeightfield';
+import type { MultiplayerMapId } from '../../../../shared/multiplayerTypes';
+import {
+  getMapSegments,
+  getMapSize,
+  isCityAsphaltRoad,
+  sampleCityDistrictTerrainHeight,
+  sampleHighlandRiverCenterX,
+  sampleHighlandVillageTerrainHeight,
+} from '../../../../shared/terrainMath';
 
 interface ActiveShell {
   mesh: THREE.Mesh;
@@ -150,6 +160,7 @@ export class MapRenderer {
   private hemiLight!: THREE.HemisphereLight;
   private activeScene: THREE.Scene | null = null;
   private isOpenWorldMap = false;
+  private activeMapId: string = 'sector_zero';
   private explosionFlash!: THREE.PointLight;
   private rocketLight!: THREE.PointLight;
   private explosionFlashAge = 99;
@@ -301,14 +312,19 @@ export class MapRenderer {
     sharedTerrain?: CompiledTerrainData
   ): void {
     this.activeScene = scene;
-    this.isOpenWorldMap = mapDef.boundsHalfExtent > 250;
+    this.activeMapId = mapDef.id;
+    this.isOpenWorldMap = mapDef.id === 'bago_open_world';
+    const isLargeArena = mapDef.boundsHalfExtent > 250;
     scene.add(this.root);
 
     // 1. Natural Myanmar Highland Sky Dome & Humid Rainforest Atmospheric Fog
-    this.skyDome = createAtmosphericSkyDome(this.isOpenWorldMap ? 960 : 520);
+    this.skyDome = createAtmosphericSkyDome(this.isOpenWorldMap ? 960 : isLargeArena ? 760 : 520);
     this.root.add(this.skyDome);
     scene.background = new THREE.Color(0x6d8e9c);
-    scene.fog = new THREE.FogExp2(0x9fb8aa, this.isOpenWorldMap ? 0.0018 : 0.0042);
+    scene.fog = new THREE.FogExp2(
+      0x9fb8aa,
+      this.isOpenWorldMap ? 0.0018 : isLargeArena ? 0.0024 : 0.0042
+    );
 
     // 2. Physically-Accurate Tropical Sunlight + Emerald Canopy Sky/Ground Bounce
     this.hemiLight = new THREE.HemisphereLight(0xc4dce8, 0x2a3b22, 1.06);
@@ -333,10 +349,14 @@ export class MapRenderer {
     this.rocketLight = new THREE.PointLight(0xff7b1c, 0, 14, 1.8);
     this.root.add(this.explosionFlash, this.rocketLight);
 
-    // 3. Continuous Multi-Biome World-Space PBR Terrain (360m Sector Zero or 1080m Open-World)
+    // 3. Continuous Multi-Biome World-Space PBR Terrain (360m Sector Zero, 640m City/Village, or 1080m Open-World)
     const compiledTerrain =
       sharedTerrain ??
-      (this.isOpenWorldMap ? buildOpenWorldCompiledTerrain() : buildCompiledTerrain());
+      (this.isOpenWorldMap
+        ? buildOpenWorldCompiledTerrain()
+        : mapDef.id === 'city_district' || mapDef.id === 'highland_village'
+          ? buildCompiledMapTerrain(mapDef.id)
+          : buildCompiledTerrain());
     const terrainMat = this.assets.createTiledMaterial('forest_floor', 1, 1).clone();
     terrainMat.vertexColors = true;
     terrainMat.roughness = 0.9;
@@ -350,10 +370,14 @@ export class MapRenderer {
     terrainMesh.updateMatrix();
     this.root.add(terrainMesh);
 
-    // 4. Flowing Reflective Jungle River Ribbon + Waterfall + Paved Open-World Asphalt Highways
+    // 4. Flowing Reflective Waterways (Open-World River, City Canal, Highland Stream, or Sector Zero River)
     if (this.isOpenWorldMap) {
       this.buildOpenWorldRiver(compiledTerrain);
       this.buildOpenWorldAsphaltHighways();
+    } else if (mapDef.id === 'city_district') {
+      this.buildCityCanalWater(compiledTerrain);
+    } else if (mapDef.id === 'highland_village') {
+      this.buildHighlandRiver(compiledTerrain);
     } else {
       this.buildRiverAndWaterfall(compiledTerrain);
     }
@@ -493,32 +517,36 @@ export class MapRenderer {
       });
     }
 
-    // 9. GPU InstancedMesh Dense Tropical Rainforest Ecosystem (Trees, Bamboo, Giant Ferns, Taro, Bushes, Logs, Rocks)
+    // 9. GPU InstancedMesh Dense Tropical Ecosystem (per map biome)
     if (this.isOpenWorldMap) {
       this.rebuildOpenWorldInstancedFoliage();
+    } else if (this.activeMapId === 'city_district' || this.activeMapId === 'highland_village') {
+      this.rebuildMultiArenaFoliage(this.activeMapId);
     } else {
       this.rebuildInstancedRainforestFoliage();
     }
 
-    // 10. Volumetric River Mist & Campfire/Battle Smoke Billboards
-    const smokeGeo = new THREE.PlaneGeometry(11.0, 6.5);
-    const northWaterfallX = sampleRiverCenterX(-122);
-    const smokeSpots: readonly [number, number, number][] = [
-      [northWaterfallX, 2.2, -120],
-      [northWaterfallX + 4, 1.8, -114],
-      [sampleRiverCenterX(0), 1.4, 0],
-      [LANDMARKS.MILITARY_CAMP_CENTER[0] - 8, 2.8, LANDMARKS.MILITARY_CAMP_CENTER[1] + 2],
-      [LANDMARKS.VILLAGE_CENTER[0] + 5, 2.6, LANDMARKS.VILLAGE_CENTER[1] - 4],
-      [-18, 2.5, 25], // Ambush road Warzone smoke haze
-      [sampleRiverCenterX(LANDMARKS.SOUTH_BRIDGE_Z) + 9, 2.1, LANDMARKS.SOUTH_BRIDGE_Z - 3],
-      [sampleRiverCenterX(LANDMARKS.NORTH_BRIDGE_Z) - 9, 2.1, LANDMARKS.NORTH_BRIDGE_Z + 3],
-      [LANDMARKS.RUINS_CENTER[0] + 4, 2.4, LANDMARKS.RUINS_CENTER[1] + 2],
-    ];
-    for (const [x, y, z] of smokeSpots) {
-      const plane = new THREE.Mesh(smokeGeo, this.smokeMaterial);
-      plane.position.set(x, y, z);
-      this.root.add(plane);
-      this.smokePlanes.push(plane);
+    // 10. Volumetric River Mist & Campfire/Battle Smoke Billboards (Sector Zero signature atmosphere)
+    if (this.activeMapId === 'sector_zero') {
+      const smokeGeo = new THREE.PlaneGeometry(11.0, 6.5);
+      const northWaterfallX = sampleRiverCenterX(-122);
+      const smokeSpots: readonly [number, number, number][] = [
+        [northWaterfallX, 2.2, -120],
+        [northWaterfallX + 4, 1.8, -114],
+        [sampleRiverCenterX(0), 1.4, 0],
+        [LANDMARKS.MILITARY_CAMP_CENTER[0] - 8, 2.8, LANDMARKS.MILITARY_CAMP_CENTER[1] + 2],
+        [LANDMARKS.VILLAGE_CENTER[0] + 5, 2.6, LANDMARKS.VILLAGE_CENTER[1] - 4],
+        [-18, 2.5, 25], // Ambush road Warzone smoke haze
+        [sampleRiverCenterX(LANDMARKS.SOUTH_BRIDGE_Z) + 9, 2.1, LANDMARKS.SOUTH_BRIDGE_Z - 3],
+        [sampleRiverCenterX(LANDMARKS.NORTH_BRIDGE_Z) - 9, 2.1, LANDMARKS.NORTH_BRIDGE_Z + 3],
+        [LANDMARKS.RUINS_CENTER[0] + 4, 2.4, LANDMARKS.RUINS_CENTER[1] + 2],
+      ];
+      for (const [x, y, z] of smokeSpots) {
+        const plane = new THREE.Mesh(smokeGeo, this.smokeMaterial);
+        plane.position.set(x, y, z);
+        this.root.add(plane);
+        this.smokePlanes.push(plane);
+      }
     }
 
     // 11. Domination Tactical Capture Rings & CTF Flag Stands
@@ -650,17 +678,172 @@ export class MapRenderer {
       this.root.add(cMesh);
       this.craterMeshes.push(cMesh);
     }
-    // Pre-stamp permanent war-ground artillery blast craters across No-Man's-Land!
-    for (const [cx, cz, rad] of BATTLE_CRATERS) {
-      const preCrater = new THREE.Mesh(
-        new THREE.PlaneGeometry(rad * 1.85, rad * 1.85),
-        craterMat
-      );
-      preCrater.rotation.x = -Math.PI * 0.5;
-      preCrater.rotation.z = (cx * 0.7 + cz * 0.3) % (Math.PI * 2);
-      preCrater.position.set(cx, sampleTerrainHeight(cx, cz) + 0.07, cz);
-      this.root.add(preCrater);
+    // Pre-stamp permanent war-ground artillery blast craters across Sector Zero No-Man's-Land
+    if (this.activeMapId === 'sector_zero') {
+      for (const [cx, cz, rad] of BATTLE_CRATERS) {
+        const preCrater = new THREE.Mesh(
+          new THREE.PlaneGeometry(rad * 1.85, rad * 1.85),
+          craterMat
+        );
+        preCrater.rotation.x = -Math.PI * 0.5;
+        preCrater.rotation.z = (cx * 0.7 + cz * 0.3) % (Math.PI * 2);
+        preCrater.position.set(cx, sampleTerrainHeight(cx, cz) + 0.07, cz);
+        this.root.add(preCrater);
+      }
     }
+  }
+
+  private buildCityCanalWater(compiledTerrain: CompiledTerrainData): void {
+    const segsX = 140;
+    const widthCols = 14;
+    const xStart = -280;
+    const xEnd = 280;
+    const halfWidth = 11.4;
+    const size = getMapSize('city_district');
+    const half = size * 0.5;
+    const segments = getMapSegments('city_district');
+    const terrainVerts = compiledTerrain.trimeshVertices;
+    const tVertsPerRow = segments + 1;
+
+    const sampleMeshY = (wx: number, wz: number): number => {
+      const gx = THREE.MathUtils.clamp(((wx + half) / size) * segments, 0, segments - 0.0001);
+      const gz = THREE.MathUtils.clamp(((wz + half) / size) * segments, 0, segments - 0.0001);
+      const ix = Math.floor(gx);
+      const iz = Math.floor(gz);
+      const fx = gx - ix;
+      const fz = gz - iz;
+      const hA = terrainVerts[(iz * tVertsPerRow + ix) * 3 + 1];
+      const hB = terrainVerts[(iz * tVertsPerRow + ix + 1) * 3 + 1];
+      const hC = terrainVerts[((iz + 1) * tVertsPerRow + ix) * 3 + 1];
+      const hD = terrainVerts[((iz + 1) * tVertsPerRow + ix + 1) * 3 + 1];
+      return fx + fz <= 1
+        ? hA + fx * (hB - hA) + fz * (hC - hA)
+        : hD + (1 - fx) * (hC - hD) + (1 - fz) * (hB - hD);
+    };
+
+    const vertsPerRow = widthCols + 1;
+    const positions = new Float32Array((segsX + 1) * vertsPerRow * 3);
+    const uvs = new Float32Array((segsX + 1) * vertsPerRow * 2);
+    const depths = new Float32Array((segsX + 1) * vertsPerRow);
+    const indices: number[] = [];
+
+    for (let i = 0; i <= segsX; i++) {
+      const t = i / segsX;
+      const wx = xStart + t * (xEnd - xStart);
+      const baseV = i * vertsPerRow;
+      for (let c = 0; c <= widthCols; c++) {
+        const u = c / widthCols;
+        const vIdx = baseV + c;
+        const wz = (u * 2 - 1) * halfWidth;
+        const bankY = Math.max(sampleMeshY(wx, wz), sampleCityDistrictTerrainHeight(wx, wz));
+        positions[vIdx * 3] = wx;
+        positions[vIdx * 3 + 1] = RIVER_WATER_Y;
+        positions[vIdx * 3 + 2] = wz;
+        uvs[vIdx * 2] = u;
+        uvs[vIdx * 2 + 1] = t * 56;
+        depths[vIdx] = RIVER_WATER_Y - bankY;
+      }
+      if (i < segsX) {
+        for (let c = 0; c < widthCols; c++) {
+          const a = baseV + c;
+          const b = a + 1;
+          const cIdx = a + vertsPerRow;
+          const d = cIdx + 1;
+          indices.push(a, b, cIdx, b, d, cIdx);
+        }
+      }
+    }
+
+    const canalGeo = new THREE.BufferGeometry();
+    canalGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    canalGeo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+    canalGeo.setAttribute('aWaterDepth', new THREE.BufferAttribute(depths, 1));
+    canalGeo.setIndex(indices);
+    canalGeo.computeVertexNormals();
+
+    const canalMesh = new THREE.Mesh(canalGeo, this.riverMaterial);
+    canalMesh.receiveShadow = true;
+    canalMesh.renderOrder = 2;
+    canalMesh.matrixAutoUpdate = false;
+    canalMesh.updateMatrix();
+    this.root.add(canalMesh);
+  }
+
+  private buildHighlandRiver(compiledTerrain: CompiledTerrainData): void {
+    const segs = 180;
+    const widthCols = 16;
+    const zStart = -310;
+    const zEnd = 310;
+    const halfWidth = 12.8;
+    const size = getMapSize('highland_village');
+    const half = size * 0.5;
+    const segments = getMapSegments('highland_village');
+    const terrainVerts = compiledTerrain.trimeshVertices;
+    const tVertsPerRow = segments + 1;
+
+    const sampleMeshY = (wx: number, wz: number): number => {
+      const gx = THREE.MathUtils.clamp(((wx + half) / size) * segments, 0, segments - 0.0001);
+      const gz = THREE.MathUtils.clamp(((wz + half) / size) * segments, 0, segments - 0.0001);
+      const ix = Math.floor(gx);
+      const iz = Math.floor(gz);
+      const fx = gx - ix;
+      const fz = gz - iz;
+      const hA = terrainVerts[(iz * tVertsPerRow + ix) * 3 + 1];
+      const hB = terrainVerts[(iz * tVertsPerRow + ix + 1) * 3 + 1];
+      const hC = terrainVerts[((iz + 1) * tVertsPerRow + ix) * 3 + 1];
+      const hD = terrainVerts[((iz + 1) * tVertsPerRow + ix + 1) * 3 + 1];
+      return fx + fz <= 1
+        ? hA + fx * (hB - hA) + fz * (hC - hA)
+        : hD + (1 - fx) * (hC - hD) + (1 - fz) * (hB - hD);
+    };
+
+    const vertsPerRow = widthCols + 1;
+    const positions = new Float32Array((segs + 1) * vertsPerRow * 3);
+    const uvs = new Float32Array((segs + 1) * vertsPerRow * 2);
+    const depths = new Float32Array((segs + 1) * vertsPerRow);
+    const indices: number[] = [];
+
+    for (let i = 0; i <= segs; i++) {
+      const t = i / segs;
+      const z = zStart + t * (zEnd - zStart);
+      const cx = sampleHighlandRiverCenterX(z);
+      const baseV = i * vertsPerRow;
+      for (let c = 0; c <= widthCols; c++) {
+        const u = c / widthCols;
+        const vIdx = baseV + c;
+        const wx = cx + (u * 2 - 1) * halfWidth;
+        const bankY = Math.max(sampleMeshY(wx, z), sampleHighlandVillageTerrainHeight(wx, z));
+        positions[vIdx * 3] = wx;
+        positions[vIdx * 3 + 1] = RIVER_WATER_Y;
+        positions[vIdx * 3 + 2] = z;
+        uvs[vIdx * 2] = u;
+        uvs[vIdx * 2 + 1] = t * 56;
+        depths[vIdx] = RIVER_WATER_Y - bankY;
+      }
+      if (i < segs) {
+        for (let c = 0; c < widthCols; c++) {
+          const a = baseV + c;
+          const b = a + 1;
+          const cIdx = a + vertsPerRow;
+          const d = cIdx + 1;
+          indices.push(a, cIdx, b, b, cIdx, d);
+        }
+      }
+    }
+
+    const riverGeo = new THREE.BufferGeometry();
+    riverGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    riverGeo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+    riverGeo.setAttribute('aWaterDepth', new THREE.BufferAttribute(depths, 1));
+    riverGeo.setIndex(indices);
+    riverGeo.computeVertexNormals();
+
+    const riverMesh = new THREE.Mesh(riverGeo, this.riverMaterial);
+    riverMesh.receiveShadow = true;
+    riverMesh.renderOrder = 2;
+    riverMesh.matrixAutoUpdate = false;
+    riverMesh.updateMatrix();
+    this.root.add(riverMesh);
   }
 
   private buildRiverAndWaterfall(compiledTerrain: CompiledTerrainData): void {
@@ -1163,8 +1346,9 @@ export class MapRenderer {
     const trunkInst = new THREE.InstancedMesh(trunkGeo, trunkMat, treeCount);
     const crownInst = new THREE.InstancedMesh(crownGeo, crownMat, treeCount);
     trunkInst.castShadow = this.quality.shadowsEnabled;
+    trunkInst.userData.castsShadow = true;
     trunkInst.receiveShadow = true;
-    crownInst.castShadow = this.quality.shadowsEnabled;
+    crownInst.castShadow = false;
     crownInst.receiveShadow = true;
 
     let placedTrees = 0;
@@ -1202,6 +1386,7 @@ export class MapRenderer {
     ];
     const snagInst = new THREE.InstancedMesh(snagGeo, snagMat, snagSpots.length);
     snagInst.castShadow = this.quality.shadowsEnabled;
+    snagInst.userData.castsShadow = true;
     snagInst.receiveShadow = true;
     snagSpots.forEach(([sx, sz], idx) => {
       const sy = sampleTerrainHeight(sx, sz);
@@ -1460,6 +1645,143 @@ export class MapRenderer {
     });
   }
 
+  private rebuildMultiArenaFoliage(mapId: MultiplayerMapId): void {
+    this.disposeFoliageGroup();
+    const group = new THREE.Group();
+    this.foliageGroup = group;
+    this.root.add(group);
+
+    const density = this.quality.vegetationDensityMultiplier;
+    const rand = seededRand(mapId === 'city_district' ? 20261211 : 20261212);
+    const dummy = new THREE.Object3D();
+    const color = new THREE.Color();
+
+    const sampleY = (x: number, z: number): number =>
+      mapId === 'city_district'
+        ? sampleCityDistrictTerrainHeight(x, z)
+        : sampleHighlandVillageTerrainHeight(x, z);
+
+    const isClearSpot = (x: number, z: number): boolean => {
+      if (mapId === 'city_district') {
+        if (Math.abs(z) < 15.5) return false; // Canal corridor
+        if (isCityAsphaltRoad(x, z)) return false;
+        // Keep paved core buildings & downtown courtyards clear of forest trees
+        if (Math.abs(x) < 145 && Math.abs(z) < 148) return false;
+        if (Math.hypot(x + 198, z) < 38 || Math.hypot(x - 198, z) < 38) return false;
+        return true;
+      }
+      // Highland Village exclusions: river channel, 5 settlements & rice paddies
+      if (Math.abs(x - sampleHighlandRiverCenterX(z)) < 14.5) return false;
+      const villageHubs: ReadonlyArray<readonly [number, number, number]> = [
+        [-110, -95, 42],
+        [22, -18, 34],
+        [128, -72, 34],
+        [105, 95, 40],
+        [-118, 105, 36],
+        [98, 155, 38],
+      ];
+      for (const [hx, hz, r] of villageHubs) {
+        if (Math.hypot(x - hx, z - hz) < r) return false;
+      }
+      return true;
+    };
+
+    const treeCount = Math.round((mapId === 'city_district' ? 320 : 480) * density);
+    const trunkGeo = buildDipterocarpTreeTrunkGeometry();
+    const trunkMat = this.assets.createTiledMaterial('timber', 1, 5, 0x625543);
+    trunkMat.roughness = 0.94;
+    const crownGeo = buildLayeredRainforestCrownGeometry();
+    const crownMat = createCanopyFoliageMaterial(0.042, this.windTimeUniform);
+
+    const trunkInst = new THREE.InstancedMesh(trunkGeo, trunkMat, treeCount);
+    const crownInst = new THREE.InstancedMesh(crownGeo, crownMat, treeCount);
+    trunkInst.castShadow = this.quality.shadowsEnabled;
+    trunkInst.userData.castsShadow = true;
+    trunkInst.receiveShadow = true;
+    crownInst.castShadow = false;
+    crownInst.receiveShadow = true;
+    trunkInst.matrixAutoUpdate = false;
+    crownInst.matrixAutoUpdate = false;
+
+    let placedTrees = 0;
+    let guard = 0;
+    while (placedTrees < treeCount && guard < treeCount * 10) {
+      guard++;
+      const x = (rand() - 0.5) * 580;
+      const z = (rand() - 0.5) * 580;
+      if (!isClearSpot(x, z)) continue;
+      const y = sampleY(x, z);
+      if (y < 0.3) continue;
+
+      const s = 0.92 + rand() * 0.72;
+      const hScale = s * (0.9 + rand() * 0.45);
+      const yaw = rand() * Math.PI * 2;
+      dummy.position.set(x, y - 0.2, z);
+      dummy.rotation.set((rand() - 0.5) * 0.04, yaw, (rand() - 0.5) * 0.04);
+      dummy.scale.set(s, hScale, s);
+      dummy.updateMatrix();
+      trunkInst.setMatrixAt(placedTrees, dummy.matrix);
+
+      dummy.position.set(x, y + 6.9 * hScale, z);
+      dummy.scale.set(s * 1.1, s * 0.95, s * 1.1);
+      dummy.updateMatrix();
+      crownInst.setMatrixAt(placedTrees, dummy.matrix);
+      color.setHSL(0.24 + (rand() - 0.5) * 0.04, 0.42 + rand() * 0.14, 0.26 + rand() * 0.1);
+      crownInst.setColorAt(placedTrees, color);
+      placedTrees++;
+    }
+    trunkInst.count = placedTrees;
+    crownInst.count = placedTrees;
+    trunkInst.instanceMatrix.needsUpdate = true;
+    crownInst.instanceMatrix.needsUpdate = true;
+    if (crownInst.instanceColor) crownInst.instanceColor.needsUpdate = true;
+    group.add(trunkInst, crownInst);
+
+    const grassCount = Math.round((mapId === 'city_district' ? 1400 : 2600) * density);
+    const grassGeo = buildLushGrassClumpGeometry(7, 0.54, 0.38, 0.028);
+    const grassMat = createLushGrassMaterial(0xffffff, 0.55, 0.18, this.windTimeUniform);
+    const grassInst = new THREE.InstancedMesh(grassGeo, grassMat, grassCount);
+    grassInst.castShadow = false;
+    grassInst.receiveShadow = true;
+    grassInst.matrixAutoUpdate = false;
+
+    let placedGrass = 0;
+    guard = 0;
+    while (placedGrass < grassCount && guard < grassCount * 6) {
+      guard++;
+      const x = (rand() - 0.5) * 560;
+      const z = (rand() - 0.5) * 560;
+      if (mapId === 'city_district' && (Math.abs(z) < 13 || isCityAsphaltRoad(x, z) || (Math.abs(x) < 135 && Math.abs(z) < 135))) {
+        continue;
+      }
+      if (mapId === 'highland_village' && Math.abs(x - sampleHighlandRiverCenterX(z)) < 11.5) {
+        continue;
+      }
+      const y = sampleY(x, z);
+      if (y < 0.25) continue;
+      dummy.position.set(x, y - 0.05, z);
+      dummy.rotation.set(0, rand() * Math.PI * 2, 0);
+      const s = 0.8 + rand() * 0.8;
+      dummy.scale.set(s, 0.7 + rand() * 0.75, s);
+      dummy.updateMatrix();
+      grassInst.setMatrixAt(placedGrass, dummy.matrix);
+      color.setHSL(0.235 + (rand() - 0.5) * 0.05, 0.36 + rand() * 0.16, 0.31 + rand() * 0.13);
+      grassInst.setColorAt(placedGrass, color);
+      placedGrass++;
+    }
+    grassInst.count = placedGrass;
+    grassInst.instanceMatrix.needsUpdate = true;
+    if (grassInst.instanceColor) grassInst.instanceColor.needsUpdate = true;
+    group.add(grassInst);
+
+    group.traverse((child) => {
+      if (child instanceof THREE.InstancedMesh) {
+        child.frustumCulled = true;
+        child.computeBoundingSphere();
+      }
+    });
+  }
+
   private rebuildOpenWorldInstancedFoliage(): void {
     this.disposeFoliageGroup();
     const group = new THREE.Group();
@@ -1507,8 +1829,9 @@ export class MapRenderer {
     const trunkInst = new THREE.InstancedMesh(trunkGeo, trunkMat, treeCount);
     const crownInst = new THREE.InstancedMesh(crownGeo, crownMat, treeCount);
     trunkInst.castShadow = this.quality.shadowsEnabled;
+    trunkInst.userData.castsShadow = true;
     trunkInst.receiveShadow = true;
-    crownInst.castShadow = this.quality.shadowsEnabled;
+    crownInst.castShadow = false;
     crownInst.receiveShadow = true;
 
     let placedTrees = 0;
@@ -1574,7 +1897,8 @@ export class MapRenderer {
     palmFrondMat.vertexColors = true;
     const palmFrondInst = new THREE.InstancedMesh(palmFrondGeo, palmFrondMat, palmCount);
     palmTrunkInst.castShadow = this.quality.shadowsEnabled;
-    palmFrondInst.castShadow = this.quality.shadowsEnabled;
+    palmTrunkInst.userData.castsShadow = true;
+    palmFrondInst.castShadow = false;
     palmTrunkInst.receiveShadow = true;
     palmFrondInst.receiveShadow = true;
 
@@ -1624,7 +1948,7 @@ export class MapRenderer {
     const bambooMat = createWindVegetationMaterial(0xffffff, 0.62, 0.055, this.windTimeUniform);
     bambooMat.vertexColors = true;
     const bambooInst = new THREE.InstancedMesh(bambooGeo, bambooMat, bambooCount);
-    bambooInst.castShadow = this.quality.shadowsEnabled;
+    bambooInst.castShadow = false;
     bambooInst.receiveShadow = true;
 
     let placedBamboo = 0;
@@ -1751,7 +2075,7 @@ export class MapRenderer {
     rockMat.roughness = 0.94;
     rockMat.vertexColors = true;
     const rockInst = new THREE.InstancedMesh(rockGeo, rockMat, rockCount);
-    rockInst.castShadow = this.quality.shadowsEnabled;
+    rockInst.castShadow = false;
     rockInst.receiveShadow = true;
 
     let placedRocks = 0;
@@ -1931,12 +2255,14 @@ export class MapRenderer {
     if (Math.abs(prevDensity - profile.vegetationDensityMultiplier) > 0.05 && this.foliageGroup) {
       if (this.isOpenWorldMap) {
         this.rebuildOpenWorldInstancedFoliage();
+      } else if (this.activeMapId === 'city_district' || this.activeMapId === 'highland_village') {
+        this.rebuildMultiArenaFoliage(this.activeMapId);
       } else {
         this.rebuildInstancedRainforestFoliage();
       }
     } else if (this.foliageGroup) {
       this.foliageGroup.traverse((child) => {
-        if (child instanceof THREE.InstancedMesh && child.material instanceof THREE.MeshStandardMaterial) {
+        if (child instanceof THREE.InstancedMesh && child.userData.castsShadow === true) {
           child.castShadow = profile.shadowsEnabled;
         }
       });

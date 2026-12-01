@@ -53,6 +53,9 @@ export interface DrivableVehicleSpawnSpec {
   readonly hasCanopy?: boolean;
   readonly convoyRole?: 'PLAYER_LEAD' | 'AI_ESCORT';
   readonly convoyOrderIndex?: number;
+  readonly networkControlled?: boolean;
+  readonly turretYaw?: number;
+  readonly cannonPitch?: number;
 }
 
 export interface DrivableVehicleRuntime {
@@ -82,8 +85,32 @@ export interface DrivableVehicleRuntime {
   readonly glassNodes: readonly THREE.Object3D[];
   readonly taillightMats: readonly THREE.MeshStandardMaterial[];
   readonly seats: readonly VehicleSeatSlot[];
+  readonly cannonPivot: THREE.Object3D | null;
+  readonly cannonBarrel: THREE.Object3D | null;
+  readonly turretPivot: THREE.Object3D | null;
+  readonly tankMuzzle: THREE.Object3D | null;
+  readonly heliMainRotor: THREE.Object3D | null;
+  readonly heliTailRotor: THREE.Object3D | null;
+  rotorRpm: number;
+  netTargetRotorRpm: number;
+  altitudeMeters: number;
+  turretYaw: number;
+  cannonPitch: number;
+  cannonRecoil: number;
+  cannonCooldownSec: number;
+  networkControlled: boolean;
+  occupantCallsigns: string[];
+  netTargetX: number;
+  netTargetY: number;
+  netTargetZ: number;
+  netTargetYaw: number;
+  netTargetPitch: number;
+  netTargetRoll: number;
+  netTargetSpeedMps: number;
+  netTargetTurretYaw: number;
+  netTargetCannonPitch: number;
   hp: number;
-  readonly maxHp: number;
+  maxHp: number;
   glassHp: number;
   readonly maxGlassHp: number;
   glassIntact: boolean;
@@ -108,6 +135,15 @@ export interface VehicleTelemetryReport {
   readonly cameraMode: VehicleCameraMode;
   readonly occupiedSeats: number;
   readonly totalSeats: number;
+  readonly seatIndex: number;
+  readonly seatRole: string;
+  readonly isDriver: boolean;
+  readonly isTank: boolean;
+  readonly isHelicopter: boolean;
+  readonly altitudeMeters: number;
+  readonly cannonCooldownSec: number;
+  readonly cannonReadyPct: number;
+  readonly occupantCallsigns: readonly string[];
   readonly intactTires: number;
   readonly totalTires: number;
   readonly glassIntact: boolean;
@@ -205,6 +241,220 @@ function buildFallbackVehicleRig(cfg: VehiclePhysicsConfig, isTruck: boolean): T
   return root;
 }
 
+function buildTankTurretRig(): {
+  readonly turretPivot: THREE.Group;
+  readonly cannonPivot: THREE.Group;
+  readonly cannonBarrel: THREE.Group;
+  readonly tankMuzzle: THREE.Object3D;
+} {
+  const turretPivot = new THREE.Group();
+  turretPivot.name = 'Turret_Pivot';
+  turretPivot.position.set(0, 1.88, 0.1);
+
+  const armorMat = new THREE.MeshStandardMaterial({
+    color: 0x3b4831,
+    roughness: 0.56,
+    metalness: 0.42,
+  });
+  const trimMat = new THREE.MeshStandardMaterial({
+    color: 0x262b24,
+    roughness: 0.65,
+    metalness: 0.52,
+  });
+
+  const turretRing = new THREE.Mesh(new THREE.CylinderGeometry(1.06, 1.12, 0.2, 16), trimMat);
+  turretRing.position.set(0, 0.08, 0);
+  turretPivot.add(turretRing);
+
+  const turretBody = new THREE.Mesh(new THREE.BoxGeometry(1.78, 0.64, 2.38), armorMat);
+  turretBody.position.set(0, 0.42, 0.12);
+  turretBody.castShadow = true;
+  turretBody.receiveShadow = true;
+  turretPivot.add(turretBody);
+
+  const glacisCheek = new THREE.Mesh(new THREE.BoxGeometry(1.56, 0.48, 0.72), armorMat);
+  glacisCheek.position.set(0, 0.36, -1.04);
+  glacisCheek.rotation.x = 0.24;
+  turretPivot.add(glacisCheek);
+
+  const cupola = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.36, 0.26, 12), trimMat);
+  cupola.position.set(0.45, 0.84, 0.22);
+  turretPivot.add(cupola);
+
+  const bustle = new THREE.Mesh(new THREE.BoxGeometry(1.54, 0.44, 0.76), trimMat);
+  bustle.position.set(0, 0.44, 1.38);
+  turretPivot.add(bustle);
+
+  const cannonPivot = new THREE.Group();
+  cannonPivot.name = 'Cannon_Pivot';
+  cannonPivot.position.set(0, 0.42, -1.16);
+  turretPivot.add(cannonPivot);
+
+  const mantlet = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.38, 0.44), trimMat);
+  cannonPivot.add(mantlet);
+
+  const cannonBarrel = new THREE.Group();
+  cannonBarrel.name = 'Cannon_Barrel';
+  cannonPivot.add(cannonBarrel);
+
+  const tubeGeo = new THREE.CylinderGeometry(0.105, 0.128, 3.45, 12);
+  tubeGeo.rotateX(Math.PI * 0.5);
+  const tubeMesh = new THREE.Mesh(tubeGeo, armorMat);
+  tubeMesh.position.set(0, 0, -1.78);
+  tubeMesh.castShadow = true;
+  cannonBarrel.add(tubeMesh);
+
+  const evacGeo = new THREE.CylinderGeometry(0.165, 0.165, 0.58, 12);
+  evacGeo.rotateX(Math.PI * 0.5);
+  const evacMesh = new THREE.Mesh(evacGeo, trimMat);
+  evacMesh.position.set(0, 0, -1.65);
+  cannonBarrel.add(evacMesh);
+
+  const brakeGeo = new THREE.CylinderGeometry(0.145, 0.13, 0.3, 12);
+  brakeGeo.rotateX(Math.PI * 0.5);
+  const brakeMesh = new THREE.Mesh(brakeGeo, trimMat);
+  brakeMesh.position.set(0, 0, -3.52);
+  cannonBarrel.add(brakeMesh);
+
+  const tankMuzzle = new THREE.Object3D();
+  tankMuzzle.name = 'Tank_Muzzle';
+  tankMuzzle.position.set(0, 0, -3.7);
+  cannonBarrel.add(tankMuzzle);
+
+  return { turretPivot, cannonPivot, cannonBarrel, tankMuzzle };
+}
+
+function buildHelicopterRig(): {
+  readonly root: THREE.Group;
+  readonly mainRotor: THREE.Group;
+  readonly tailRotor: THREE.Group;
+  readonly chinGun: THREE.Group;
+  readonly heliMuzzle: THREE.Object3D;
+} {
+  const root = new THREE.Group();
+  root.name = 'Helicopter_Root';
+
+  const hullMat = new THREE.MeshStandardMaterial({
+    color: 0x333f2e,
+    roughness: 0.52,
+    metalness: 0.44,
+  });
+  const trimMat = new THREE.MeshStandardMaterial({
+    color: 0x1e2220,
+    roughness: 0.65,
+    metalness: 0.55,
+  });
+  const glassMat = new THREE.MeshStandardMaterial({
+    color: 0x6ea6b8,
+    roughness: 0.14,
+    metalness: 0.3,
+    transparent: true,
+    opacity: 0.62,
+  });
+
+  const chassis = new THREE.Group();
+  chassis.name = 'Truck_Chassis';
+  root.add(chassis);
+
+  // Main streamlined cabin fuselage
+  const cabin = new THREE.Mesh(new THREE.BoxGeometry(2.15, 1.38, 4.65), hullMat);
+  cabin.position.set(0, 1.48, -0.35);
+  cabin.castShadow = true;
+  cabin.receiveShadow = true;
+  chassis.add(cabin);
+
+  // Nose & glazed pilot cockpit canopy
+  const nose = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.85, 1.35), hullMat);
+  nose.position.set(0, 1.25, -3.05);
+  nose.rotation.x = 0.25;
+  chassis.add(nose);
+
+  const canopy = new THREE.Mesh(new THREE.BoxGeometry(1.72, 0.72, 1.45), glassMat);
+  canopy.position.set(0, 1.88, -2.55);
+  canopy.rotation.x = 0.46;
+  chassis.add(canopy);
+
+  // Overhead twin turbine housing
+  const turbine = new THREE.Mesh(new THREE.BoxGeometry(1.25, 0.56, 2.75), trimMat);
+  turbine.position.set(0, 2.42, -0.15);
+  chassis.add(turbine);
+
+  // Stub weapon wings & rocket/gun pods
+  const stubWing = new THREE.Mesh(new THREE.BoxGeometry(4.35, 0.2, 0.92), hullMat);
+  stubWing.position.set(0, 1.55, -0.3);
+  chassis.add(stubWing);
+  for (const sx of [-1.95, 1.95]) {
+    const podGeo = new THREE.CylinderGeometry(0.24, 0.24, 1.55, 10);
+    podGeo.rotateX(Math.PI * 0.5);
+    const pod = new THREE.Mesh(podGeo, trimMat);
+    pod.position.set(sx, 1.38, -0.55);
+    chassis.add(pod);
+  }
+
+  // Landing Skids
+  const skidGeo = new THREE.CylinderGeometry(0.06, 0.06, 4.4, 8);
+  skidGeo.rotateX(Math.PI * 0.5);
+  for (const sx of [-1.05, 1.05]) {
+    const skid = new THREE.Mesh(skidGeo, trimMat);
+    skid.position.set(sx, 0.08, -0.45);
+    chassis.add(skid);
+    for (const sz of [-1.45, 0.65]) {
+      const strut = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.78, 8), trimMat);
+      strut.position.set(sx * 0.85, 0.44, sz);
+      strut.rotation.z = sx > 0 ? 0.24 : -0.24;
+      chassis.add(strut);
+    }
+  }
+
+  // Tail boom + vertical stabilizer + tail rotor
+  const tailBoom = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.66, 4.4), hullMat);
+  tailBoom.position.set(0, 1.72, 3.85);
+  tailBoom.castShadow = true;
+  chassis.add(tailBoom);
+
+  const tailFin = new THREE.Mesh(new THREE.BoxGeometry(0.18, 1.45, 0.95), hullMat);
+  tailFin.position.set(0, 2.38, 5.75);
+  tailFin.rotation.x = -0.28;
+  chassis.add(tailFin);
+
+  const tailRotor = new THREE.Group();
+  tailRotor.name = 'Heli_TailRotor';
+  tailRotor.position.set(0.24, 2.55, 5.95);
+  const trBlade1 = new THREE.Mesh(new THREE.BoxGeometry(0.05, 1.65, 0.16), trimMat);
+  const trBlade2 = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.16, 1.65), trimMat);
+  tailRotor.add(trBlade1, trBlade2);
+  chassis.add(tailRotor);
+
+  // Main 4-blade rotor mast
+  const mainRotor = new THREE.Group();
+  mainRotor.name = 'Heli_MainRotor';
+  mainRotor.position.set(0, 2.88, -0.15);
+  const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.2, 0.42, 10), trimMat);
+  mast.position.set(0, -0.15, 0);
+  mainRotor.add(mast);
+  const bladeNS = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.04, 11.4), trimMat);
+  const bladeEW = new THREE.Mesh(new THREE.BoxGeometry(11.4, 0.04, 0.32), trimMat);
+  mainRotor.add(bladeNS, bladeEW);
+  chassis.add(mainRotor);
+
+  // Chin 20mm Autocannon Gimbal
+  const chinGun = new THREE.Group();
+  chinGun.name = 'Heli_ChinGun';
+  chinGun.position.set(0, 0.72, -3.25);
+  const barrelGeo = new THREE.CylinderGeometry(0.06, 0.07, 1.35, 8);
+  barrelGeo.rotateX(Math.PI * 0.5);
+  const barrel = new THREE.Mesh(barrelGeo, trimMat);
+  barrel.position.set(0, 0, -0.55);
+  chinGun.add(barrel);
+  const heliMuzzle = new THREE.Object3D();
+  heliMuzzle.name = 'Heli_Muzzle';
+  heliMuzzle.position.set(0, 0, -1.35);
+  chinGun.add(heliMuzzle);
+  chassis.add(chinGun);
+
+  return { root, mainRotor, tailRotor, chinGun, heliMuzzle };
+}
+
 /**
  * Manages Drivable Tactical Vehicles (Myanmar Army 6x6 Transport Truck, Ford F-150 Raptor, 8x8 APC):
  * - Spawns & attaches articulated GLB rigs (Steer_FL/FR, 4x4/6x6 wheels, Door_FL..RR, Tailgate, Canopy, seats)
@@ -214,6 +464,7 @@ function buildFallbackVehicleRig(cfg: VehiclePhysicsConfig, isTruck: boolean): T
 export class VehicleManager {
   public readonly vehicles: DrivableVehicleRuntime[] = [];
   public activePlayerVehicleId: string | null = null;
+  public activePlayerSeatIndex = -1;
   public cameraMode: VehicleCameraMode = 'CHASE';
 
   private cameraOrbitYaw = 0;
@@ -246,6 +497,7 @@ export class VehicleManager {
 
   public clearAll(): void {
     this.activePlayerVehicleId = null;
+    this.activePlayerSeatIndex = -1;
     this.camInitialized = false;
     this.leadTrail.length = 0;
     this.leadTrailCumDist = 0;
@@ -265,9 +517,16 @@ export class VehicleManager {
     }
 
     const desc = getVehicleDescriptor(spec.typeId);
-    let root = this.assets.cloneModel(desc.modelPath);
-    if (root.children.length === 0) {
-      root = buildFallbackVehicleRig(desc.physicsConfig, spec.typeId === 'military_truck');
+    let heliRig: ReturnType<typeof buildHelicopterRig> | null = null;
+    let root: THREE.Group;
+    if (spec.typeId === 'helicopter') {
+      heliRig = buildHelicopterRig();
+      root = heliRig.root;
+    } else {
+      root = this.assets.cloneModel(desc.modelPath);
+      if (root.children.length === 0) {
+        root = buildFallbackVehicleRig(desc.physicsConfig, spec.typeId === 'military_truck');
+      }
     }
     root.name = `DrivableVehicle_${spec.id}`;
     root.rotation.order = 'YXZ';
@@ -347,6 +606,14 @@ export class VehicleManager {
     const convoyRole = spec.convoyRole ?? 'PLAYER_LEAD';
     const convoyOrderIndex = spec.convoyOrderIndex ?? 0;
 
+    let turretRig: ReturnType<typeof buildTankTurretRig> | null = null;
+    if (spec.typeId === 'tank') {
+      turretRig = buildTankTurretRig();
+      chassisNode.add(turretRig.turretPivot);
+      turretRig.turretPivot.rotation.y = (spec.turretYaw ?? spec.yaw) - spec.yaw;
+      turretRig.cannonPivot.rotation.x = spec.cannonPitch ?? 0.02;
+    }
+
     const runtime: DrivableVehicleRuntime = {
       id: spec.id,
       typeId: spec.typeId,
@@ -374,6 +641,30 @@ export class VehicleManager {
       glassNodes,
       taillightMats,
       seats,
+      turretPivot: turretRig?.turretPivot ?? null,
+      cannonPivot: turretRig?.cannonPivot ?? heliRig?.chinGun ?? null,
+      cannonBarrel: turretRig?.cannonBarrel ?? null,
+      tankMuzzle: turretRig?.tankMuzzle ?? heliRig?.heliMuzzle ?? null,
+      heliMainRotor: heliRig?.mainRotor ?? null,
+      heliTailRotor: heliRig?.tailRotor ?? null,
+      rotorRpm: 0,
+      netTargetRotorRpm: 0,
+      altitudeMeters: 0,
+      turretYaw: spec.turretYaw ?? spec.yaw,
+      cannonPitch: spec.cannonPitch ?? 0.02,
+      cannonRecoil: 0,
+      cannonCooldownSec: 0,
+      networkControlled: Boolean(spec.networkControlled),
+      occupantCallsigns: [],
+      netTargetX: spec.pos[0],
+      netTargetY: spec.pos[1],
+      netTargetZ: spec.pos[2],
+      netTargetYaw: spec.yaw,
+      netTargetPitch: 0,
+      netTargetRoll: 0,
+      netTargetSpeedMps: 0,
+      netTargetTurretYaw: spec.turretYaw ?? spec.yaw,
+      netTargetCannonPitch: spec.cannonPitch ?? 0.02,
       hp: desc.maxHp,
       maxHp: desc.maxHp,
       glassHp: desc.glassMaxHp,
@@ -474,14 +765,120 @@ export class VehicleManager {
     return best ? { vehicle: best, distMeters: bestDist } : null;
   }
 
-  public mountPlayer(vehicleId: string, playerOccupantId = 'PLAYER'): DrivableVehicleRuntime | null {
+  public syncNetworkVehicle(params: {
+    readonly id: string;
+    readonly typeId: VehicleTypeId;
+    readonly faction: VehicleFactionAffinity;
+    readonly x: number;
+    readonly y: number;
+    readonly z: number;
+    readonly yaw: number;
+    readonly pitchRad: number;
+    readonly rollRad: number;
+    readonly speedMps: number;
+    readonly rotorRpm?: number;
+    readonly turretYaw: number;
+    readonly cannonPitch: number;
+    readonly hp: number;
+    readonly maxHp: number;
+    readonly destroyed: boolean;
+    readonly cannonCooldownSec: number;
+    readonly occupantIds: readonly string[];
+    readonly occupantCallsigns: readonly string[];
+  }): DrivableVehicleRuntime {
+    let v = this.vehicles.find((item) => item.id === params.id);
+    if (!v) {
+      v = this.spawnVehicle({
+        id: params.id,
+        typeId: params.typeId,
+        faction: params.faction,
+        pos: [params.x, params.y, params.z],
+        yaw: params.yaw,
+        networkControlled: true,
+        turretYaw: params.turretYaw,
+        cannonPitch: params.cannonPitch,
+      });
+    }
+    v.networkControlled = true;
+    v.netTargetX = params.x;
+    v.netTargetY = params.y;
+    v.netTargetZ = params.z;
+    v.netTargetYaw = params.yaw;
+    v.netTargetPitch = params.pitchRad;
+    v.netTargetRoll = params.rollRad;
+    v.netTargetSpeedMps = params.speedMps;
+    v.netTargetRotorRpm = params.rotorRpm ?? (params.typeId === 'helicopter' ? 14 : 0);
+    v.netTargetTurretYaw = params.turretYaw;
+    v.netTargetCannonPitch = params.cannonPitch;
+    v.hp = params.hp;
+    v.maxHp = params.maxHp;
+    v.destroyed = params.destroyed;
+    v.cannonCooldownSec = params.cannonCooldownSec;
+    v.occupantCallsigns = [...params.occupantCallsigns];
+    for (let i = 0; i < v.seats.length; i++) {
+      v.seats[i].occupantId = params.occupantIds[i] || null;
+    }
+    return v;
+  }
+
+  public triggerTankRecoil(vehicleId: string): void {
+    const v = this.vehicles.find((item) => item.id === vehicleId);
+    if (v) v.cannonRecoil = 0.58;
+  }
+
+  public getTankMuzzleWorldPos(vehicleId: string, out: THREE.Vector3): boolean {
+    const v = this.vehicles.find((item) => item.id === vehicleId);
+    if (!v?.tankMuzzle) return false;
+    v.root.updateWorldMatrix(true, true);
+    v.tankMuzzle.getWorldPosition(out);
+    return true;
+  }
+
+  public getNetworkTurretAim(): { readonly yaw: number; readonly pitch: number } {
+    const v = this.getPlayerVehicle();
+    if (v?.typeId === 'helicopter') {
+      const pitch = THREE.MathUtils.clamp(0.08 - this.cameraOrbitPitch, -0.88, 0.3);
+      return { yaw: this.cameraOrbitYaw, pitch };
+    }
+    const pitch = THREE.MathUtils.clamp(0.18 - this.cameraOrbitPitch, -0.18, 0.42);
+    return { yaw: this.cameraOrbitYaw, pitch };
+  }
+
+  public syncLocalNetworkOccupancy(vehicleId: string, seatIndex: number): void {
+    if (!vehicleId || seatIndex < 0) {
+      if (this.activePlayerVehicleId) {
+        this.activePlayerVehicleId = null;
+        this.activePlayerSeatIndex = -1;
+        this.audioSynth?.stop();
+      }
+      return;
+    }
+    const v = this.vehicles.find((item) => item.id === vehicleId);
+    if (!v) return;
+    if (this.activePlayerVehicleId !== vehicleId || this.activePlayerSeatIndex !== seatIndex) {
+      this.activePlayerVehicleId = vehicleId;
+      this.activePlayerSeatIndex = seatIndex;
+      this.cameraOrbitYaw =
+        v.typeId === 'tank' || v.typeId === 'helicopter' ? v.turretYaw : v.physics.yaw;
+      this.cameraOrbitPitch = v.typeId === 'helicopter' ? 0.24 : 0.2;
+      this.camInitialized = false;
+    }
+  }
+
+  public mountPlayer(
+    vehicleId: string,
+    playerOccupantId = 'PLAYER',
+    seatIndex = 0
+  ): DrivableVehicleRuntime | null {
     const v = this.vehicles.find((item) => item.id === vehicleId && !item.destroyed);
     if (!v) return null;
+    const clampedSeat = Math.max(0, Math.min(v.seats.length - 1, seatIndex));
     this.activePlayerVehicleId = v.id;
-    v.seats[0].occupantId = playerOccupantId;
-    v.doorOpenTarget.Door_FL = 0;
-    this.cameraOrbitYaw = v.physics.yaw;
-    this.cameraOrbitPitch = 0.22;
+    this.activePlayerSeatIndex = clampedSeat;
+    v.seats[clampedSeat].occupantId = playerOccupantId;
+    if (clampedSeat === 0) v.doorOpenTarget.Door_FL = 0;
+    this.cameraOrbitYaw = v.typeId === 'tank' ? v.turretYaw : v.physics.yaw;
+    this.cameraOrbitPitch = 0.2;
     this.camInitialized = false;
     return v;
   }
@@ -493,10 +890,17 @@ export class VehicleManager {
     const v = this.getPlayerVehicle();
     if (!v) return null;
 
-    if (v.seats[0].occupantId === 'PLAYER') {
+    if (
+      this.activePlayerSeatIndex >= 0 &&
+      this.activePlayerSeatIndex < v.seats.length &&
+      v.seats[this.activePlayerSeatIndex].occupantId === 'PLAYER'
+    ) {
+      v.seats[this.activePlayerSeatIndex].occupantId = null;
+    } else if (v.seats[0].occupantId === 'PLAYER') {
       v.seats[0].occupantId = null;
     }
     this.activePlayerVehicleId = null;
+    this.activePlayerSeatIndex = -1;
     this.audioSynth?.stop();
 
     const right = computeRightVectorFromYaw(v.physics.yaw, this.tmpRight);
@@ -706,6 +1110,99 @@ export class VehicleManager {
 
     for (const v of this.vehicles) {
       const isDrivenByPlayer = !v.destroyed && v.id === this.activePlayerVehicleId;
+      if (v.networkControlled) {
+        if (v.cannonCooldownSec > 0) {
+          v.cannonCooldownSec = Math.max(0, v.cannonCooldownSec - dt);
+        }
+        const blend = Math.min(1, dt * 16);
+        v.physics.pos.x = THREE.MathUtils.lerp(v.physics.pos.x, v.netTargetX, blend);
+        v.physics.pos.y = THREE.MathUtils.lerp(v.physics.pos.y, v.netTargetY, blend);
+        v.physics.pos.z = THREE.MathUtils.lerp(v.physics.pos.z, v.netTargetZ, blend);
+
+        const lerpAngle = (cur: number, target: number): number => {
+          const diff = Math.atan2(Math.sin(target - cur), Math.cos(target - cur));
+          return cur + diff * blend;
+        };
+        v.physics.yaw = lerpAngle(v.physics.yaw, v.netTargetYaw);
+        v.physics.pitchRad = THREE.MathUtils.lerp(v.physics.pitchRad, v.netTargetPitch, blend);
+        v.physics.rollRad = THREE.MathUtils.lerp(v.physics.rollRad, v.netTargetRoll, blend);
+        v.physics.forwardSpeedMps = v.netTargetSpeedMps;
+        v.physics.gear =
+          Math.abs(v.physics.forwardSpeedMps) < 0.35
+            ? 'N'
+            : v.physics.forwardSpeedMps < 0
+              ? 'R'
+              : 'D';
+        v.physics.wheelSpinRad -=
+          (v.physics.forwardSpeedMps / Math.max(0.25, v.physics.config.wheelRadiusMeters)) * dt;
+        v.physics.engineRpmNormalized = THREE.MathUtils.clamp(
+          0.16 + Math.abs(v.physics.forwardSpeedMps) / Math.max(1, v.physics.config.maxForwardSpeedMps),
+          0.14,
+          1
+        );
+
+        // If local player is currently driving Tank or Helicopter, reflect immediate local turret/gun aim
+        if (
+          isDrivenByPlayer &&
+          (v.typeId === 'tank' || v.typeId === 'helicopter') &&
+          this.activePlayerSeatIndex === 0
+        ) {
+          const aim = this.getNetworkTurretAim();
+          v.turretYaw = aim.yaw;
+          v.cannonPitch = aim.pitch;
+        } else {
+          v.turretYaw = lerpAngle(v.turretYaw, v.netTargetTurretYaw);
+          v.cannonPitch = THREE.MathUtils.lerp(v.cannonPitch, v.netTargetCannonPitch, blend);
+        }
+
+        v.altitudeMeters = Math.max(
+          0,
+          Math.round(v.physics.pos.y - sampleGroundY(v.physics.pos.x, v.physics.pos.z))
+        );
+        v.rotorRpm = THREE.MathUtils.damp(v.rotorRpm, v.netTargetRotorRpm, 5.5, dt);
+        if (v.heliMainRotor) {
+          v.heliMainRotor.rotation.y += (v.destroyed ? 0 : Math.max(2.5, v.rotorRpm)) * dt;
+        }
+        if (v.heliTailRotor) {
+          v.heliTailRotor.rotation.x += (v.destroyed ? 0 : Math.max(4.0, v.rotorRpm * 2.2)) * dt;
+        }
+
+        v.root.visible = !v.destroyed;
+        v.root.position.copy(v.physics.pos);
+        v.root.rotation.set(v.physics.pitchRad, v.physics.yaw, v.physics.rollRad, 'YXZ');
+
+        if (v.wheelFL) v.wheelFL.rotation.x = v.physics.wheelSpinRad;
+        if (v.wheelFR) v.wheelFR.rotation.x = v.physics.wheelSpinRad;
+        if (v.wheelML) v.wheelML.rotation.x = v.physics.wheelSpinRad;
+        if (v.wheelMR) v.wheelMR.rotation.x = v.physics.wheelSpinRad;
+        if (v.wheelRL) v.wheelRL.rotation.x = v.physics.wheelSpinRad;
+        if (v.wheelRR) v.wheelRR.rotation.x = v.physics.wheelSpinRad;
+
+        v.cannonRecoil = THREE.MathUtils.damp(v.cannonRecoil, 0, 12, dt);
+        if (v.turretPivot) v.turretPivot.rotation.y = v.turretYaw - v.physics.yaw;
+        if (v.cannonPivot) {
+          v.cannonPivot.rotation.x = v.cannonPitch;
+          if (v.typeId === 'helicopter') {
+            v.cannonPivot.rotation.y = v.turretYaw - v.physics.yaw;
+          }
+        }
+        if (v.cannonBarrel) v.cannonBarrel.position.z = v.cannonRecoil;
+
+        if (isDrivenByPlayer) {
+          this.audioSynth?.update(dt, {
+            active: true,
+            speedMps: v.physics.forwardSpeedMps,
+            lateralSpeedMps: 0,
+            throttle: this.activePlayerSeatIndex === 0 ? driverInput.throttle : 0,
+            rpmNormalized: v.physics.engineRpmNormalized,
+            gear: v.physics.gear,
+            surface: v.physics.surface,
+            tireSkidIntensity: 0,
+          });
+        }
+        continue;
+      }
+
       const input: VehicleControlInput = isDrivenByPlayer
         ? driverInput
         : !v.destroyed && v.convoyRole === 'AI_ESCORT'
@@ -771,6 +1268,11 @@ export class VehicleManager {
         const hubRadius = Math.max(0.24, v.physics.config.wheelRadiusMeters - (w.punctured ? 0.14 : 0));
         return hubRadius + clampedTravel;
       };
+
+      v.cannonRecoil = THREE.MathUtils.damp(v.cannonRecoil, 0, 12, dt);
+      if (v.turretPivot) v.turretPivot.rotation.y = v.turretYaw - v.physics.yaw;
+      if (v.cannonPivot) v.cannonPivot.rotation.x = v.cannonPitch;
+      if (v.cannonBarrel) v.cannonBarrel.position.z = v.cannonRecoil;
 
       // Sync Front Steering Knuckles (+Y Yaw) & Hubs
       const innerSteer = v.physics.steerAngleRad;
@@ -901,39 +1403,69 @@ export class VehicleManager {
     mouseDeltaY: number,
     sensitivity: number,
     baseFov: number,
-    sampleGroundY: TerrainHeightSampler
+    sampleGroundY: TerrainHeightSampler,
+    isOpticZoom = false
   ): void {
     const v = this.getPlayerVehicle();
     if (!v) return;
 
     const desc = getVehicleDescriptor(v.typeId);
+    const isTankGunner =
+      (v.typeId === 'tank' || v.typeId === 'helicopter') && this.activePlayerSeatIndex === 0;
+    const isHeli = v.typeId === 'helicopter';
 
-    if (this.cameraMode === 'HOOD') {
-      const cosY = Math.cos(v.physics.yaw);
-      const sinY = Math.sin(v.physics.yaw);
-      const [ox, oy, oz] = desc.hoodCameraOffset;
-      const hoodWorldX = v.physics.pos.x + ox * cosY + oz * sinY;
-      const hoodWorldZ = v.physics.pos.z - ox * sinY + oz * cosY;
-      const hoodWorldY = v.physics.pos.y + oy;
-      const aheadX = hoodWorldX - 24 * sinY;
-      const aheadZ = hoodWorldZ - 24 * cosY;
+    if (this.cameraMode === 'HOOD' || (isTankGunner && isOpticZoom)) {
+      if (isTankGunner) {
+        this.cameraOrbitYaw -= mouseDeltaX * sensitivity * (isOpticZoom ? 0.52 : 1.0);
+        this.cameraOrbitPitch = THREE.MathUtils.clamp(
+          this.cameraOrbitPitch + mouseDeltaY * sensitivity * (isOpticZoom ? 0.45 : 0.8),
+          isHeli ? -0.22 : -0.18,
+          isHeli ? 0.92 : 0.42
+        );
+        const aim = this.getNetworkTurretAim();
+        const fwdX = -Math.sin(aim.yaw) * Math.cos(aim.pitch);
+        const fwdY = Math.sin(aim.pitch);
+        const fwdZ = -Math.cos(aim.yaw) * Math.cos(aim.pitch);
+        const mountY = isHeli ? 1.55 : 2.58;
+        const mountFwd = isHeli ? 2.4 : 0.45;
+        camera.position.set(
+          v.physics.pos.x + fwdX * mountFwd,
+          v.physics.pos.y + mountY,
+          v.physics.pos.z + fwdZ * mountFwd
+        );
+        this.camLookAtTarget.set(
+          camera.position.x + fwdX * 60,
+          camera.position.y + fwdY * 60,
+          camera.position.z + fwdZ * 60
+        );
+        camera.lookAt(this.camLookAtTarget);
+      } else {
+        const cosY = Math.cos(v.physics.yaw);
+        const sinY = Math.sin(v.physics.yaw);
+        const [ox, oy, oz] = desc.hoodCameraOffset;
+        const hoodWorldX = v.physics.pos.x + ox * cosY + oz * sinY;
+        const hoodWorldZ = v.physics.pos.z - ox * sinY + oz * cosY;
+        const hoodWorldY = v.physics.pos.y + oy;
+        const aheadX = hoodWorldX - 24 * sinY;
+        const aheadZ = hoodWorldZ - 24 * cosY;
 
-      camera.position.set(hoodWorldX, hoodWorldY, hoodWorldZ);
-      this.camLookAtTarget.set(
-        aheadX,
-        hoodWorldY - 0.8 + Math.sin(v.physics.pitchRad) * 18,
-        aheadZ
-      );
-      camera.lookAt(this.camLookAtTarget);
+        camera.position.set(hoodWorldX, hoodWorldY, hoodWorldZ);
+        this.camLookAtTarget.set(
+          aheadX,
+          hoodWorldY - 0.8 + Math.sin(v.physics.pitchRad) * 18,
+          aheadZ
+        );
+        camera.lookAt(this.camLookAtTarget);
+      }
     } else {
       this.cameraOrbitYaw -= mouseDeltaX * sensitivity;
       this.cameraOrbitPitch = THREE.MathUtils.clamp(
         this.cameraOrbitPitch + mouseDeltaY * sensitivity * 0.8,
-        0.04,
-        0.72
+        isHeli ? -0.2 : 0.02,
+        isHeli ? 0.92 : 0.72
       );
 
-      if (Math.abs(mouseDeltaX) < 0.0005 && Math.abs(v.physics.forwardSpeedMps) > 1.8) {
+      if (!isTankGunner && Math.abs(mouseDeltaX) < 0.0005 && Math.abs(v.physics.forwardSpeedMps) > 1.8) {
         const targetYaw =
           v.physics.forwardSpeedMps >= 0 ? v.physics.yaw : v.physics.yaw + Math.PI;
         const diff = Math.atan2(
@@ -946,7 +1478,7 @@ export class VehicleManager {
       const speedBoostDist = Math.min(1.6, Math.abs(v.physics.forwardSpeedMps) * 0.045);
       const chaseDist = desc.chaseCameraDist + speedBoostDist;
       const horizDist = chaseDist * Math.cos(this.cameraOrbitPitch);
-      const camOffsetY = 1.9 + chaseDist * Math.sin(this.cameraOrbitPitch);
+      const camOffsetY = 2.0 + chaseDist * Math.sin(this.cameraOrbitPitch);
 
       const desiredX = v.physics.pos.x + Math.sin(this.cameraOrbitYaw) * horizDist;
       const desiredZ = v.physics.pos.z + Math.cos(this.cameraOrbitYaw) * horizDist;
@@ -963,11 +1495,23 @@ export class VehicleManager {
       }
 
       camera.position.copy(this.camCurrentPos);
-      this.camLookAtTarget.set(
-        v.physics.pos.x,
-        v.physics.pos.y + (v.typeId === 'military_truck' ? 1.8 : 1.35),
-        v.physics.pos.z
-      );
+      if (isTankGunner) {
+        const aim = this.getNetworkTurretAim();
+        const fwdX = -Math.sin(aim.yaw) * Math.cos(aim.pitch);
+        const fwdY = Math.sin(aim.pitch);
+        const fwdZ = -Math.cos(aim.yaw) * Math.cos(aim.pitch);
+        this.camLookAtTarget.set(
+          v.physics.pos.x + fwdX * 36,
+          v.physics.pos.y + 2.25 + fwdY * 36,
+          v.physics.pos.z + fwdZ * 36
+        );
+      } else {
+        this.camLookAtTarget.set(
+          v.physics.pos.x,
+          v.physics.pos.y + (v.typeId === 'military_truck' ? 1.8 : 1.35),
+          v.physics.pos.z
+        );
+      }
       camera.lookAt(this.camLookAtTarget);
     }
 
@@ -975,7 +1519,7 @@ export class VehicleManager {
       1,
       Math.abs(v.physics.forwardSpeedMps) / v.physics.config.maxForwardSpeedMps
     );
-    const targetFov = baseFov + speedRatio * 10.0;
+    const targetFov = isTankGunner && isOpticZoom ? Math.max(32, baseFov * 0.48) : baseFov + speedRatio * 10.0;
     if (Math.abs(camera.fov - targetFov) > 0.04) {
       camera.fov = THREE.MathUtils.damp(camera.fov, targetFov, 7.5, dt);
       camera.updateProjectionMatrix();
@@ -992,6 +1536,14 @@ export class VehicleManager {
       0
     );
     const totalCapacity = this.vehicles.reduce((sum, veh) => sum + veh.seats.length, 0);
+    const activeSeatIdx = Math.max(0, this.activePlayerSeatIndex);
+    const seatSpec = v.seats[activeSeatIdx] ?? v.seats[0];
+    const cannonReadyPct =
+      v.typeId === 'tank'
+        ? Math.round(Math.max(0, Math.min(1, 1 - v.cannonCooldownSec / 2.4)) * 100)
+        : v.typeId === 'helicopter'
+          ? Math.round(Math.max(0, Math.min(1, 1 - v.cannonCooldownSec / 0.18)) * 100)
+          : 100;
     return {
       vehicleId: v.id,
       typeId: v.typeId,
@@ -1006,6 +1558,15 @@ export class VehicleManager {
       cameraMode: this.cameraMode,
       occupiedSeats: occupied,
       totalSeats: v.seats.length,
+      seatIndex: activeSeatIdx,
+      seatRole: seatSpec?.role ?? 'DRIVER',
+      isDriver: activeSeatIdx === 0,
+      isTank: v.typeId === 'tank',
+      isHelicopter: v.typeId === 'helicopter',
+      altitudeMeters: v.altitudeMeters,
+      cannonCooldownSec: Number(v.cannonCooldownSec.toFixed(1)),
+      cannonReadyPct,
+      occupantCallsigns: v.occupantCallsigns,
       intactTires,
       totalTires: v.tireHp.length,
       glassIntact: v.glassIntact,

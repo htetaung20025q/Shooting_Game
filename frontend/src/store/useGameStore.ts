@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import type {
+  MultiplayerMapId,
   MultiplayerMode,
   PlayerMatchHistoryItem,
   PlayerStatisticsRecord,
@@ -33,6 +34,7 @@ const EMPTY_PRIVATE_LOBBY: PrivateLobbySnapshot = {
   dbRoomId: '',
   roomCode: null,
   mode: 'DUEL_1V1',
+  mapId: 'city_district',
   status: 'LOBBY',
   hostPlayerId: '',
   selfPlayerId: '',
@@ -186,6 +188,7 @@ class LobbyStoreController {
 
   public async createPrivateMultiplayerRoom(params: {
     mode: MultiplayerMode;
+    mapId?: MultiplayerMapId;
     matchDurationSec: number;
     scoreLimit: number;
     preferredTeam: TeamSide;

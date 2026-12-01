@@ -1,6 +1,11 @@
 import { ArraySchema, MapSchema, Schema, type } from '@colyseus/schema';
-import type { MultiplayerMode, RoomLifecycleStatus } from '../../../shared/multiplayerTypes.js';
+import type {
+  MultiplayerMapId,
+  MultiplayerMode,
+  RoomLifecycleStatus,
+} from '../../../shared/multiplayerTypes.js';
 import { PlayerState } from './PlayerState.js';
+import { VehicleState } from './VehicleState.js';
 
 export class KillFeedEntrySchema extends Schema {
   @type('string') public id = '';
@@ -16,6 +21,7 @@ export class KillFeedEntrySchema extends Schema {
 export class GameState extends Schema {
   @type('string') public roomId = '';
   @type('string') public mode: MultiplayerMode = 'DUEL_1V1';
+  @type('string') public mapId: MultiplayerMapId = 'sector_zero';
   @type('string') public status: RoomLifecycleStatus = 'LOBBY';
   @type('string') public hostPlayerId = '';
   @type('uint8') public maxPlayers = 2;
@@ -30,5 +36,6 @@ export class GameState extends Schema {
   @type('uint32') public serverTick = 0;
 
   @type({ map: PlayerState }) public players = new MapSchema<PlayerState>();
+  @type({ map: VehicleState }) public vehicles = new MapSchema<VehicleState>();
   @type([KillFeedEntrySchema]) public killFeed = new ArraySchema<KillFeedEntrySchema>();
 }

@@ -445,5 +445,80 @@ describe('Phase 8: Myanmar Military Transport Truck, Ground Physics, 8-Seat Tran
 
     // 6. Verify PhysicsWorld Rapier castWorldRay preserves static colliders cleanly alongside OBB cover
     expect(typeof PhysicsWorld.ensureInitialized).toBe('function');
+
+    // 7. Verify Main Battle Tank descriptor, articulated 105mm turret/muzzle, and network occupancy sync
+    const tankDesc = getVehicleDescriptor('tank');
+    expect(tankDesc.typeId).toBe('tank');
+    expect(tankDesc.maxHp).toBe(3200);
+    const tank = vm.spawnVehicle({
+      id: 'net_tank_01',
+      typeId: 'tank',
+      faction: 'TATMADAW',
+      pos: [12, 0, 12],
+      yaw: 0,
+      networkControlled: true,
+      turretYaw: 0.75,
+      cannonPitch: 0.12,
+    });
+    expect(tank.turretPivot).not.toBeNull();
+    expect(tank.cannonPivot).not.toBeNull();
+    expect(tank.tankMuzzle).not.toBeNull();
+    vm.syncLocalNetworkOccupancy(tank.id, 0);
+    vm.triggerTankRecoil(tank.id);
+    expect(tank.cannonRecoil).toBeCloseTo(0.58, 2);
+    const hud = vm.getHudState();
+    expect(hud?.isTank).toBe(true);
+    expect(hud?.isDriver).toBe(true);
+
+    // 8. Verify UH-60 Armed Helicopter descriptor, dual rotors, chin 20mm gun & altitude telemetry
+    const heliDesc = getVehicleDescriptor('helicopter');
+    expect(heliDesc.typeId).toBe('helicopter');
+    expect(heliDesc.seats.length).toBe(4);
+    const heli = vm.spawnVehicle({
+      id: 'net_heli_01',
+      typeId: 'helicopter',
+      faction: 'TATMADAW',
+      pos: [0, 18, 0],
+      yaw: Math.PI,
+      networkControlled: true,
+      turretYaw: Math.PI,
+      cannonPitch: -0.25,
+    });
+    expect(heli.heliMainRotor).not.toBeNull();
+    expect(heli.heliTailRotor).not.toBeNull();
+    expect(heli.tankMuzzle).not.toBeNull();
+    vm.syncLocalNetworkOccupancy(heli.id, 0);
+    vm.syncNetworkVehicle({
+      id: heli.id,
+      typeId: 'helicopter',
+      faction: 'TATMADAW',
+      x: 0,
+      y: 22,
+      z: 0,
+      yaw: Math.PI,
+      pitchRad: -0.1,
+      rollRad: 0,
+      speedMps: 24,
+      rotorRpm: 26,
+      turretYaw: Math.PI,
+      cannonPitch: -0.25,
+      hp: 1450,
+      maxHp: 1450,
+      destroyed: false,
+      cannonCooldownSec: 0,
+      occupantIds: ['PLAYER', '', '', ''],
+      occupantCallsigns: ['PILOT'],
+    });
+    vm.step(
+      0.05,
+      { throttle: 1, steer: 0, handbrake: false },
+      () => 0,
+      () => 'ROAD',
+      buildOpenWorldMapDefinition()
+    );
+    expect(heli.heliMainRotor!.rotation.y).toBeGreaterThan(0);
+    const heliHud = vm.getHudState();
+    expect(heliHud?.isHelicopter).toBe(true);
+    expect(heliHud?.altitudeMeters).toBeGreaterThanOrEqual(18);
   });
 });

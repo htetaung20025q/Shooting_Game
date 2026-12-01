@@ -4,6 +4,7 @@ import {
   ArrowUp,
   Crosshair,
   Hand,
+  HeartPulse,
   Plane,
   RotateCw,
   Shield,
@@ -288,8 +289,8 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({ hud, m
           </button>
         )}
 
-        {/* Slim Integrated HP + Stamina Strip */}
-        <div className="tactical-glass px-2.5 py-1 rounded-xs flex items-center gap-2 font-mono text-[10px] w-full">
+        {/* Slim Integrated HP + Stamina + Medkit Strip */}
+        <div className="pointer-events-auto tactical-glass px-2.5 py-1 rounded-xs flex items-center gap-2 font-mono text-[10px] w-full">
           <Shield className={`w-3.5 h-3.5 shrink-0 ${isLowHp ? 'text-hostile' : 'text-ally'}`} />
           <span className={`font-bold shrink-0 ${isLowHp ? 'text-hostile' : 'text-text-primary'}`}>
             {hud.health}
@@ -302,7 +303,21 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({ hud, m
               size="sm"
             />
           </div>
-          <span className="text-text-muted shrink-0">STM {hud.stamina}%</span>
+          <button
+            type="button"
+            disabled={hud.medkits <= 0 || hud.health >= hud.maxHealth || hud.isHealing}
+            onClick={() => gameEngineSingleton.triggerSelfHeal()}
+            className={`px-1.5 py-0.5 rounded-xs border font-mono text-[9px] font-bold inline-flex items-center gap-1 shrink-0 ${
+              hud.isHealing
+                ? 'bg-success text-accent-contrast border-success'
+                : hud.health < hud.maxHealth && hud.medkits > 0
+                  ? 'bg-success/20 text-success border-success'
+                  : 'bg-surface-muted text-text-muted border-surface-border opacity-60'
+            }`}
+          >
+            <HeartPulse className="w-3 h-3" />
+            {hud.isHealing ? `${Math.round(hud.healProgress * 100)}%` : `×${hud.medkits}`}
+          </button>
         </div>
 
         {/* Weapon Quick Slots [1][2][3] & Live Ammo Counter */}
@@ -345,6 +360,40 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({ hud, m
         }}
       >
         <div className="flex flex-col items-end gap-1.5">
+          {hud.activeVehicle?.isHelicopter && hud.activeVehicle?.isDriver && (
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onPointerDown={() => gameEngineSingleton.setTouchHeliAltitude(true, false)}
+                onPointerUp={() => gameEngineSingleton.setTouchHeliAltitude(false, false)}
+                onPointerCancel={() => gameEngineSingleton.setTouchHeliAltitude(false, false)}
+                className="pointer-events-auto h-8 px-2.5 rounded-sm border font-mono text-[10px] font-bold bg-ally-muted text-ally border-ally"
+              >
+                ▲ UP
+              </button>
+              <button
+                type="button"
+                onPointerDown={() => gameEngineSingleton.setTouchHeliAltitude(false, true)}
+                onPointerUp={() => gameEngineSingleton.setTouchHeliAltitude(false, false)}
+                onPointerCancel={() => gameEngineSingleton.setTouchHeliAltitude(false, false)}
+                className="pointer-events-auto h-8 px-2.5 rounded-sm border font-mono text-[10px] font-bold tactical-glass text-text-primary border-surface-border"
+              >
+                ▼ DN
+              </button>
+            </div>
+          )}
+          {(hud.nearbyVehiclePrompt || hud.activeVehicle) && (
+            <button
+              type="button"
+              onClick={() => {
+                gameEngineSingleton.setTouchInteract(true);
+                window.setTimeout(() => gameEngineSingleton.setTouchInteract(false), 60);
+              }}
+              className="pointer-events-auto h-8 px-2.5 rounded-sm border font-mono text-[10px] font-bold inline-flex items-center gap-1 bg-accent text-accent-contrast border-accent"
+            >
+              {hud.activeVehicle ? 'EXIT VEHICLE' : 'DRIVE / RIDE'}
+            </button>
+          )}
           {canLaunchDrone && (
             <button
               type="button"
@@ -461,7 +510,15 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({ hud, m
         >
           <Target className="w-7 h-7 text-hostile" />
           <span className="font-mono text-[10px] font-bold">
-            {hud.isDroneFpActive ? 'BOMB' : lang === 'MM' ? 'ပစ်' : 'SHOOT'}
+            {hud.isDroneFpActive
+              ? 'BOMB'
+              : hud.activeVehicle?.isHelicopter && hud.activeVehicle?.isDriver
+                ? '20MM'
+                : hud.activeVehicle?.isTank && hud.activeVehicle?.isDriver
+                  ? '105MM'
+                  : lang === 'MM'
+                    ? 'ပစ်'
+                    : 'SHOOT'}
           </span>
         </button>
       </div>

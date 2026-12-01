@@ -35,6 +35,10 @@ import {
   Modal,
   ProgressBar,
 } from '../primitives/Atoms';
+import {
+  MULTIPLAYER_MAP_SPECS,
+  type MultiplayerMapId,
+} from '../../../../shared/multiplayerTypes';
 import type {
   FactionId,
   GameModeId,
@@ -541,6 +545,7 @@ export const MainMenuHub: React.FC = () => {
   const [previewRole, setPreviewRole] = useState<SoldierRole>('RIFLEMAN');
   const [previewWalking, setPreviewWalking] = useState(false);
   const [selectedSoloMode, setSelectedSoloMode] = useState<GameModeId>('TDM');
+  const [selectedSoloArena, setSelectedSoloArena] = useState<MultiplayerMapId>('city_district');
   const [selectedPrimary, setSelectedPrimary] = useState<WeaponId>(
     gameEngineSingleton.primaryLoadout
   );
@@ -883,13 +888,53 @@ export const MainMenuHub: React.FC = () => {
                 </div>
               </div>
 
+              {(selectedSoloMode === 'TDM' ||
+                selectedSoloMode === 'SOLO_SKIRMISH' ||
+                selectedSoloMode === 'DOMINATION') && (
+                <div>
+                  <div className="text-2xs font-mono text-text-muted mb-1.5 font-myanmar">
+                    {tText('SELECT BATTLEFIELD ARENA (360M – 640M)', 'စစ်မြေပြင်ဇုန် ရွေးချယ်ရန်', lang)}
+                  </div>
+                  <div className="grid grid-cols-3 gap-2">
+                    {(['city_district', 'highland_village', 'sector_zero'] as const).map((mId) => {
+                      const spec = MULTIPLAYER_MAP_SPECS[mId];
+                      const active = selectedSoloArena === mId;
+                      return (
+                        <button
+                          key={mId}
+                          type="button"
+                          onClick={() => {
+                            setSelectedSoloArena(mId);
+                            gameEngineSingleton.setSelectedSoloArenaMap(mId);
+                          }}
+                          className={`p-2.5 rounded-sm border text-left transition-colors cursor-pointer ${
+                            active
+                              ? 'bg-accent-muted border-accent text-text-primary'
+                              : 'bg-surface-muted border-surface-border text-text-secondary hover:border-text-muted'
+                          }`}
+                        >
+                          <div className="font-mono text-2xs font-bold font-myanmar truncate">
+                            {tText(spec.name, spec.nameMm, lang)}
+                          </div>
+                          <div className="font-mono text-2xs text-accent mt-0.5">
+                            {spec.sizeMeters}M × {spec.sizeMeters}M
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
               <div className="pt-1 flex flex-col sm:flex-row gap-2.5">
                 <Button
                   variant="primary"
                   size="lg"
                   className="flex-1"
                   loading={!hud.isEngineReady}
-                  onClick={() => gameEngineSingleton.startSoloMatch(selectedSoloMode)}
+                  onClick={() =>
+                    gameEngineSingleton.startSoloMatch(selectedSoloMode, selectedSoloArena)
+                  }
                 >
                   {hud.isEngineReady
                     ? `DEPLOY INTO RAINFOREST (${selectedFaction === 'TATMADAW' ? 'MYANMAR ARMY' : 'EAO'})`

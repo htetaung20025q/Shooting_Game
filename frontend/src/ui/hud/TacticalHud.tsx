@@ -7,6 +7,7 @@ import {
   Circle,
   Compass,
   Crosshair as CrosshairIcon,
+  HeartPulse,
   Maximize,
   Pause,
   RotateCw,
@@ -265,6 +266,7 @@ export const TacticalHud: React.FC = () => {
         <div className="flex flex-col items-start gap-1.5">
           <MinimapCanvas
             mode={hud.mode}
+            mapId={hud.mapId}
             playerX={hud.playerX}
             playerZ={hud.playerZ}
             playerYaw={hud.playerYaw}
@@ -748,6 +750,47 @@ export const TacticalHud: React.FC = () => {
         </div>
       )}
 
+      {/* Tank 105mm OR Helicopter 20mm Gunner Optic Crosshair */}
+      {hud.screen === 'IN_GAME' &&
+        hud.health > 0 &&
+        (hud.activeVehicle?.isTank || hud.activeVehicle?.isHelicopter) &&
+        hud.activeVehicle?.isDriver && (
+          <div className="fixed inset-0 flex items-center justify-center pointer-events-none">
+            <div className="relative w-16 h-16 flex items-center justify-center">
+              <div className="absolute inset-0 rounded-full border border-accent/65" />
+              <div className="w-1.5 h-1.5 rounded-full bg-hostile" />
+              <div className="absolute inset-x-0 h-px bg-accent/55" />
+              <div className="absolute inset-y-0 w-px bg-accent/55" />
+              <div
+                className={`absolute -bottom-6 font-mono text-[10px] font-bold px-1.5 py-0.5 rounded-xs border whitespace-nowrap ${
+                  (hud.activeVehicle.cannonReadyPct ?? 100) >= 100
+                    ? 'bg-success/25 border-success text-success'
+                    : 'bg-bg-primary/75 border-accent/45 text-accent'
+                }`}
+              >
+                {hud.activeVehicle.isHelicopter
+                  ? `ALT ${hud.activeVehicle.altitudeMeters ?? 0}M • 20MM ARMED`
+                  : (hud.activeVehicle.cannonReadyPct ?? 100) >= 100
+                    ? '105MM HE READY'
+                    : `LOAD ${hud.activeVehicle.cannonCooldownSec ?? 0}s`}
+              </div>
+            </div>
+          </div>
+        )}
+
+      {/* Center Self-Heal Channel Progress Bar */}
+      {hud.screen === 'IN_GAME' && hud.health > 0 && hud.isHealing && (
+        <div className="fixed top-[54%] inset-x-0 flex flex-col items-center pointer-events-none">
+          <div className="bg-bg-primary/80 backdrop-blur-md px-4 py-2 rounded-xs border border-success w-60 space-y-1.5 text-center shadow-panel">
+            <div className="font-mono text-xs text-success font-bold flex items-center justify-center gap-1.5">
+              <HeartPulse className="w-3.5 h-3.5 animate-pulse" />
+              <span>APPLYING FIELD MEDKIT...</span>
+            </div>
+            <ProgressBar value={hud.healProgress * 100} max={100} variant="success" size="sm" />
+          </div>
+        </div>
+      )}
+
       {/* Center [E] Rescue Hold Prompt (desktop; MobileTouchControls provides touch button on mobile) */}
       {mHud?.vipPrompt?.canInteract && !hud.isTouchActive && (
         <div className="fixed top-[56%] inset-x-0 flex flex-col items-center">
@@ -851,6 +894,21 @@ export const TacticalHud: React.FC = () => {
               style={{ width: `${Math.max(0, Math.min(100, hud.stamina))}%` }}
             />
           </div>
+          <div className="flex items-center justify-between pt-0.5 border-t border-surface-border/70 font-mono text-[10px]">
+            <span className="inline-flex items-center gap-1 text-success font-bold">
+              <HeartPulse className="w-3 h-3" />
+              MEDKIT ×{hud.medkits}
+            </span>
+            <span
+              className={
+                hud.health < hud.maxHealth && hud.medkits > 0
+                  ? 'text-accent font-bold animate-pulse'
+                  : 'text-text-muted'
+              }
+            >
+              [H / 4] HEAL
+            </span>
+          </div>
         </div>
 
         {hud.vehicleCover && hud.vehicleCover.status !== 'NONE' && !hud.activeVehicle && hud.screen === 'IN_GAME' && (
@@ -920,8 +978,9 @@ export const TacticalHud: React.FC = () => {
               <div className="text-right font-mono text-[10px] text-text-muted">
                 <div>RPM {hud.activeVehicle.rpmPct}% • ARMOR {hud.activeVehicle.hp}/{hud.activeVehicle.maxHp}</div>
                 <div>
-                  TIRES {hud.activeVehicle.intactTires ?? 4}/{hud.activeVehicle.totalTires ?? 4} •{' '}
-                  {hud.activeVehicle.glassIntact === false ? 'GLASS SHATTERED' : 'GLASS OK'}
+                  {hud.activeVehicle.isHelicopter
+                    ? `ALTITUDE ${hud.activeVehicle.altitudeMeters ?? 0}M • ROTOR ONLINE`
+                    : `TIRES ${hud.activeVehicle.intactTires ?? 4}/${hud.activeVehicle.totalTires ?? 4} • ${hud.activeVehicle.glassIntact === false ? 'GLASS SHATTERED' : 'GLASS OK'}`}
                 </div>
               </div>
             </div>
@@ -933,9 +992,39 @@ export const TacticalHud: React.FC = () => {
               size="sm"
             />
 
+            {(hud.activeVehicle.isTank || hud.activeVehicle.isHelicopter) && hud.activeVehicle.isDriver && (
+              <div className="pt-1 space-y-1">
+                <div className="flex items-center justify-between font-mono text-[10px]">
+                  <span className="text-accent font-bold">
+                    {hud.activeVehicle.isHelicopter ? '20MM AUTOCANNON PODS' : '105MM M68 CANNON'}
+                  </span>
+                  <span className="text-text-secondary">
+                    {(hud.activeVehicle.cannonReadyPct ?? 100) >= 100 ? '[LMB] READY' : 'RELOADING'}
+                  </span>
+                </div>
+                <ProgressBar
+                  value={hud.activeVehicle.cannonReadyPct ?? 100}
+                  max={100}
+                  variant="accent"
+                  size="sm"
+                />
+              </div>
+            )}
+
+            {hud.activeVehicle.occupantCallsigns && hud.activeVehicle.occupantCallsigns.length > 0 && (
+              <div className="border-t border-surface-border/70 pt-1 text-[10px] font-mono text-ally truncate">
+                CREW ({hud.activeVehicle.seatRole ?? 'SEATED'}):{' '}
+                {hud.activeVehicle.occupantCallsigns.join(' • ')}
+              </div>
+            )}
+
             <div className="flex items-center justify-between text-[10px] font-mono text-text-secondary pt-0.5">
-              <span>[V] CAM: {hud.activeVehicle.cameraMode} • [T] SQUAD</span>
-              <span>[SPACE] BRAKE • [E] EXIT</span>
+              <span>
+                {hud.activeVehicle.isHelicopter
+                  ? '[SPACE] UP • [C] DOWN • [RMB] ZOOM'
+                  : `[V] CAM: ${hud.activeVehicle.cameraMode}${hud.activeVehicle.isTank && hud.activeVehicle.isDriver ? ' • [RMB] ZOOM' : ''}`}
+              </span>
+              <span>[E] EXIT</span>
             </div>
           </div>
         ) : (

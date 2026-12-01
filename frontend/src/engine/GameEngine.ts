@@ -25,15 +25,22 @@ import { AssetRegistry } from './renderer/AssetRegistry';
 import { MapRenderer } from './renderer/MapRenderer';
 import { PostProcessingPipeline } from './renderer/PostProcessingPipeline';
 import { weaponStudioService } from './renderer/WeaponStudioRenderer';
+import { HEAL_CONSTANTS, type MultiplayerMapId } from '../../../shared/multiplayerTypes';
+import {
+  sampleMapRegionName,
+  sampleMapTerrainHeight,
+  sampleMapWalkableHeight,
+} from '../../../shared/terrainMath';
+import { buildCityDistrictMapDefinition } from './map/CityDistrictMap';
+import { buildHighlandVillageMapDefinition } from './map/HighlandVillageMap';
 import { buildSectorZeroMapDefinition } from './map/SectorZeroMap';
 import {
-  buildCompiledTerrain,
+  buildCompiledMapTerrain,
   LANDMARKS,
-  sampleRegionName,
+  sampleMapTriangleWalkableHeight,
   sampleRiverCenterX,
   sampleSectorZeroTriangleWalkableHeight,
   sampleTerrainHeight,
-  sampleWalkableSurfaceHeight,
 } from './map/TerrainHeightfield';
 import {
   buildOpenWorldCompiledTerrain,
@@ -126,6 +133,8 @@ export class GameEngine {
   public netClient!: MultiplayerClient;
   public colyseusMp!: ColyseusMultiplayerManager;
   private isOpenWorldActive = false;
+  private activeArenaMapId: MultiplayerMapId = 'sector_zero';
+  private selectedSoloArenaMapId: MultiplayerMapId = 'city_district';
   private worldTimeOfDay: WorldTimeOfDay = 'DAY';
   public onPrivateLobbyChanged?: (snap: PrivateLobbySnapshot) => void;
   private isPrivateColyseusMp = false;
@@ -209,6 +218,15 @@ export class GameEngine {
   // Player & Squad Warfare State
   private health = 100;
   private readonly maxHealth = 100;
+  private medkits: number = HEAL_CONSTANTS.STARTING_MEDKITS;
+  private readonly maxMedkits = HEAL_CONSTANTS.MAX_MEDKITS;
+  private isHealing = false;
+  private healProgress = 0;
+  private tankOpticZoomHeld = false;
+  private heliFireHeld = false;
+  private touchHeliAscend = false;
+  private touchHeliDescend = false;
+  private mpVehicleSendAccumulator = 0;
   private timeSinceLastHit = 10;
   private combatStress = 0;
   private respawnCountdown = 0;
@@ -254,6 +272,8 @@ export class GameEngine {
   private fpsFrames = 0;
   private fpsTimer = 0;
   private shadowFrameCounter = 0;
+  private lastShadowCamX = 9999;
+  private lastShadowCamZ = 9999;
   private currentFps = 60;
   private elapsedSec = 0;
   private menuOrbitAngle = 0;
@@ -268,7 +288,7 @@ export class GameEngine {
   private vehicleCoverHud: VehicleCoverHudState | null = null;
   private vehicleCoverHudTimer = 0;
   private passiveCoverProbeTimer = 0;
-  private pendingSoloMode: GameModeId | null = null;
+  private pendingSoloLaunch: { mode: GameModeId; arenaMapId?: MultiplayerMapId } | null = null;
   private pendingCampaignLaunch: {
     readonly missionId: MissionId;
     readonly difficulty: MissionDifficulty;
@@ -397,7 +417,7 @@ export class GameEngine {
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
       renderer.toneMappingExposure = 0.98;
       renderer.shadowMap.enabled = profile.shadowsEnabled;
-      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      renderer.shadowMap.type = THREE.PCFShadowMap;
       renderer.shadowMap.autoUpdate = false;
       renderer.shadowMap.needsUpdate = true;
 
@@ -452,7 +472,18 @@ export class GameEngine {
         onMatchCountdown: () => {
           this.audio.play2D('weapon_switch', 0.6, 0.02);
         },
-        onMatchStarted: ({ mode, localTeam, spawnX, spawnY, spawnZ, spawnYaw, scoreLimit, durationSec }) => {
+        onMatchStarted: ({
+          mode,
+          mapId,
+          localTeam,
+          spawnX,
+          spawnY,
+          spawnZ,
+          spawnYaw,
+          scoreLimit,
+          durationSec,
+        }) => {
+          this.ensureTerrainMode(false, mapId);
           this.missionManager?.clearRuntimeEntities();
           this.aiSystem.clearBots();
           this.isMultiplayer = true;
@@ -460,10 +491,11 @@ export class GameEngine {
           this.activeMode = mode === 'DUEL_1V1' ? 'SOLO_SKIRMISH' : 'TDM';
           this.playerFaction = localTeam;
           this.resetCommonMatchState();
-          // Use the exact same clean Bago Yoma Mission Battlefield visual presentation (no artificial floor rings)
+          // Use the exact same clean battlefield visual presentation for the active multiplayer arena
           this.configureObjectiveVisuals('CAMPAIGN_MISSION');
           this.mpSteppedPhysicsDt = 0;
           this.mpCapturedJump = false;
+          this.mpVehicleSendAccumulator = 0;
           this.scoreLimit = scoreLimit;
           this.matchTimerSec = durationSec;
           this.viewModel.setFaction(localTeam);
@@ -486,6 +518,9 @@ export class GameEngine {
             this.timeSinceLastHit = 0;
           }
           this.health = sync.hp;
+          this.medkits = sync.medkits;
+          this.isHealing = sync.isHealing;
+          this.healProgress = sync.healProgress;
           this.respawnCountdown = sync.alive ? 0 : Math.max(0, sync.respawnTimerSec);
           this.tatmadawScore = sync.tatmadawScore;
           this.eaoScore = sync.eaoScore;
@@ -495,6 +530,19 @@ export class GameEngine {
           this.localDeaths = sync.deaths;
           this.localHeadshots = sync.headshots;
           this.localScore = sync.score;
+          if (sync.vehicleId) {
+            this.viewModel.rig.visible = false;
+            this.player.input.fireHeld = false;
+            this.player.input.adsHeld = false;
+          } else {
+            this.tankOpticZoomHeld = false;
+            this.heliFireHeld = false;
+            this.touchHeliAscend = false;
+            this.touchHeliDescend = false;
+            if (this.screenState === 'IN_GAME' && this.health > 0 && !this.isDroneFpActive) {
+              this.viewModel.rig.visible = true;
+            }
+          }
           const slotChanged = this.weapons.syncAuthoritativeSlotState(
             sync.activeWeaponId,
             sync.ammoInMag,
@@ -504,6 +552,46 @@ export class GameEngine {
           if (slotChanged && this.viewModel) {
             this.viewModel.equipWeapon(this.weapons.activeConfig);
           }
+        },
+        onTankShotFx: (fx) => {
+          const muzzle = new THREE.Vector3();
+          const hasMuzzle = this.vehicleManager?.getTankMuzzleWorldPos(fx.vehicleId, muzzle) ?? false;
+          const startPos = hasMuzzle ? muzzle : fx.origin;
+          const isHeli = fx.weaponId === 'heli_cannon';
+          if (isHeli) {
+            this.audio.play3D('pkm_fire', startPos, 0.9, 10, 175, 0.04);
+            this.mapRenderer.spawnTracer(startPos, fx.endPoint);
+            this.mapRenderer.spawnBlastCraterAndExplosion(fx.endPoint, new THREE.Vector3(0, 1, 0), 0.55);
+            this.audio.play3D('explosion', fx.endPoint, 0.55, 8, 125, 0.05);
+            if (fx.attackerId === this.colyseusMp?.selfPlayerId && this.camera) {
+              this.fpCamera.applyWeaponRecoil(0.65, (Math.random() - 0.5) * 0.25);
+            }
+          } else {
+            this.audio.play3D('rpg_launch', startPos, 1.15, 10, 180, 0.03);
+            this.mapRenderer.spawnTracer(startPos, fx.endPoint);
+            this.mapRenderer.spawnBlastCraterAndExplosion(fx.endPoint, new THREE.Vector3(0, 1, 0), 1.35);
+            this.audio.play3D('explosion', fx.endPoint, 1.35, 9, 175, 0.04);
+            if (fx.attackerId === this.colyseusMp?.selfPlayerId && this.camera) {
+              this.fpCamera.applyWeaponRecoil(3.4, (Math.random() - 0.5) * 0.9);
+            }
+          }
+        },
+        onVehicleDestroyedFx: (fx) => {
+          this.mapRenderer.spawnBlastCraterAndExplosion(fx.pos, new THREE.Vector3(0, 1, 0), 1.55);
+          this.audio.play3D('explosion', fx.pos, 1.45, 9, 165, 0.04);
+        },
+        onHealCompleted: (pkt) => {
+          this.health = pkt.hp;
+          this.medkits = pkt.medkits;
+          this.isHealing = false;
+          this.healProgress = 0;
+          this.audio.play2D('reload_mag_in', 0.85, 0.04);
+          this.scoreNotification = {
+            text: '+55 FIELD MEDKIT APPLIED',
+            bonus: `${pkt.medkits} MEDKIT${pkt.medkits === 1 ? '' : 'S'} REMAINING`,
+            timestamp: performance.now(),
+          };
+          this.emitSnapshot();
         },
         onRemoteShotFx: (fx) => {
           const wCfg = WEAPON_REGISTRY[fx.weaponId];
@@ -695,16 +783,17 @@ export class GameEngine {
         },
       });
 
+      this.colyseusMp.setVehicleManager(this.vehicleManager);
       this.bindDomControls();
       this.initialized = true;
       if (this.pendingCampaignLaunch) {
         const queuedMission = this.pendingCampaignLaunch;
         this.pendingCampaignLaunch = null;
         this.startCampaignMission(queuedMission.missionId, queuedMission.difficulty);
-      } else if (this.pendingSoloMode) {
-        const queued = this.pendingSoloMode;
-        this.pendingSoloMode = null;
-        this.startSoloMatch(queued);
+      } else if (this.pendingSoloLaunch) {
+        const queued = this.pendingSoloLaunch;
+        this.pendingSoloLaunch = null;
+        this.startSoloMatch(queued.mode, queued.arenaMapId);
       } else {
         this.emitSnapshot();
       }
@@ -739,14 +828,21 @@ export class GameEngine {
     const profile = QUALITY_PROFILES[this.settings.graphicsPreset];
     if (profile.shadowsEnabled) {
       this.shadowFrameCounter++;
-      const shadowStride = (this.aiSystem?.bots.length ?? 0) > 35 ? 3 : 2;
-      if (this.shadowFrameCounter >= shadowStride) {
+      const camMoved =
+        Math.hypot(
+          this.camera.position.x - this.lastShadowCamX,
+          this.camera.position.z - this.lastShadowCamZ
+        ) >= 2.4;
+      const shadowStride = (this.aiSystem?.bots.length ?? 0) > 35 ? 5 : 4;
+      if (camMoved || this.shadowFrameCounter >= shadowStride) {
         this.shadowFrameCounter = 0;
+        this.lastShadowCamX = this.camera.position.x;
+        this.lastShadowCamZ = this.camera.position.z;
         this.renderer.shadowMap.needsUpdate = true;
       }
     }
     if (profile.postProcessing) {
-      const samples = profile.preset === 'ULTRA' ? 4 : profile.preset === 'HIGH' ? 2 : 0;
+      const samples = profile.preset === 'ULTRA' || profile.preset === 'HIGH' ? 2 : 0;
       const aoStrength = this.settings.ambientOcclusion !== false ? profile.aoStrength : 0;
       this.postFx.render(this.renderer, this.scene, this.camera, samples, this.combatStress, aoStrength);
     } else {
@@ -860,12 +956,32 @@ export class GameEngine {
     void this.audio.unlockAndInit();
     if (this.screenState !== 'IN_GAME' || this.isFullMapOpen) {
       this.player.input.fireHeld = false;
+      this.heliFireHeld = false;
+      return;
+    }
+    const mounted = this.vehicleManager?.getPlayerVehicle();
+    if (
+      this.isPrivateColyseusMp &&
+      mounted &&
+      (mounted.typeId === 'tank' || mounted.typeId === 'helicopter') &&
+      this.vehicleManager?.activePlayerSeatIndex === 0
+    ) {
+      if (mounted.typeId === 'helicopter') {
+        this.heliFireHeld = held;
+      }
+      if (held) this.tryFireNetworkTankCannon();
       return;
     }
     if (held && !this.player.input.fireHeld) {
       this.player.input.fireJustPressed = true;
     }
     this.player.input.fireHeld = held;
+  }
+
+  public setTouchHeliAltitude(ascend: boolean, descend: boolean): void {
+    void this.audio.unlockAndInit();
+    this.touchHeliAscend = ascend;
+    this.touchHeliDescend = descend;
   }
 
   public setTouchAds(held: boolean): void {
@@ -905,7 +1021,53 @@ export class GameEngine {
 
   public setTouchInteract(held: boolean): void {
     void this.audio.unlockAndInit();
+    if (held && !this.interactHeld) {
+      this.interactJustPressed = true;
+    }
     this.interactHeld = held;
+  }
+
+  public triggerSelfHeal(): void {
+    void this.audio.unlockAndInit();
+    if (this.screenState !== 'IN_GAME' || this.health <= 0 || this.health >= this.maxHealth) return;
+    if (this.isPrivateColyseusMp && this.colyseusMp?.connected) {
+      if (this.medkits > 0 && !this.isHealing) {
+        this.colyseusMp.sendHealCommand();
+        this.audio.play2D('reload_mag_out', 0.5, 0.04);
+      }
+      return;
+    }
+    // Solo fallback quick-heal with shared medkit count
+    if (this.medkits > 0) {
+      this.medkits -= 1;
+      this.health = Math.min(this.maxHealth, this.health + HEAL_CONSTANTS.HEAL_AMOUNT);
+      this.audio.play2D('reload_mag_in', 0.8, 0.04);
+      this.scoreNotification = {
+        text: '+55 FIELD MEDKIT APPLIED',
+        bonus: `${this.medkits} MEDKIT${this.medkits === 1 ? '' : 'S'} REMAINING`,
+        timestamp: performance.now(),
+      };
+      this.emitSnapshot();
+    }
+  }
+
+  private tryFireNetworkTankCannon(): void {
+    if (!this.isPrivateColyseusMp || !this.colyseusMp?.connected || !this.vehicleManager) return;
+    const veh = this.vehicleManager.getPlayerVehicle();
+    if (
+      !veh ||
+      (veh.typeId !== 'tank' && veh.typeId !== 'helicopter') ||
+      this.vehicleManager.activePlayerSeatIndex !== 0
+    ) {
+      return;
+    }
+    if (veh.cannonCooldownSec > 0.04) return;
+    veh.cannonCooldownSec = veh.typeId === 'helicopter' ? 0.18 : 2.4;
+    const aim = this.vehicleManager.getNetworkTurretAim();
+    if (veh.typeId === 'tank') {
+      this.vehicleManager.triggerTankRecoil(veh.id);
+    }
+    this.colyseusMp.sendTankFireCommand(aim.yaw, aim.pitch);
   }
 
   public switchToWeaponSlot(slotIdx: 0 | 1 | 2): void {
@@ -1070,6 +1232,8 @@ export class GameEngine {
           this.missionManager?.issueSquadCommand('HOLD', this.player.feetPos);
         } else if (this.activeMode === 'OPEN_WORLD') {
           this.openWorldSquad?.issueCommand('HOLD', this.player.feetPos);
+        } else if (!e.repeat) {
+          this.triggerSelfHeal();
         }
         break;
       case 'KeyJ':
@@ -1167,6 +1331,17 @@ export class GameEngine {
         }
         break;
       case 'Digit4':
+        if (this.isPrivateColyseusMp || this.isMultiplayer) {
+          if (!e.repeat) this.triggerSelfHeal();
+          break;
+        }
+        if (this.isDroneFpActive) this.exitDroneFpMode();
+        if (ALL_WEAPON_IDS[3]) {
+          this.weapons.equipSpecificWeapon(ALL_WEAPON_IDS[3]);
+          this.viewModel.equipWeapon(this.weapons.activeConfig);
+          this.emitSnapshot();
+        }
+        break;
       case 'Digit5':
       case 'Digit6':
       case 'Digit7':
@@ -1248,7 +1423,23 @@ export class GameEngine {
     if (!this.pointerLocked && e.target === this.canvasEl) {
       this.requestPointerLock();
     }
-    if (this.vehicleManager?.getPlayerVehicle()) {
+    const mountedVeh = this.vehicleManager?.getPlayerVehicle();
+    if (mountedVeh) {
+      if (
+        this.isPrivateColyseusMp &&
+        (mountedVeh.typeId === 'tank' || mountedVeh.typeId === 'helicopter') &&
+        this.vehicleManager?.activePlayerSeatIndex === 0
+      ) {
+        if (e.button === 0) {
+          if (mountedVeh.typeId === 'helicopter') {
+            this.heliFireHeld = true;
+          }
+          this.tryFireNetworkTankCannon();
+        } else if (e.button === 2) {
+          this.tankOpticZoomHeld = true;
+          this.emitSnapshot();
+        }
+      }
       return;
     }
     if (e.button === 0) {
@@ -1262,8 +1453,10 @@ export class GameEngine {
   private onMouseUp = (e: MouseEvent): void => {
     if (e.button === 0) {
       this.player.input.fireHeld = false;
+      this.heliFireHeld = false;
     } else if (e.button === 2) {
       this.player.input.adsHeld = false;
+      this.tankOpticZoomHeld = false;
     }
   };
 
@@ -1339,14 +1532,40 @@ export class GameEngine {
     this.emitSnapshot();
   }
 
-  private ensureTerrainMode(useOpenWorld: boolean): void {
-    if (!this.scene || !this.mapRenderer || useOpenWorld === this.isOpenWorldActive) {
+  public setSelectedSoloArenaMap(mapId: MultiplayerMapId): void {
+    this.selectedSoloArenaMapId = mapId;
+    this.emitSnapshot();
+  }
+
+  public getSelectedSoloArenaMap(): MultiplayerMapId {
+    return this.selectedSoloArenaMapId;
+  }
+
+  private ensureTerrainMode(
+    useOpenWorld: boolean,
+    arenaMapId: MultiplayerMapId = 'sector_zero'
+  ): void {
+    if (
+      !this.scene ||
+      !this.mapRenderer ||
+      (useOpenWorld === this.isOpenWorldActive && (useOpenWorld || arenaMapId === this.activeArenaMapId))
+    ) {
       return;
     }
     this.vehicleManager?.clearAll();
     this.scene.remove(this.mapRenderer.root);
-    this.mapDef = useOpenWorld ? buildOpenWorldMapDefinition() : buildSectorZeroMapDefinition();
-    const compiledTerrain = useOpenWorld ? buildOpenWorldCompiledTerrain() : buildCompiledTerrain();
+    if (useOpenWorld) {
+      this.mapDef = buildOpenWorldMapDefinition();
+    } else if (arenaMapId === 'city_district') {
+      this.mapDef = buildCityDistrictMapDefinition();
+    } else if (arenaMapId === 'highland_village') {
+      this.mapDef = buildHighlandVillageMapDefinition();
+    } else {
+      this.mapDef = buildSectorZeroMapDefinition();
+    }
+    const compiledTerrain = useOpenWorld
+      ? buildOpenWorldCompiledTerrain()
+      : buildCompiledMapTerrain(arenaMapId);
     this.physics.buildFromMap(this.mapDef, compiledTerrain);
     const profile = QUALITY_PROFILES[this.settings.graphicsPreset];
     this.mapRenderer = new MapRenderer(this.assets, profile);
@@ -1354,26 +1573,31 @@ export class GameEngine {
     this.mapRenderer.setWeatherRainEnabled(this.settings.weatherEffects !== false);
     if (this.camera) {
       this.camera.near = useOpenWorld ? 0.14 : 0.08;
-      this.camera.far = useOpenWorld ? 1250 : 900;
+      this.camera.far = useOpenWorld ? 1250 : arenaMapId !== 'sector_zero' ? 1050 : 900;
       this.camera.updateProjectionMatrix();
     }
     this.isOpenWorldActive = useOpenWorld;
+    if (!useOpenWorld) {
+      this.activeArenaMapId = arenaMapId;
+    }
   }
 
   private sampleActiveTerrainHeight(x: number, z: number): number {
-    return this.isOpenWorldActive ? sampleOpenWorldTerrainHeight(x, z) : sampleTerrainHeight(x, z);
+    return this.isOpenWorldActive
+      ? sampleOpenWorldTerrainHeight(x, z)
+      : sampleMapTerrainHeight(this.activeArenaMapId, x, z);
   }
 
   private sampleActiveWalkableHeight(x: number, z: number): number {
     return this.isOpenWorldActive
       ? sampleOpenWorldWalkableHeight(x, z)
-      : sampleWalkableSurfaceHeight(x, z);
+      : sampleMapWalkableHeight(this.activeArenaMapId, x, z);
   }
 
   private sampleActiveVehicleGroundHeight(x: number, z: number): number {
     return this.isOpenWorldActive
       ? sampleOpenWorldTriangleWalkableHeight(x, z)
-      : sampleSectorZeroTriangleWalkableHeight(x, z);
+      : sampleMapTriangleWalkableHeight(this.activeArenaMapId, x, z);
   }
 
   private getAllCoverVehicles(): CoverVehicleTarget[] {
@@ -1462,7 +1686,7 @@ export class GameEngine {
     difficulty: MissionDifficulty = 'VETERAN'
   ): void {
     if (!this.initialized || !this.missionLocationManager || !this.openWorldSquad) {
-      this.pendingSoloMode = 'OPEN_WORLD';
+      this.pendingSoloLaunch = { mode: 'OPEN_WORLD' };
       return;
     }
     this.ensureTerrainMode(true);
@@ -1532,7 +1756,7 @@ export class GameEngine {
     this.startOpenWorldMission(activeId, diff);
   }
 
-  public startSoloMatch(mode: GameModeId): void {
+  public startSoloMatch(mode: GameModeId, arenaMapId?: MultiplayerMapId): void {
     if (mode === 'CAMPAIGN_MISSION') {
       this.startCampaignMission(
         missionUiController.getSnapshot().selectedMissionId,
@@ -1546,11 +1770,13 @@ export class GameEngine {
       this.startOpenWorldMission(targetId, wm.getMissionById(targetId).recommendedDifficulty);
       return;
     }
+    const targetArena: MultiplayerMapId =
+      mode === 'PRACTICE_RANGE' ? 'sector_zero' : (arenaMapId ?? this.selectedSoloArenaMapId);
     if (!this.initialized) {
-      this.pendingSoloMode = mode;
+      this.pendingSoloLaunch = { mode, arenaMapId: targetArena };
       return;
     }
-    this.ensureTerrainMode(false);
+    this.ensureTerrainMode(false, targetArena);
     this.missionManager?.clearRuntimeEntities();
     this.netClient?.disconnect();
     this.isMultiplayer = false;
@@ -1686,6 +1912,10 @@ export class GameEngine {
   private resetCommonMatchState(): void {
     this.isFullMapOpen = false;
     this.interactJustPressed = false;
+    this.tankOpticZoomHeld = false;
+    this.medkits = HEAL_CONSTANTS.STARTING_MEDKITS;
+    this.isHealing = false;
+    this.healProgress = 0;
     this.vehicleCoverHud = null;
     this.vehicleCoverHudTimer = 0;
     this.passiveCoverProbeTimer = 0;
@@ -1799,6 +2029,10 @@ export class GameEngine {
     const wasMissionFailed = this.screenState === 'MISSION_FAILED';
     this.isFullMapOpen = false;
     this.interactJustPressed = false;
+    this.tankOpticZoomHeld = false;
+    this.medkits = HEAL_CONSTANTS.STARTING_MEDKITS;
+    this.isHealing = false;
+    this.healProgress = 0;
     this.vehicleCoverHud = null;
     this.vehicleCoverHudTimer = 0;
     this.passiveCoverProbeTimer = 0;
@@ -1947,7 +2181,19 @@ export class GameEngine {
       this.activeMode === 'CAMPAIGN_MISSION' ? this.missionManager?.squad : this.openWorldSquad;
     const interactTriggered = this.interactJustPressed;
     this.interactJustPressed = false;
-    if (activePlay && this.health > 0 && !this.isDroneFpActive && this.vehicleManager) {
+    if (this.isPrivateColyseusMp && activePlay && this.health > 0 && !this.isDroneFpActive) {
+      if (interactTriggered && this.colyseusMp?.connected) {
+        const mountedNow = this.vehicleManager?.getPlayerVehicle() ?? null;
+        if (mountedNow) {
+          this.colyseusMp.sendVehicleInteract(mountedNow.id);
+        } else if (this.vehicleManager) {
+          const near = this.vehicleManager.findNearestInteractable(this.player.feetPos, 5.4);
+          this.colyseusMp.sendVehicleInteract(near?.vehicle.id);
+        } else {
+          this.colyseusMp.sendVehicleInteract();
+        }
+      }
+    } else if (activePlay && this.health > 0 && !this.isDroneFpActive && this.vehicleManager) {
       const mountedNow = this.vehicleManager.getPlayerVehicle();
       if (mountedNow && interactTriggered) {
         const exit = this.vehicleManager.dismountPlayer((x, z) =>
@@ -2036,6 +2282,44 @@ export class GameEngine {
             handbrake: this.handbrakeHeld,
           }
         : { throttle: 0, steer: 0, handbrake: true };
+
+      if (
+        this.isPrivateColyseusMp &&
+        isDrivingVehicle &&
+        this.vehicleManager.activePlayerSeatIndex === 0 &&
+        this.colyseusMp?.connected
+      ) {
+        if (this.heliFireHeld && activeVehicle?.typeId === 'helicopter') {
+          this.tryFireNetworkTankCannon();
+        }
+        this.mpVehicleSendAccumulator += dt;
+        if (this.mpVehicleSendAccumulator >= 1 / 30 - 0.001) {
+          const sendDt = Math.min(0.08, this.mpVehicleSendAccumulator);
+          this.mpVehicleSendAccumulator = 0;
+          const aim = this.vehicleManager.getNetworkTurretAim();
+          const strafeVal = THREE.MathUtils.clamp(
+            (this.player.input.right ? 1 : 0) -
+              (this.player.input.left ? 1 : 0) +
+              this.player.input.analogMoveX,
+            -1,
+            1
+          );
+          this.colyseusMp.sendVehicleDriveInput({
+            dt: sendDt,
+            throttle: driverInput.throttle,
+            steer: driverInput.steer,
+            strafe: strafeVal,
+            ascend: this.handbrakeHeld || this.touchHeliAscend,
+            descend: this.player.input.crouch || this.touchHeliDescend,
+            boost: this.player.input.sprint,
+            handbrake: driverInput.handbrake,
+            turretYaw: aim.yaw,
+            cannonPitch: aim.pitch,
+          });
+        }
+      } else {
+        this.mpVehicleSendAccumulator = 0;
+      }
 
       this.vehicleManager.step(
         dt,
@@ -2222,7 +2506,8 @@ export class GameEngine {
         this.vehicleMouseDeltaY,
         lookSens,
         this.settings.fov,
-        (x, z) => this.sampleActiveTerrainHeight(x, z)
+        (x, z) => this.sampleActiveTerrainHeight(x, z),
+        this.tankOpticZoomHeld
       );
       this.vehicleMouseDeltaX = 0;
       this.vehicleMouseDeltaY = 0;
@@ -4281,80 +4566,162 @@ export class GameEngine {
     if (this.screenState === 'MAIN_MENU' || !this.colyseusMp) return null;
     const px = this.player.feetPos.x;
     const pz = this.player.feetPos.z;
+    const nearest = this.colyseusMp.getNearestHostile(px, pz);
+
     const [vilX, vilZ] = LANDMARKS.VILLAGE_CENTER;
     const [campX, campZ] = LANDMARKS.MILITARY_CAMP_CENTER;
     const [ruinX, ruinZ] = LANDMARKS.RUINS_CENTER;
     const southBridgeX = sampleRiverCenterX(LANDMARKS.SOUTH_BRIDGE_Z);
     const northBridgeX = sampleRiverCenterX(LANDMARKS.NORTH_BRIDGE_Z);
 
-    const nearest = this.colyseusMp.getNearestHostile(px, pz);
     const fallbackTarget =
-      this.playerFaction === 'TATMADAW'
-        ? { x: vilX, z: vilZ, labelEn: 'EAO TEAK VILLAGE', labelMm: 'EAO ကျွန်းသစ်ရွာ' }
-        : { x: campX, z: campZ, labelEn: 'FORWARD MILITARY CAMP', labelMm: 'ရှေ့တန်းစစ်စခန်း' };
+      this.activeArenaMapId === 'city_district'
+        ? this.playerFaction === 'TATMADAW'
+          ? { x: 0, z: 108, labelEn: 'UNION BAZAAR QUARTER', labelMm: 'တောင်ပိုင်း ဈေးကြီးဇုန်' }
+          : { x: 0, z: -108, labelEn: 'MUNICIPAL TOWER HQ', labelMm: 'မြောက်ပိုင်း မြူနီစပယ်ရုံး' }
+        : this.activeArenaMapId === 'highland_village'
+          ? this.playerFaction === 'TATMADAW'
+            ? { x: 96, z: 86, labelEn: 'SOUTH WATERFRONT VILLAGE', labelMm: 'တောင်ပိုင်း မြစ်ကမ်းရွာ' }
+            : { x: -94, z: -84, labelEn: 'NORTH STILT HAMLET', labelMm: 'မြောက်ပိုင်း ကျေးရွာ' }
+          : this.playerFaction === 'TATMADAW'
+            ? { x: vilX, z: vilZ, labelEn: 'EAO TEAK VILLAGE', labelMm: 'EAO ကျွန်းသစ်ရွာ' }
+            : { x: campX, z: campZ, labelEn: 'FORWARD MILITARY CAMP', labelMm: 'ရှေ့တန်းစစ်စခန်း' };
 
     const targetX = nearest ? nearest.x : fallbackTarget.x;
     const targetZ = nearest ? nearest.z : fallbackTarget.z;
     const dist = Math.round(Math.hypot(targetX - px, targetZ - pz));
     const bearingDeg = computeBearingDeg(px, pz, targetX, targetZ);
 
-    const stepWaypoints: TacticalMapWaypoint[] = [
-      {
-        id: 'mp_wp_south_bridge',
-        stepNumber: 1,
-        x: southBridgeX,
-        z: LANDMARKS.SOUTH_BRIDGE_Z,
-        radiusMeters: 12,
-        labelEn: 'SOUTH RIVER BRIDGE CROSSING',
-        labelMm: 'တောင်ဘက် မြစ်ကူးတံတား',
-        status: !nearest ? 'UPCOMING' : 'COMPLETED',
-        kind: 'OBJECTIVE',
-      },
-      {
-        id: 'mp_wp_village',
-        stepNumber: 2,
-        x: vilX,
-        z: vilZ,
-        radiusMeters: 16,
-        labelEn: 'WEST VALLEY // RURAL TEAK VILLAGE',
-        labelMm: 'အနောက်ဘက် // ကျွန်းသစ်ရွာ',
-        status: !nearest && this.playerFaction === 'TATMADAW' ? 'ACTIVE' : 'UPCOMING',
-        kind: 'OBJECTIVE',
-      },
-      {
-        id: 'mp_wp_camp',
-        stepNumber: 3,
-        x: campX,
-        z: campZ,
-        radiusMeters: 16,
-        labelEn: 'EAST CLEARING // FORWARD MILITARY CAMP',
-        labelMm: 'အရှေ့ဘက် // ရှေ့တန်းစစ်စခန်း',
-        status: !nearest && this.playerFaction === 'EAO' ? 'ACTIVE' : 'UPCOMING',
-        kind: 'OBJECTIVE',
-      },
-      {
-        id: 'mp_wp_ruins',
-        stepNumber: 4,
-        x: ruinX,
-        z: ruinZ,
-        radiusMeters: 14,
-        labelEn: 'ANCIENT JUNGLE RUINS',
-        labelMm: 'ရှေးဟောင်းဘုရားပျက်',
-        status: 'UPCOMING',
-        kind: 'OBJECTIVE',
-      },
-      {
-        id: 'mp_wp_north_bridge',
-        stepNumber: 5,
-        x: northBridgeX,
-        z: LANDMARKS.NORTH_BRIDGE_Z,
-        radiusMeters: 12,
-        labelEn: 'NORTH RIVER BRIDGE FLANK',
-        labelMm: 'မြောက်ဘက် မြစ်ကူးတံတား',
-        status: 'UPCOMING',
-        kind: 'OBJECTIVE',
-      },
-    ];
+    const stepWaypoints: TacticalMapWaypoint[] =
+      this.activeArenaMapId === 'city_district'
+        ? [
+            {
+              id: 'mp_wp_city_bridge',
+              stepNumber: 1,
+              x: 0,
+              z: 0,
+              radiusMeters: 14,
+              labelEn: 'CENTRAL CANAL CROSSING',
+              labelMm: 'မြို့လယ် တူးမြောင်းတံတား',
+              status: !nearest ? 'ACTIVE' : 'COMPLETED',
+              kind: 'OBJECTIVE',
+            },
+            {
+              id: 'mp_wp_city_north',
+              stepNumber: 2,
+              x: 0,
+              z: -116,
+              radiusMeters: 18,
+              labelEn: 'MUNICIPAL TOWER HQ',
+              labelMm: 'မြူနီစပယ်ရုံးချုပ်',
+              status: 'UPCOMING',
+              kind: 'OBJECTIVE',
+            },
+            {
+              id: 'mp_wp_city_south',
+              stepNumber: 3,
+              x: 0,
+              z: 116,
+              radiusMeters: 18,
+              labelEn: 'UNION BAZAAR PAVILION',
+              labelMm: 'ယူနီယံ ဈေးကြီး',
+              status: 'UPCOMING',
+              kind: 'OBJECTIVE',
+            },
+          ]
+        : this.activeArenaMapId === 'highland_village'
+          ? [
+              {
+                id: 'mp_wp_hv_bazaar',
+                stepNumber: 1,
+                x: 22,
+                z: -18,
+                radiusMeters: 16,
+                labelEn: 'CENTRAL BRICK BAZAAR',
+                labelMm: 'အလယ် အုတ်ဈေးတန်း',
+                status: !nearest ? 'ACTIVE' : 'COMPLETED',
+                kind: 'OBJECTIVE',
+              },
+              {
+                id: 'mp_wp_hv_north',
+                stepNumber: 2,
+                x: -108,
+                z: -88,
+                radiusMeters: 18,
+                labelEn: 'NORTH STILT HAMLET',
+                labelMm: 'မြောက်ပိုင်း ကျေးရွာ',
+                status: 'UPCOMING',
+                kind: 'OBJECTIVE',
+              },
+              {
+                id: 'mp_wp_hv_south',
+                stepNumber: 3,
+                x: 102,
+                z: 92,
+                radiusMeters: 18,
+                labelEn: 'SOUTH WATERFRONT VILLAGE',
+                labelMm: 'တောင်ပိုင်း မြစ်ကမ်းရွာ',
+                status: 'UPCOMING',
+                kind: 'OBJECTIVE',
+              },
+            ]
+          : [
+              {
+                id: 'mp_wp_south_bridge',
+                stepNumber: 1,
+                x: southBridgeX,
+                z: LANDMARKS.SOUTH_BRIDGE_Z,
+                radiusMeters: 12,
+                labelEn: 'SOUTH RIVER BRIDGE CROSSING',
+                labelMm: 'တောင်ဘက် မြစ်ကူးတံတား',
+                status: !nearest ? 'UPCOMING' : 'COMPLETED',
+                kind: 'OBJECTIVE',
+              },
+              {
+                id: 'mp_wp_village',
+                stepNumber: 2,
+                x: vilX,
+                z: vilZ,
+                radiusMeters: 16,
+                labelEn: 'WEST VALLEY // RURAL TEAK VILLAGE',
+                labelMm: 'အနောက်ဘက် // ကျွန်းသစ်ရွာ',
+                status: !nearest && this.playerFaction === 'TATMADAW' ? 'ACTIVE' : 'UPCOMING',
+                kind: 'OBJECTIVE',
+              },
+              {
+                id: 'mp_wp_camp',
+                stepNumber: 3,
+                x: campX,
+                z: campZ,
+                radiusMeters: 16,
+                labelEn: 'EAST CLEARING // FORWARD MILITARY CAMP',
+                labelMm: 'အရှေ့ဘက် // ရှေ့တန်းစစ်စခန်း',
+                status: !nearest && this.playerFaction === 'EAO' ? 'ACTIVE' : 'UPCOMING',
+                kind: 'OBJECTIVE',
+              },
+              {
+                id: 'mp_wp_ruins',
+                stepNumber: 4,
+                x: ruinX,
+                z: ruinZ,
+                radiusMeters: 14,
+                labelEn: 'ANCIENT JUNGLE RUINS',
+                labelMm: 'ရှေးဟောင်းဘုရားပျက်',
+                status: 'UPCOMING',
+                kind: 'OBJECTIVE',
+              },
+              {
+                id: 'mp_wp_north_bridge',
+                stepNumber: 5,
+                x: northBridgeX,
+                z: LANDMARKS.NORTH_BRIDGE_Z,
+                radiusMeters: 12,
+                labelEn: 'NORTH RIVER BRIDGE FLANK',
+                labelMm: 'မြောက်ဘက် မြစ်ကူးတံတား',
+                status: 'UPCOMING',
+                kind: 'OBJECTIVE',
+              },
+            ];
 
     if (nearest) {
       stepWaypoints.unshift({
@@ -4675,10 +5042,15 @@ export class GameEngine {
       isMapOpen: this.isFullMapOpen,
       navigation,
       mode: this.activeMode,
+      mapId: this.isOpenWorldActive ? 'bago_open_world' : this.activeArenaMapId,
       mapName: this.mapDef.name,
       playerFaction: this.playerFaction,
       health: this.health,
       maxHealth: this.maxHealth,
+      medkits: this.medkits,
+      maxMedkits: this.maxMedkits,
+      isHealing: this.isHealing,
+      healProgress: this.healProgress,
       stamina: Math.round(this.player.stamina),
       isReloading: st.isReloading,
       reloadProgress: this.weapons.reloadProgress,
@@ -4718,7 +5090,7 @@ export class GameEngine {
       playerYaw: this.fpCamera.yaw,
       regionName: this.isOpenWorldActive
         ? this.regionManager.getRegion(this.environmentManager.currentRegionId).name
-        : sampleRegionName(this.player.feetPos.x, this.player.feetPos.z),
+        : sampleMapRegionName(this.activeArenaMapId, this.player.feetPos.x, this.player.feetPos.z),
       compassDeg: Math.round((((-THREE.MathUtils.radToDeg(this.fpCamera.yaw)) % 360) + 360) % 360),
       squadRoles: isCampaign
         ? this.missionManager!.getSquadRoles()
@@ -4772,8 +5144,17 @@ export class GameEngine {
       vehicleCover: this.vehicleCoverHud,
       nearbyVehiclePrompt: (() => {
         if (!this.vehicleManager || this.vehicleManager.getPlayerVehicle()) return null;
-        const near = this.vehicleManager.findNearestInteractable(this.player.feetPos, 4.8);
-        return near ? `[E] DRIVE ${near.vehicle.displayName}` : null;
+        const near = this.vehicleManager.findNearestInteractable(this.player.feetPos, 5.2);
+        if (!near) return null;
+        const veh = near.vehicle;
+        const occ = veh.seats.filter((s) => s.occupantId !== null).length;
+        if (!veh.seats[0]?.occupantId) {
+          return `[E] DRIVE ${veh.displayName}`;
+        }
+        if (occ < veh.seats.length) {
+          return `[E] RIDE ${veh.displayName} (${occ}/${veh.seats.length})`;
+        }
+        return `${veh.displayName} FULL`;
       })(),
       openWorldMission: isOpenWorldMission
         ? this.missionLocationManager!.getHudState(

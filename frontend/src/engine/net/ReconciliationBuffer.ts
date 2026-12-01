@@ -1,11 +1,13 @@
 import {
   SIMULATION_CONSTANTS,
   type ClientInputCommand,
+  type MultiplayerMapId,
 } from '../../../../shared/multiplayerTypes';
 import {
   clampNumber,
-  sampleTerrainHeight,
-  sampleWalkableSurfaceHeight,
+  getMapBoundsHalf,
+  sampleMapTerrainHeight,
+  sampleMapWalkableHeight,
 } from '../../../../shared/terrainMath';
 import { SHARED_WEAPON_SPECS, type SharedWeaponId } from '../../../../shared/weaponSpecs';
 
@@ -44,12 +46,14 @@ export function createClientKinematicReplayStep(
   initialVx: number,
   initialVy: number,
   initialVz: number,
-  weaponSlotIds: readonly [SharedWeaponId, SharedWeaponId, SharedWeaponId]
+  weaponSlotIds: readonly [SharedWeaponId, SharedWeaponId, SharedWeaponId],
+  mapId: MultiplayerMapId = 'sector_zero'
 ): KinematicReplayStep {
   let vx = Number.isFinite(initialVx) ? initialVx : 0;
   let vy = Number.isFinite(initialVy) ? initialVy : 0;
   let vz = Number.isFinite(initialVz) ? initialVz : 0;
   let grounded = Math.abs(vy) < 0.25;
+  const boundsHalf = getMapBoundsHalf(mapId);
 
   return (x: number, y: number, z: number, cmd: ClientInputCommand) => {
     const dt = clampNumber(cmd.dt, 0.004, 0.08);
@@ -128,20 +132,12 @@ export function createClientKinematicReplayStep(
       grounded = false;
     }
 
-    const nextX = clampNumber(
-      x + vx * dt,
-      -SIMULATION_CONSTANTS.WORLD_BOUNDS_HALF,
-      SIMULATION_CONSTANTS.WORLD_BOUNDS_HALF
-    );
-    const nextZ = clampNumber(
-      z + vz * dt,
-      -SIMULATION_CONSTANTS.WORLD_BOUNDS_HALF,
-      SIMULATION_CONSTANTS.WORLD_BOUNDS_HALF
-    );
+    const nextX = clampNumber(x + vx * dt, -boundsHalf, boundsHalf);
+    const nextZ = clampNumber(z + vz * dt, -boundsHalf, boundsHalf);
     let nextY = y + vy * dt;
     const floorY = Math.max(
-      sampleTerrainHeight(nextX, nextZ),
-      sampleWalkableSurfaceHeight(nextX, nextZ)
+      sampleMapTerrainHeight(mapId, nextX, nextZ),
+      sampleMapWalkableHeight(mapId, nextX, nextZ)
     );
     if (nextY <= floorY || (nextY - floorY <= 0.15 && vy <= 0)) {
       nextY = floorY;

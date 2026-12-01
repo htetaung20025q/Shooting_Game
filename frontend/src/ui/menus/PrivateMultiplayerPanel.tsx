@@ -12,7 +12,9 @@ import {
   Wifi,
 } from 'lucide-react';
 import {
+  MULTIPLAYER_MAP_SPECS,
   SIMULATION_CONSTANTS,
+  type MultiplayerMapId,
   type MultiplayerMode,
   type PlayerMatchHistoryItem,
   type TeamSide,
@@ -38,6 +40,12 @@ const DURATION_OPTIONS: ReadonlyArray<{ readonly label: string; readonly sec: nu
   { label: '15 MIN', sec: 900 },
 ];
 
+const ARENA_MAP_ORDER: readonly MultiplayerMapId[] = [
+  'city_district',
+  'highland_village',
+  'sector_zero',
+];
+
 export const PrivateMultiplayerPanel: React.FC<PrivateMultiplayerPanelProps> = ({
   selectedFaction,
   onSelectFaction,
@@ -48,6 +56,7 @@ export const PrivateMultiplayerPanel: React.FC<PrivateMultiplayerPanelProps> = (
   const privateLobby = lobby.privateLobby;
 
   const [selectedMode, setSelectedMode] = useState<MultiplayerMode>('DUEL_1V1');
+  const [selectedMapId, setSelectedMapId] = useState<MultiplayerMapId>('city_district');
   const [matchDurationSec, setMatchDurationSec] = useState<number>(
     SIMULATION_CONSTANTS.DEFAULT_MATCH_DURATION_SEC
   );
@@ -76,8 +85,9 @@ export const PrivateMultiplayerPanel: React.FC<PrivateMultiplayerPanelProps> = (
     const isHost = privateLobby.selfPlayerId === privateLobby.hostPlayerId;
     const selfView =
       privateLobby.players.find((p) => p.playerId === privateLobby.selfPlayerId) ?? null;
-    const tatmadawPlayers = privateLobby.players.filter((p) => p.team === 'TATMADAW');
+  const tatmadawPlayers = privateLobby.players.filter((p) => p.team === 'TATMADAW');
     const eaoPlayers = privateLobby.players.filter((p) => p.team === 'EAO');
+    const hasTestBot = privateLobby.players.some((p) => Boolean(p.isBot));
     const maxPerTeam = privateLobby.mode === 'DUEL_1V1' ? 1 : SIMULATION_CONSTANTS.TEAM_MAX_PER_SIDE;
 
     const renderPlayerRow = (p: PrivateLobbyPlayerView) => (
@@ -97,6 +107,7 @@ export const PrivateMultiplayerPanel: React.FC<PrivateMultiplayerPanelProps> = (
           />
           <span className="text-text-primary font-semibold truncate">{p.callsign}</span>
           {p.isHost && <Badge variant="accent">HOST</Badge>}
+          {p.isBot && <Badge variant="hostile">BOT</Badge>}
         </div>
         <div className="flex items-center gap-2 shrink-0">
           <span className="text-2xs text-text-muted">{p.pingMs}ms</span>
@@ -242,6 +253,35 @@ export const PrivateMultiplayerPanel: React.FC<PrivateMultiplayerPanelProps> = (
         <div className="p-3.5 rounded-sm bg-surface-muted border border-surface-border flex flex-wrap items-center justify-between gap-4">
           <div className="flex flex-wrap items-center gap-3 font-mono text-xs">
             <div>
+              <span className="text-text-muted mr-1.5">ARENA:</span>
+              {isHost && privateLobby.status === 'LOBBY' ? (
+                <div className="inline-flex flex-wrap gap-1">
+                  {ARENA_MAP_ORDER.map((mId) => (
+                    <Button
+                      key={mId}
+                      variant={privateLobby.mapId === mId ? 'primary' : 'ghost'}
+                      size="sm"
+                      onClick={() =>
+                        gameEngineSingleton.colyseusMp.sendHostUpdateConfig(undefined, undefined, mId)
+                      }
+                    >
+                      {MULTIPLAYER_MAP_SPECS[mId].sizeMeters}M •{' '}
+                      {mId === 'city_district'
+                        ? 'CITY'
+                        : mId === 'highland_village'
+                          ? 'VILLAGE'
+                          : 'VALLEY'}
+                    </Button>
+                  ))}
+                </div>
+              ) : (
+                <span className="text-accent font-bold">
+                  {MULTIPLAYER_MAP_SPECS[privateLobby.mapId]?.name ?? privateLobby.mapId}
+                </span>
+              )}
+            </div>
+
+            <div>
               <span className="text-text-muted mr-1.5">TIMER:</span>
               {isHost && privateLobby.status === 'LOBBY' ? (
                 <div className="inline-flex gap-1">
@@ -289,6 +329,24 @@ export const PrivateMultiplayerPanel: React.FC<PrivateMultiplayerPanelProps> = (
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
+            {isHost && privateLobby.status === 'LOBBY' && (
+              <Button
+                variant={hasTestBot ? 'danger' : 'secondary'}
+                size="md"
+                disabled={!hasTestBot && privateLobby.players.length >= privateLobby.maxPlayers}
+                onClick={() => {
+                  if (hasTestBot) {
+                    gameEngineSingleton.colyseusMp.sendHostRemoveTestBot();
+                  } else {
+                    gameEngineSingleton.colyseusMp.sendHostAddTestBot();
+                  }
+                }}
+              >
+                <Plus className="w-4 h-4" />
+                <span>{hasTestBot ? 'REMOVE TEST BOT' : '+ ADD TEST ENEMY'}</span>
+              </Button>
+            )}
+
             <Button
               variant={selfView?.ready ? 'secondary' : 'primary'}
               size="md"
@@ -382,8 +440,8 @@ export const PrivateMultiplayerPanel: React.FC<PrivateMultiplayerPanelProps> = (
                 </div>
                 <h3 className="font-display text-xl uppercase text-text-primary">1v1 DUEL</h3>
                 <p className="text-xs text-text-secondary">
-                  Private 2-player head-to-head showdown across South Bridge. First to {duelScoreLimit}{' '}
-                  kills or highest score when timer expires wins.
+                  Private 2-player head-to-head showdown across large 640m City District, Highland
+                  Village, or Valley arenas. First to {duelScoreLimit} kills wins.
                 </p>
               </div>
               <div className="font-mono text-2xs text-accent">
@@ -431,6 +489,46 @@ export const PrivateMultiplayerPanel: React.FC<PrivateMultiplayerPanelProps> = (
                 </Badge>
               </div>
 
+              <div className="space-y-1.5">
+                <span className="block font-mono text-2xs text-text-muted">BATTLEFIELD ARENA</span>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {ARENA_MAP_ORDER.map((mId) => {
+                    const spec = MULTIPLAYER_MAP_SPECS[mId];
+                    const active = selectedMapId === mId;
+                    return (
+                      <button
+                        key={mId}
+                        type="button"
+                        onClick={() => setSelectedMapId(mId)}
+                        className={`p-2 rounded-xs border text-left transition-colors cursor-pointer ${
+                          active
+                            ? 'bg-accent-muted border-accent text-text-primary'
+                            : 'bg-bg-elevated border-surface-border text-text-secondary hover:border-text-muted'
+                        }`}
+                      >
+                        <div className="font-mono text-2xs font-bold truncate">
+                          {mId === 'city_district'
+                            ? tText('CITY', 'မြို့ပြ', lang)
+                            : mId === 'highland_village'
+                              ? tText('VILLAGE', 'ကျေးရွာ', lang)
+                              : tText('VALLEY', 'တောတောင်', lang)}
+                        </div>
+                        <div className="font-mono text-2xs text-accent">
+                          {spec.sizeMeters}M × {spec.sizeMeters}M
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+                <p className="text-2xs text-text-secondary font-myanmar">
+                  {tText(
+                    MULTIPLAYER_MAP_SPECS[selectedMapId].summary,
+                    MULTIPLAYER_MAP_SPECS[selectedMapId].summaryMm,
+                    lang
+                  )}
+                </p>
+              </div>
+
               <div className="grid grid-cols-2 gap-2 font-mono text-2xs">
                 <div>
                   <label className="block text-text-muted mb-1">MATCH TIMER</label>
@@ -475,6 +573,7 @@ export const PrivateMultiplayerPanel: React.FC<PrivateMultiplayerPanelProps> = (
                 onClick={() =>
                   void lobbyStore.createPrivateMultiplayerRoom({
                     mode: selectedMode,
+                    mapId: selectedMapId,
                     matchDurationSec,
                     scoreLimit: activeScoreLimit,
                     preferredTeam: selectedFaction as TeamSide,

@@ -18,6 +18,11 @@ import {
   sampleRiverCenterX,
 } from '../../engine/map/TerrainHeightfield';
 import {
+  CITY_DISTRICT_BRIDGES,
+  HIGHLAND_VILLAGE_BRIDGE_ZS,
+  sampleHighlandRiverCenterX,
+} from '../../../../shared/terrainMath';
+import {
   OPEN_WORLD_BRIDGES,
   sampleOpenWorldRiverCenterX,
 } from '../../engine/world/OpenWorldHeightfield';
@@ -120,7 +125,8 @@ export const FullScreenTacticalMap: React.FC = () => {
       const w = canvas.width;
       const ht = canvas.height;
       const isOpenWorld = h.mode === 'OPEN_WORLD';
-      const worldHalf = isOpenWorld ? OPEN_WORLD_HALF : TERRAIN_HALF;
+      const is640Arena = h.mapId === 'city_district' || h.mapId === 'highland_village';
+      const worldHalf = isOpenWorld ? OPEN_WORLD_HALF : is640Arena ? 320 : TERRAIN_HALF;
       const scale = (Math.min(w, ht) / (worldHalf * 2)) * zm;
 
       const worldToPx = (wx: number, wz: number): [number, number] => [
@@ -225,6 +231,90 @@ export const FullScreenTacticalMap: React.FC = () => {
           const [lx, lz] = worldToPx(region.center[0], region.center[1]);
           ctx.fillStyle = colMuted;
           ctx.fillText(tCompact(region.name, region.nameMm, lang), lx, lz - 8);
+        }
+      } else if (h.mapId === 'city_district') {
+        // Urban Avenues & Boulevards
+        ctx.fillStyle = colBorder;
+        const [nwx, nwz] = worldToPx(-178, -99);
+        ctx.fillRect(nwx, nwz, 356 * scale, 15 * scale);
+        const [swx, swz] = worldToPx(-178, 84);
+        ctx.fillRect(swx, swz, 356 * scale, 15 * scale);
+        const [wwx, wwz] = worldToPx(-80, -145);
+        ctx.fillRect(wwx, wwz, 16 * scale, 290 * scale);
+        const [ewx, ewz] = worldToPx(64, -145);
+        ctx.fillRect(ewx, ewz, 16 * scale, 290 * scale);
+
+        // East-West Urban Canal
+        ctx.fillStyle = colWater;
+        const [cx, cz] = worldToPx(-280, -11.5);
+        ctx.fillRect(cx, cz, 560 * scale, 23 * scale);
+
+        // 3 Urban Canal Bridges
+        for (const br of CITY_DISTRICT_BRIDGES) {
+          const [px, pz] = worldToPx(br.x - br.halfWidth, br.z - br.halfLength);
+          ctx.fillStyle = colBridge;
+          ctx.fillRect(px, pz, br.halfWidth * 2 * scale, br.halfLength * 2 * scale);
+        }
+
+        // Suburb & Urban Landmark Labels
+        const cityLabels: ReadonlyArray<readonly [number, number, string, string]> = [
+          [0, -124, 'MUNICIPAL HQ', 'မြူနီစပယ်ရုံးချုပ်'],
+          [0, 124, 'UNION BAZAAR', 'ယူနီယံဈေးကြီး'],
+          [-112, -52, 'WEST MARKET', 'အနောက်ဈေး'],
+          [114, 52, 'SOUTH SHOPHOUSES', 'တောင်ပိုင်းတိုက်တန်း'],
+          [-198, 4, 'WEST SUBURB VILLAGE', 'အနောက်ဆင်ခြေဖုံးရွာ'],
+          [198, 4, 'EAST GARDEN VILLAGE', 'အရှေ့ဆင်ခြေဖုံးရွာ'],
+        ];
+        ctx.font = 'bold 11px sans-serif';
+        ctx.textAlign = 'center';
+        for (const [lx, lz, en, mm] of cityLabels) {
+          const [px, pz] = worldToPx(lx, lz);
+          ctx.fillStyle = colText;
+          ctx.fillText(tCompact(en, mm, lang), px, pz);
+        }
+      } else if (h.mapId === 'highland_village') {
+        ctx.fillStyle = colForest;
+        for (const [vx, vz, rad] of [
+          [-110, -95, 36], [22, -18, 30], [128, -72, 28], [105, 95, 34], [-118, 105, 32],
+        ] as const) {
+          const [rx, rz] = worldToPx(vx, vz);
+          ctx.beginPath();
+          ctx.arc(rx, rz, rad * scale, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.strokeStyle = colWater;
+        ctx.lineWidth = Math.max(8, 16 * scale);
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        for (let z = -310; z <= 310; z += 12) {
+          const [rx, rz] = worldToPx(sampleHighlandRiverCenterX(z), z);
+          if (z === -310) ctx.moveTo(rx, rz);
+          else ctx.lineTo(rx, rz);
+        }
+        ctx.stroke();
+
+        for (const bz of HIGHLAND_VILLAGE_BRIDGE_ZS) {
+          const bx = sampleHighlandRiverCenterX(bz);
+          const [px, pz] = worldToPx(bx, bz);
+          const bw = Math.max(18, 22.4 * scale);
+          const bh = Math.max(7, 6.2 * scale);
+          ctx.fillStyle = colBridge;
+          ctx.fillRect(px - bw * 0.5, pz - bh * 0.5, bw, bh);
+        }
+
+        const vilLabels: ReadonlyArray<readonly [number, number, string, string]> = [
+          [-110, -95, 'NORTH HAMLET', 'မြောက်ပိုင်းရွာ'],
+          [22, -18, 'BRICK BAZAAR', 'အုတ်ဈေးတန်း'],
+          [128, -72, 'MONASTERY COURTYARD', 'ဘုန်းကြီးကျောင်းဝင်း'],
+          [105, 95, 'SOUTH VILLAGE', 'တောင်ပိုင်းရွာ'],
+          [-118, 105, 'TIMBER COMPOUND', 'သစ်တောစခန်း'],
+        ];
+        ctx.font = 'bold 11px sans-serif';
+        ctx.textAlign = 'center';
+        for (const [lx, lz, en, mm] of vilLabels) {
+          const [px, pz] = worldToPx(lx, lz);
+          ctx.fillStyle = colText;
+          ctx.fillText(tCompact(en, mm, lang), px, pz);
         }
       } else {
         // 2. Rainforest Elevation Contours & Settlement Zones

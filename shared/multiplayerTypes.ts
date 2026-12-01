@@ -1,11 +1,56 @@
 import type { SharedWeaponId } from './weaponSpecs.js';
 
 export type MultiplayerMode = 'DUEL_1V1' | 'TEAM_5V5';
+export type MultiplayerMapId = 'sector_zero' | 'city_district' | 'highland_village';
 export type TeamSide = 'TATMADAW' | 'EAO';
 export type RoomLifecycleStatus = 'LOBBY' | 'COUNTDOWN' | 'IN_PROGRESS' | 'ENDED' | 'CLOSED';
 export type MatchOutcome = 'WIN' | 'LOSS' | 'DRAW';
 export type PlayerStance = 'STAND' | 'CROUCH' | 'SPRINT';
 export type HitboxZone = 'HEAD' | 'TORSO' | 'LIMB';
+
+export interface MultiplayerMapSpec {
+  readonly id: MultiplayerMapId;
+  readonly name: string;
+  readonly nameMm: string;
+  readonly summary: string;
+  readonly summaryMm: string;
+  readonly sizeMeters: number;
+  readonly segments: number;
+  readonly boundsHalfExtent: number;
+}
+
+export const MULTIPLAYER_MAP_SPECS: Readonly<Record<MultiplayerMapId, MultiplayerMapSpec>> = {
+  city_district: {
+    id: 'city_district',
+    name: 'CITY DISTRICT (URBAN SECTOR)',
+    nameMm: 'မြို့ပြတိုက်ပွဲဇုန် (City District)',
+    summary: '640m × 640m downtown boulevards, enterable rooftops, central canal bridges & outer suburb village.',
+    summaryMm: '၆၄၀ မီတာ မြို့ပြလမ်းမကြီးများ၊ တိုက်ခန်းခေါင်မိုးများ၊ တူးမြောင်းတံတား ၂ စင်းနှင့် ဆင်ခြေဖုံးရွာ။',
+    sizeMeters: 640,
+    segments: 160,
+    boundsHalfExtent: 300,
+  },
+  highland_village: {
+    id: 'highland_village',
+    name: 'HIGHLAND VILLAGE & BAZAAR',
+    nameMm: 'တောင်ပေါ်ကျေးရွာနှင့် ဈေးတန်း',
+    summary: '640m × 640m multi-hamlet Burmese village, brick bazaar square, monastery terrace, rice paddies & river bridges.',
+    summaryMm: '၆၄၀ မီတာ ရွာကြီး ၄ စု၊ အုတ်ဈေးတန်း၊ ဘုန်းကြီးကျောင်းဝင်း၊ လယ်ကွင်းနှင့် တံတား ၂ စင်း။',
+    sizeMeters: 640,
+    segments: 160,
+    boundsHalfExtent: 300,
+  },
+  sector_zero: {
+    id: 'sector_zero',
+    name: 'BAGO YOMA VALLEY',
+    nameMm: 'ပဲခူးရိုးမ တောတွင်းတိုက်ပွဲ',
+    summary: '360m × 360m compact forest river valley, teak stilt village, south bridge & forward military camp.',
+    summaryMm: '၃၆၀ မီတာ တောတွင်းမြစ်ချောင်း၊ ရွာငယ်၊ တောင်တံတားနှင့် ရှေ့တန်းတပ်စခန်း။',
+    sizeMeters: 360,
+    segments: 160,
+    boundsHalfExtent: 162,
+  },
+};
 
 export const SIMULATION_CONSTANTS = {
   TICK_RATE_HZ: 30,
@@ -46,7 +91,7 @@ export interface PrivateMatchConfig {
   readonly mode: MultiplayerMode;
   readonly matchDurationSec: number;
   readonly scoreLimit: number;
-  readonly mapId: 'sector_zero';
+  readonly mapId: MultiplayerMapId;
 }
 
 export interface ClientInputCommand {
@@ -79,6 +124,167 @@ export interface ClientFireCommand {
 
 export interface ClientReloadCommand {
   readonly weaponId: SharedWeaponId;
+}
+
+export type SharedVehicleTypeId = 'military_truck' | 'ford_raptor' | 'tank' | 'helicopter';
+
+export interface SharedVehicleSeatDef {
+  readonly role: string;
+  readonly localOffset: readonly [number, number, number];
+}
+
+export interface SharedVehicleSpec {
+  readonly typeId: SharedVehicleTypeId;
+  readonly displayName: string;
+  readonly maxHp: number;
+  readonly maxForwardSpeedMps: number;
+  readonly maxReverseSpeedMps: number;
+  readonly engineAccelMps2: number;
+  readonly brakeDecelMps2: number;
+  readonly coastDecelMps2: number;
+  readonly maxTurnRateRadPerSec: number;
+  readonly hullHalfExtents: readonly [number, number, number];
+  readonly hasCannon: boolean;
+  readonly seats: readonly SharedVehicleSeatDef[];
+}
+
+export const TANK_CANNON_SPECS = {
+  weaponId: 'tank_cannon' as const,
+  name: '105MM M68 TANK CANNON',
+  cooldownSec: 2.4,
+  infantrySplashDamage: 195,
+  vehicleDirectDamage: 680,
+  splashRadiusMeters: 8.8,
+  maxRangeMeters: 290,
+  muzzleHeightOffset: 2.28,
+  muzzleForwardOffset: 4.15,
+} as const;
+
+export const HELI_CANNON_SPECS = {
+  weaponId: 'heli_cannon' as const,
+  name: '20MM HELI AUTOCANNON',
+  cooldownSec: 0.18,
+  infantrySplashDamage: 52,
+  vehicleDirectDamage: 105,
+  splashRadiusMeters: 3.8,
+  maxRangeMeters: 310,
+  muzzleHeightOffset: -0.45,
+  muzzleForwardOffset: 3.3,
+  maxAltitudeAboveGround: 68,
+} as const;
+
+export const HEAL_CONSTANTS = {
+  STARTING_MEDKITS: 2,
+  MAX_MEDKITS: 3,
+  CHANNEL_DURATION_SEC: 1.8,
+  HEAL_AMOUNT: 55,
+} as const;
+
+export const SHARED_VEHICLE_SPECS: Readonly<Record<SharedVehicleTypeId, SharedVehicleSpec>> = {
+  military_truck: {
+    typeId: 'military_truck',
+    displayName: 'TATMADAW 6×6 TROOP CARRIER',
+    maxHp: 1650,
+    maxForwardSpeedMps: 23.5,
+    maxReverseSpeedMps: 9.2,
+    engineAccelMps2: 9.4,
+    brakeDecelMps2: 19.0,
+    coastDecelMps2: 3.4,
+    maxTurnRateRadPerSec: 1.45,
+    hullHalfExtents: [1.3, 1.48, 3.24],
+    hasCannon: false,
+    seats: [
+      { role: 'DRIVER', localOffset: [-0.56, 1.18, -1.86] },
+      { role: 'PASSENGER_FR', localOffset: [0.56, 1.18, -1.86] },
+      { role: 'BED_LEFT', localOffset: [-0.82, 1.06, -0.08] },
+      { role: 'BED_RIGHT', localOffset: [0.82, 1.06, -0.08] },
+      { role: 'BED_LEFT_MID', localOffset: [-0.82, 1.06, 0.96] },
+      { role: 'BED_RIGHT_MID', localOffset: [0.82, 1.06, 0.96] },
+      { role: 'BED_LEFT_REAR', localOffset: [-0.82, 1.06, 2.02] },
+      { role: 'BED_RIGHT_REAR', localOffset: [0.82, 1.06, 2.02] },
+    ],
+  },
+  ford_raptor: {
+    typeId: 'ford_raptor',
+    displayName: 'FORD F-150 RAPTOR 4×4',
+    maxHp: 1000,
+    maxForwardSpeedMps: 31.0,
+    maxReverseSpeedMps: 11.5,
+    engineAccelMps2: 12.2,
+    brakeDecelMps2: 22.0,
+    coastDecelMps2: 3.6,
+    maxTurnRateRadPerSec: 1.8,
+    hullHalfExtents: [1.14, 0.96, 2.86],
+    hasCannon: false,
+    seats: [
+      { role: 'DRIVER', localOffset: [-0.48, 0.72, -0.58] },
+      { role: 'PASSENGER_FR', localOffset: [0.48, 0.72, -0.58] },
+      { role: 'PASSENGER_RL', localOffset: [-0.48, 0.74, 0.22] },
+      { role: 'PASSENGER_RR', localOffset: [0.48, 0.74, 0.22] },
+      { role: 'BED_LEFT', localOffset: [-0.52, 0.86, 1.55] },
+      { role: 'BED_RIGHT', localOffset: [0.52, 0.86, 1.55] },
+    ],
+  },
+  tank: {
+    typeId: 'tank',
+    displayName: 'MAIN BATTLE TANK 105MM',
+    maxHp: 3200,
+    maxForwardSpeedMps: 16.8,
+    maxReverseSpeedMps: 7.4,
+    engineAccelMps2: 6.8,
+    brakeDecelMps2: 17.5,
+    coastDecelMps2: 4.0,
+    maxTurnRateRadPerSec: 1.15,
+    hullHalfExtents: [1.45, 1.35, 3.45],
+    hasCannon: true,
+    seats: [
+      { role: 'DRIVER', localOffset: [-0.46, 1.05, -1.65] },
+      { role: 'PASSENGER_FR', localOffset: [0.46, 1.05, -1.65] },
+    ],
+  },
+  helicopter: {
+    typeId: 'helicopter',
+    displayName: 'UH-60 ARMED HELICOPTER',
+    maxHp: 1450,
+    maxForwardSpeedMps: 38.0,
+    maxReverseSpeedMps: 20.0,
+    engineAccelMps2: 18.0,
+    brakeDecelMps2: 16.0,
+    coastDecelMps2: 5.2,
+    maxTurnRateRadPerSec: 2.4,
+    hullHalfExtents: [1.65, 1.45, 4.2],
+    hasCannon: true,
+    seats: [
+      { role: 'DRIVER', localOffset: [-0.46, 0.78, -1.65] },
+      { role: 'PASSENGER_FR', localOffset: [0.46, 0.78, -1.65] },
+      { role: 'BED_LEFT', localOffset: [-0.62, 0.72, -0.25] },
+      { role: 'BED_RIGHT', localOffset: [0.62, 0.72, -0.25] },
+    ],
+  },
+};
+
+export interface ClientVehicleInteractCommand {
+  readonly vehicleId?: string;
+}
+
+export interface ClientVehicleDriveCommand {
+  readonly seq: number;
+  readonly dt: number;
+  readonly throttle: number;
+  readonly steer: number;
+  readonly strafe?: number;
+  readonly ascend?: boolean;
+  readonly descend?: boolean;
+  readonly boost?: boolean;
+  readonly handbrake: boolean;
+  readonly turretYaw: number;
+  readonly cannonPitch: number;
+}
+
+export interface ClientTankFireCommand {
+  readonly shotId: string;
+  readonly turretYaw: number;
+  readonly cannonPitch: number;
 }
 
 export interface PlayerIdentityRecord {

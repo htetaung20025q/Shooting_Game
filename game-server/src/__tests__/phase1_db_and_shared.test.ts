@@ -6,10 +6,19 @@ import type { QueryResultRow } from 'pg';
 import { describe, expect, it } from 'vitest';
 import {
   buildDuelSpawns,
+  buildMapServerColliders,
   buildSectorZeroServerColliders,
   buildTeamBattleSpawns,
 } from '../../../shared/mapLayout.js';
-import { LANDMARKS, sampleRiverCenterX, sampleTerrainHeight, sampleWalkableSurfaceHeight } from '../../../shared/terrainMath.js';
+import {
+  getMapBoundsHalf,
+  LANDMARKS,
+  sampleMapTerrainHeight,
+  sampleMapWalkableHeight,
+  sampleRiverCenterX,
+  sampleTerrainHeight,
+  sampleWalkableSurfaceHeight,
+} from '../../../shared/terrainMath.js';
 import { ALL_SHARED_WEAPON_IDS, SHARED_WEAPON_SPECS } from '../../../shared/weaponSpecs.js';
 import { runMigrations } from '../db/migrate.js';
 import type { DatabaseClient, SqlExecutor, SqlQueryResult } from '../db/pool.js';
@@ -103,6 +112,20 @@ describe('Phase 1: Shared Deterministic Core & PostgreSQL Schema/Repositories', 
       expect(SHARED_WEAPON_SPECS[id].id).toBe(id);
       expect(SHARED_WEAPON_SPECS[id].damage).toBeGreaterThan(0);
     }
+
+    // Multi-arena 640m maps: City District & Highland Village
+    for (const arenaId of ['city_district', 'highland_village'] as const) {
+      expect(getMapBoundsHalf(arenaId)).toBe(300);
+      expect(buildMapServerColliders(arenaId).length).toBeGreaterThan(35);
+      const aDuel = buildDuelSpawns(arenaId);
+      const tat = aDuel.find((s) => s.team === 'TATMADAW')!;
+      const eao = aDuel.find((s) => s.team === 'EAO')!;
+      const sep = Math.hypot(tat.pos[0] - eao.pos[0], tat.pos[2] - eao.pos[2]);
+      expect(sep).toBeGreaterThan(120);
+      expect(buildTeamBattleSpawns(arenaId).length).toBe(12);
+    }
+    expect(sampleMapTerrainHeight('city_district', 0, 0)).toBeLessThan(-0.8);
+    expect(sampleMapWalkableHeight('city_district', 0, 0)).toBeGreaterThan(1.4);
   });
 
   it('applies PostgreSQL migrations idempotently and bridges existing user UUIDs without duplicate identities', async () => {

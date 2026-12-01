@@ -320,4 +320,64 @@ describe('Phase 2: Colyseus Private Rooms, Auth, Capacity, Balance & Reconnectio
     await room1.leave(true);
     await room2.leave(true);
   }, 15000);
+
+  it('allows solo host in 1v1 on city_district to add a test enemy bot, swap teams, and launch match', async () => {
+    const { baseUrl, wsUrl, makeJwt } = await startTestServer();
+    const host = makeJwt('solo_tester', 'TEST-01');
+
+    const createRes = await fetch(`${baseUrl}/api/mp/rooms/create`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${host.token}`,
+      },
+      body: JSON.stringify({
+        mode: 'DUEL_1V1',
+        mapId: 'city_district',
+        preferredTeam: 'TATMADAW',
+        scoreLimit: 5,
+      }),
+    });
+    expect(createRes.status).toBe(201);
+    const created = (await createRes.json()) as {
+      config: { mapId: string };
+      reservation: Parameters<ColyseusClient['consumeSeatReservation']>[0];
+    };
+    expect(created.config.mapId).toBe('city_district');
+
+    const client = new ColyseusClient(wsUrl);
+    const room = await client.consumeSeatReservation(created.reservation, GameState);
+    room.onMessage('room:welcome', () => undefined);
+    room.onMessage('match:countdown', () => undefined);
+    room.onMessage('match:started', () => undefined);
+    room.onMessage('combat:shot_fx', () => undefined);
+
+    await waitForCondition(() => room.state.players.size === 1);
+    expect(room.state.mapId).toBe('city_district');
+
+    // Host spawns test enemy bot on opposite side (EAO)
+    room.send('lobby:add_test_bot', {});
+    await waitForCondition(() => room.state.players.size === 2);
+    const bot = room.state.players.get('bot_rival_01');
+    expect(bot?.isBot).toBe(true);
+    expect(bot?.team).toBe('EAO');
+    expect(bot?.ready).toBe(true);
+
+    // Host switches team to EAO -> bot automatically swaps to TATMADAW
+    room.send('lobby:select_team', { team: 'EAO' });
+    await waitForCondition(
+      () =>
+        room.state.players.get(host.userId)?.team === 'EAO' &&
+        room.state.players.get('bot_rival_01')?.team === 'TATMADAW'
+    );
+
+    // Host marks ready & starts solo match against the test bot
+    room.send('lobby:ready', { ready: true });
+    await waitForCondition(() => room.state.players.get(host.userId)?.ready === true);
+    room.send('lobby:start_match', {});
+    await waitForCondition(() => room.state.status === 'IN_PROGRESS', 6000);
+    expect(room.state.mapId).toBe('city_district');
+
+    await room.leave(true);
+  }, 15000);
 });

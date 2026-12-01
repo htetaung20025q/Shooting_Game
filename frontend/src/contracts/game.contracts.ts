@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { MultiplayerMapId } from '../../../shared/multiplayerTypes';
 
 export const WeaponIdSchema = z.enum([
   'ma1_carbine',
@@ -162,7 +163,7 @@ export type CustomBattleStyle = z.infer<typeof CustomBattleStyleSchema>;
 export const WorldTimeOfDaySchema = z.enum(['DAWN', 'DAY', 'DUSK', 'NIGHT']);
 export type WorldTimeOfDay = z.infer<typeof WorldTimeOfDaySchema>;
 
-export const VehicleTypeIdSchema = z.enum(['ford_raptor', 'military_truck', 'apc_vehicle']);
+export const VehicleTypeIdSchema = z.enum(['ford_raptor', 'military_truck', 'apc_vehicle', 'tank', 'helicopter']);
 export type VehicleTypeId = z.infer<typeof VehicleTypeIdSchema>;
 
 export const VehicleCameraModeSchema = z.enum(['CHASE', 'HOOD']);
@@ -182,6 +183,15 @@ export interface VehicleHudState {
   readonly cameraMode: VehicleCameraMode;
   readonly occupiedSeats: number;
   readonly totalSeats: number;
+  readonly seatIndex?: number;
+  readonly seatRole?: string;
+  readonly isDriver?: boolean;
+  readonly isTank?: boolean;
+  readonly isHelicopter?: boolean;
+  readonly altitudeMeters?: number;
+  readonly cannonCooldownSec?: number;
+  readonly cannonReadyPct?: number;
+  readonly occupantCallsigns?: readonly string[];
   readonly intactTires?: number;
   readonly totalTires?: number;
   readonly glassIntact?: boolean;
@@ -420,10 +430,15 @@ export interface HudTelemetrySnapshot {
   readonly isMapOpen: boolean;
   readonly navigation: TacticalNavigationState | null;
   readonly mode: GameModeId;
+  readonly mapId?: MultiplayerMapId | 'bago_open_world';
   readonly mapName: string;
   readonly playerFaction: FactionId;
   readonly health: number;
   readonly maxHealth: number;
+  readonly medkits: number;
+  readonly maxMedkits: number;
+  readonly isHealing: boolean;
+  readonly healProgress: number;
   readonly stamina: number;
   readonly isReloading: boolean;
   readonly reloadProgress: number;

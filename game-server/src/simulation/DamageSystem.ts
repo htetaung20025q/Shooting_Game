@@ -12,6 +12,8 @@ export interface DamageEventResult {
   readonly victimHpRemaining: number;
 }
 
+export type DamageSourceWeaponId = SharedWeaponId | 'tank_cannon' | 'heli_cannon' | 'vehicle_blast';
+
 export class DamageSystem {
   public computeWeaponDamage(
     weaponId: SharedWeaponId,
@@ -57,7 +59,7 @@ export class DamageSystem {
     victim: PlayerState,
     rawDamage: number,
     zone: HitboxZone,
-    weaponId: SharedWeaponId,
+    weaponId: DamageSourceWeaponId,
     respawnDelaySec: number
   ): DamageEventResult | null {
     if (!victim.alive || victim.hp <= 0) return null;

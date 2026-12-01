@@ -107,7 +107,7 @@ export class RoomManager {
 
   public buildNormalizedConfig(
     mode: MultiplayerMode,
-    overrides?: { matchDurationSec?: number; scoreLimit?: number }
+    overrides?: { matchDurationSec?: number; scoreLimit?: number; mapId?: PrivateMatchConfig['mapId'] }
   ): PrivateMatchConfig {
     const defaultScoreLimit =
       mode === 'DUEL_1V1'
@@ -131,14 +131,19 @@ export class RoomManager {
       mode,
       matchDurationSec,
       scoreLimit,
-      mapId: 'sector_zero',
+      mapId: overrides?.mapId ?? 'sector_zero',
     };
   }
 
   public async createPrivateRoom(
     hostPlayer: PlayerIdentityRecord,
     mode: MultiplayerMode,
-    overrides?: { matchDurationSec?: number; scoreLimit?: number; preferredTeam?: TeamSide }
+    overrides?: {
+      matchDurationSec?: number;
+      scoreLimit?: number;
+      preferredTeam?: TeamSide;
+      mapId?: PrivateMatchConfig['mapId'];
+    }
   ): Promise<CreateRoomResponse> {
     if (this.reconnectionManager.hasActiveSession(hostPlayer.id)) {
       throw new RoomAccessError(
