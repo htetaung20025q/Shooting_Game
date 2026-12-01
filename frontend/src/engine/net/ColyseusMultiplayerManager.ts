@@ -662,7 +662,9 @@ export class ColyseusMultiplayerManager {
               ? '20MM HELI AUTOCANNON'
               : pkt.weaponId === ('vehicle_blast' as string)
                 ? 'VEHICLE EXPLOSION'
-                : (WEAPON_REGISTRY[pkt.weaponId]?.name ?? pkt.weaponId);
+                : pkt.weaponId === ('vehicle_ram' as string)
+                  ? 'VEHICLE IMPACT'
+                  : (WEAPON_REGISTRY[pkt.weaponId]?.name ?? pkt.weaponId);
         this.callbacks.onKillEvent(
           {
             id: `${pkt.eventId}`,

@@ -188,6 +188,7 @@ export interface VehicleHudState {
   readonly isDriver?: boolean;
   readonly isTank?: boolean;
   readonly isHelicopter?: boolean;
+  readonly isOpticZoom?: boolean;
   readonly altitudeMeters?: number;
   readonly cannonCooldownSec?: number;
   readonly cannonReadyPct?: number;

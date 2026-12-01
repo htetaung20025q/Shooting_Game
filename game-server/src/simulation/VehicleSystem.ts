@@ -55,6 +55,16 @@ export interface VehicleDamageResult {
   readonly ejectedVictims: readonly PlayerState[];
 }
 
+export interface VehicleRamImpact {
+  readonly driver: PlayerState;
+  readonly victim: PlayerState;
+  readonly vehicleId: string;
+  readonly vehicleType: VehicleState['typeId'];
+  readonly impactSpeedMps: number;
+  readonly damage: number;
+  readonly impactPoint: Vec3;
+}
+
 const VEHICLE_RESPAWN_DELAY_SEC = 35;
 
 /**
@@ -66,6 +76,7 @@ const VEHICLE_RESPAWN_DELAY_SEC = 35;
  */
 export class VehicleSystem {
   private readonly meta = new Map<string, VehicleRuntimeMeta>();
+  private readonly ramCooldownByVictim = new Map<string, number>();
 
   public spawnInitialVehicles(state: GameState): void {
     state.vehicles.clear();
@@ -123,6 +134,7 @@ export class VehicleSystem {
   public clearAll(state: GameState): void {
     state.vehicles.clear();
     this.meta.clear();
+    this.ramCooldownByVictim.clear();
   }
 
   public toggleInteract(
@@ -389,7 +401,8 @@ export class VehicleSystem {
     state: GameState,
     dt: number,
     colliders: readonly ColliderBoxSpec[],
-    nowMs: number
+    nowMs: number,
+    onRamImpact?: (impact: VehicleRamImpact) => void
   ): void {
     const boundsHalf = getMapBoundsHalf(state.mapId) - 4;
 
@@ -422,6 +435,14 @@ export class VehicleSystem {
           this.syncSeatedPlayerPose(veh, occ, i);
         }
         this.recomputeOccupyingTeam(state, veh);
+        this.resolveVehiclePedestrianContacts(
+          state,
+          veh,
+          Math.hypot(rt.vx, rt.vz),
+          boundsHalf,
+          nowMs,
+          onRamImpact
+        );
         return;
       }
 
@@ -522,6 +543,117 @@ export class VehicleSystem {
         this.syncSeatedPlayerPose(veh, occ, i);
       }
       this.recomputeOccupyingTeam(state, veh);
+      this.resolveVehiclePedestrianContacts(
+        state,
+        veh,
+        Math.abs(veh.speedMps),
+        boundsHalf,
+        nowMs,
+        onRamImpact
+      );
+    });
+  }
+
+  /**
+   * Solid vehicle-vs-pedestrian OBB contact solver:
+   * - Prevents any moving car, truck, tank, or landed helicopter from passing through on-foot players.
+   * - Applies mass- and speed-scaled ramming/roadkill damage when an enemy-driven vehicle strikes
+   *   an enemy soldier at speed (>= 4.0 m/s), knocking surviving victims cleanly out of the hull.
+   */
+  private resolveVehiclePedestrianContacts(
+    state: GameState,
+    veh: VehicleState,
+    horizontalSpeedMps: number,
+    boundsHalf: number,
+    nowMs: number,
+    onRamImpact?: (impact: VehicleRamImpact) => void
+  ): void {
+    if (veh.destroyed) return;
+    const cfg = SHARED_VEHICLE_SPECS[veh.typeId];
+    const [hx, hy, hz] = cfg.hullHalfExtents;
+    const playerRadius = 0.42;
+    const cos = Math.cos(veh.yaw);
+    const sin = Math.sin(veh.yaw);
+    const driver = veh.driverPlayerId ? state.players.get(veh.driverPlayerId) : undefined;
+    const hasEnemyDriver = Boolean(
+      driver && driver.alive && driver.vehicleId === veh.vehicleId && driver.seatIndex === 0
+    );
+
+    state.players.forEach((p) => {
+      if (!p.alive || p.vehicleId) return;
+      const pHeight = p.stance === 'CROUCH' ? 1.2 : 1.76;
+      // Skip if pedestrian is cleanly above the vehicle roof or below a flying helicopter
+      if (p.y >= veh.y + hy * 2 - 0.12 || p.y + pHeight <= veh.y + 0.05) return;
+
+      const dx = p.x - veh.x;
+      const dz = p.z - veh.z;
+      const localX = dx * cos - dz * sin;
+      const localZ = dx * sin + dz * cos;
+      const ex = hx + playerRadius;
+      const ez = hz + playerRadius;
+
+      if (Math.abs(localX) >= ex || Math.abs(localZ) >= ez) return;
+
+      const penX = ex - Math.abs(localX);
+      const penZ = ez - Math.abs(localZ);
+      let pushLocalX = 0;
+      let pushLocalZ = 0;
+      if (penX < penZ) {
+        pushLocalX = localX >= 0 ? penX + 0.08 : -(penX + 0.08);
+      } else {
+        pushLocalZ = localZ >= 0 ? penZ + 0.08 : -(penZ + 0.08);
+      }
+
+      const pushWorldX = pushLocalX * cos + pushLocalZ * sin;
+      const pushWorldZ = -pushLocalX * sin + pushLocalZ * cos;
+
+      p.x = clampNumber(p.x + pushWorldX, -boundsHalf, boundsHalf);
+      p.z = clampNumber(p.z + pushWorldZ, -boundsHalf, boundsHalf);
+      const floorY = Math.max(
+        sampleMapTerrainHeight(state.mapId, p.x, p.z),
+        sampleMapWalkableHeight(state.mapId, p.x, p.z)
+      );
+      if (p.y < floorY) p.y = floorY;
+
+      // Apply authoritative vehicle ramming / roadkill damage against enemy soldiers
+      if (
+        hasEnemyDriver &&
+        driver &&
+        driver.team !== p.team &&
+        horizontalSpeedMps >= 4.0 &&
+        onRamImpact
+      ) {
+        const cooldownUntil = this.ramCooldownByVictim.get(p.playerId) ?? 0;
+        if (nowMs >= cooldownUntil) {
+          this.ramCooldownByVictim.set(p.playerId, nowMs + 450);
+
+          // Knockback impulse away from vehicle hull
+          const pushMag = Math.max(0.001, Math.hypot(pushWorldX, pushWorldZ));
+          const knockSpeed = Math.min(12, 4.5 + horizontalSpeedMps * 0.45);
+          p.vx = (pushWorldX / pushMag) * knockSpeed;
+          p.vz = (pushWorldZ / pushMag) * knockSpeed;
+          p.vy = Math.max(p.vy, 3.6);
+
+          const rawDmg =
+            veh.typeId === 'tank'
+              ? Math.round(58 + horizontalSpeedMps * 9.5)
+              : veh.typeId === 'military_truck'
+                ? Math.round(38 + horizontalSpeedMps * 7.5)
+                : veh.typeId === 'helicopter'
+                  ? Math.round(45 + horizontalSpeedMps * 7.0)
+                  : Math.round(32 + horizontalSpeedMps * 6.5);
+
+          onRamImpact({
+            driver,
+            victim: p,
+            vehicleId: veh.vehicleId,
+            vehicleType: veh.typeId,
+            impactSpeedMps: horizontalSpeedMps,
+            damage: Math.max(25, Math.min(200, rawDmg)),
+            impactPoint: { x: veh.x, y: veh.y + 1.0, z: veh.z },
+          });
+        }
+      }
     });
   }
 

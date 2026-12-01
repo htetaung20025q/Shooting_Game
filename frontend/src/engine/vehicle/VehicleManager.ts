@@ -140,6 +140,7 @@ export interface VehicleTelemetryReport {
   readonly isDriver: boolean;
   readonly isTank: boolean;
   readonly isHelicopter: boolean;
+  readonly isOpticZoom: boolean;
   readonly altitudeMeters: number;
   readonly cannonCooldownSec: number;
   readonly cannonReadyPct: number;
@@ -241,87 +242,346 @@ function buildFallbackVehicleRig(cfg: VehiclePhysicsConfig, isTruck: boolean): T
   return root;
 }
 
-function buildTankTurretRig(): {
+function buildTankRig(faction: VehicleFactionAffinity): {
+  readonly root: THREE.Group;
+  readonly chassis: THREE.Group;
   readonly turretPivot: THREE.Group;
   readonly cannonPivot: THREE.Group;
   readonly cannonBarrel: THREE.Group;
   readonly tankMuzzle: THREE.Object3D;
 } {
-  const turretPivot = new THREE.Group();
-  turretPivot.name = 'Turret_Pivot';
-  turretPivot.position.set(0, 1.88, 0.1);
+  const root = new THREE.Group();
+  root.name = 'Tank_Root';
 
-  const armorMat = new THREE.MeshStandardMaterial({
-    color: 0x3b4831,
-    roughness: 0.56,
+  const hullColor = faction === 'EAO' ? 0x2f412c : 0x424d34;
+  const turretColor = faction === 'EAO' ? 0x293826 : 0x3b462e;
+
+  const hullMat = new THREE.MeshStandardMaterial({
+    color: hullColor,
+    roughness: 0.58,
     metalness: 0.42,
   });
+  const turretMat = new THREE.MeshStandardMaterial({
+    color: turretColor,
+    roughness: 0.54,
+    metalness: 0.45,
+  });
+  const eraMat = new THREE.MeshStandardMaterial({
+    color: faction === 'EAO' ? 0x243020 : 0x323b28,
+    roughness: 0.62,
+    metalness: 0.38,
+  });
   const trimMat = new THREE.MeshStandardMaterial({
-    color: 0x262b24,
-    roughness: 0.65,
-    metalness: 0.52,
+    color: 0x202420,
+    roughness: 0.68,
+    metalness: 0.54,
+  });
+  const trackMat = new THREE.MeshStandardMaterial({
+    color: 0x161816,
+    roughness: 0.88,
+    metalness: 0.28,
+  });
+  const opticGlassMat = new THREE.MeshStandardMaterial({
+    color: 0x4ea87a,
+    emissive: 0x123824,
+    emissiveIntensity: 0.45,
+    roughness: 0.14,
+    metalness: 0.35,
+  });
+  const headlightMat = new THREE.MeshStandardMaterial({
+    color: 0xffe8b0,
+    emissive: 0xffd27a,
+    emissiveIntensity: 0.8,
+    roughness: 0.25,
+    metalness: 0.1,
   });
 
-  const turretRing = new THREE.Mesh(new THREE.CylinderGeometry(1.06, 1.12, 0.2, 16), trimMat);
+  const chassis = new THREE.Group();
+  chassis.name = 'Truck_Chassis';
+  root.add(chassis);
+
+  // 1. Armored Lower & Upper Main Battle Tank Hull (single unified hull, zero duplicate APC turret)
+  const lowerHull = new THREE.Mesh(new THREE.BoxGeometry(2.12, 0.72, 5.95), hullMat);
+  lowerHull.position.set(0, 0.72, 0.08);
+  lowerHull.castShadow = true;
+  lowerHull.receiveShadow = true;
+  chassis.add(lowerHull);
+
+  const upperDeck = new THREE.Mesh(new THREE.BoxGeometry(2.86, 0.42, 5.45), hullMat);
+  upperDeck.position.set(0, 1.24, 0.16);
+  upperDeck.castShadow = true;
+  upperDeck.receiveShadow = true;
+  chassis.add(upperDeck);
+
+  // Heavy sloped front glacis plate + lower chin armor
+  const frontGlacis = new THREE.Mesh(new THREE.BoxGeometry(2.68, 0.26, 1.42), hullMat);
+  frontGlacis.position.set(0, 1.06, -2.86);
+  frontGlacis.rotation.x = 0.44;
+  frontGlacis.castShadow = true;
+  frontGlacis.receiveShadow = true;
+  chassis.add(frontGlacis);
+
+  const lowerGlacis = new THREE.Mesh(new THREE.BoxGeometry(2.26, 0.48, 0.65), trimMat);
+  lowerGlacis.position.set(0, 0.56, -3.12);
+  lowerGlacis.rotation.x = -0.42;
+  chassis.add(lowerGlacis);
+
+  // Front glacis ERA reactive armor bricks
+  for (let i = -2; i <= 2; i++) {
+    const brick = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.11, 0.36), eraMat);
+    brick.position.set(i * 0.47, 1.15, -2.92);
+    brick.rotation.x = 0.44;
+    chassis.add(brick);
+  }
+
+  // Driver periscope hood & dual armored headlights
+  const driverHood = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.16, 0.42), trimMat);
+  driverHood.position.set(-0.56, 1.48, -2.18);
+  chassis.add(driverHood);
+  const driverSlit = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.06, 0.06), opticGlassMat);
+  driverSlit.position.set(-0.56, 1.5, -2.38);
+  chassis.add(driverSlit);
+
+  for (const sx of [-1.05, 1.05]) {
+    const lampGuard = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.2, 0.22), trimMat);
+    lampGuard.position.set(sx, 1.38, -2.98);
+    chassis.add(lampGuard);
+    const lampLens = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.11, 0.05), headlightMat);
+    lampLens.position.set(sx, 1.38, -3.09);
+    chassis.add(lampLens);
+  }
+
+  // Rear engine deck cooling louvers, dual exhausts & external fuel drums
+  for (let i = 0; i < 4; i++) {
+    const grille = new THREE.Mesh(new THREE.BoxGeometry(1.95, 0.06, 0.24), trimMat);
+    grille.position.set(0, 1.47, 1.55 + i * 0.34);
+    chassis.add(grille);
+  }
+  const rearPlate = new THREE.Mesh(new THREE.BoxGeometry(2.74, 0.82, 0.24), hullMat);
+  rearPlate.position.set(0, 0.98, 2.98);
+  chassis.add(rearPlate);
+
+  const drumGeo = new THREE.CylinderGeometry(0.24, 0.24, 0.92, 12);
+  drumGeo.rotateZ(Math.PI * 0.5);
+  for (const sx of [-0.66, 0.66]) {
+    const drum = new THREE.Mesh(drumGeo, eraMat);
+    drum.position.set(sx, 1.18, 3.22);
+    drum.castShadow = true;
+    chassis.add(drum);
+  }
+
+  // 2. Heavy Track Sponsons, Continuous Track Belts, Road Wheels & ERA Side Skirts
+  const roadWheelGeo = new THREE.CylinderGeometry(0.36, 0.36, 0.42, 14);
+  roadWheelGeo.rotateZ(Math.PI * 0.5);
+  const wheelHubGeo = new THREE.CylinderGeometry(0.18, 0.18, 0.45, 10);
+  wheelHubGeo.rotateZ(Math.PI * 0.5);
+
+  const wheelSlots: Array<{ name: string; z: number }> = [
+    { name: 'Wheel_FL', z: -2.2 },
+    { name: 'Wheel_ML', z: -0.45 },
+    { name: 'Wheel_RL', z: 1.3 },
+  ];
+
+  for (const side of [-1, 1] as const) {
+    const tx = side * 1.26;
+    // Continuous track upper & lower runs + front/rear sloped ends
+    const trackTop = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.12, 5.55), trackMat);
+    trackTop.position.set(tx, 0.92, 0.02);
+    chassis.add(trackTop);
+
+    const trackBottom = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.12, 4.95), trackMat);
+    trackBottom.position.set(tx, 0.08, 0.05);
+    chassis.add(trackBottom);
+
+    const trackFront = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.12, 0.96), trackMat);
+    trackFront.position.set(tx, 0.48, -2.74);
+    trackFront.rotation.x = 0.76;
+    chassis.add(trackFront);
+
+    const trackRear = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.12, 0.92), trackMat);
+    trackRear.position.set(tx, 0.48, 2.74);
+    trackRear.rotation.x = -0.76;
+    chassis.add(trackRear);
+
+    // Armored side skirt + segmented ERA armor plates
+    const fender = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.14, 6.2), hullMat);
+    fender.position.set(tx, 1.12, 0.02);
+    fender.castShadow = true;
+    chassis.add(fender);
+
+    for (let s = 0; s < 6; s++) {
+      const skirt = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.48, 0.92), eraMat);
+      skirt.position.set(side * 1.56, 0.86, -2.42 + s * 0.98);
+      skirt.castShadow = true;
+      skirt.receiveShadow = true;
+      chassis.add(skirt);
+    }
+
+    // 6 Road wheels per side (front/mid/rear wired to wheelSpinRad animation names)
+    const wheelZPositions = [-2.2, -1.32, -0.45, 0.42, 1.3, 2.18];
+    wheelZPositions.forEach((wz, idx) => {
+      const wg = new THREE.Group();
+      const sideChar = side < 0 ? 'L' : 'R';
+      if (idx === 0) wg.name = `Wheel_F${sideChar}`;
+      else if (idx === 2) wg.name = `Wheel_M${sideChar}`;
+      else if (idx === 4) wg.name = `Wheel_R${sideChar}`;
+      wg.position.set(tx, 0.44, wz);
+      const tire = new THREE.Mesh(roadWheelGeo, trackMat);
+      const hub = new THREE.Mesh(wheelHubGeo, hullMat);
+      wg.add(tire, hub);
+      root.add(wg);
+    });
+  }
+  void wheelSlots;
+
+  // 3. Single Enhanced 105mm Composite MBT Turret (360° independent rotation)
+  const turretPivot = new THREE.Group();
+  turretPivot.name = 'Turret_Pivot';
+  turretPivot.position.set(0, 1.46, 0.08);
+  chassis.add(turretPivot);
+
+  const turretRing = new THREE.Mesh(new THREE.CylinderGeometry(1.12, 1.18, 0.18, 20), trimMat);
   turretRing.position.set(0, 0.08, 0);
   turretPivot.add(turretRing);
 
-  const turretBody = new THREE.Mesh(new THREE.BoxGeometry(1.78, 0.64, 2.38), armorMat);
-  turretBody.position.set(0, 0.42, 0.12);
-  turretBody.castShadow = true;
-  turretBody.receiveShadow = true;
-  turretPivot.add(turretBody);
+  // Low-profile sloped composite turret core
+  const turretCore = new THREE.Mesh(new THREE.BoxGeometry(1.96, 0.62, 2.38), turretMat);
+  turretCore.position.set(0, 0.42, 0.06);
+  turretCore.castShadow = true;
+  turretCore.receiveShadow = true;
+  turretPivot.add(turretCore);
 
-  const glacisCheek = new THREE.Mesh(new THREE.BoxGeometry(1.56, 0.48, 0.72), armorMat);
-  glacisCheek.position.set(0, 0.36, -1.04);
-  glacisCheek.rotation.x = 0.24;
-  turretPivot.add(glacisCheek);
+  // Angled composite wedge cheeks (modern MBT arrowhead profile)
+  for (const side of [-1, 1] as const) {
+    const cheek = new THREE.Mesh(new THREE.BoxGeometry(0.88, 0.54, 1.18), turretMat);
+    cheek.position.set(side * 0.68, 0.38, -1.12);
+    cheek.rotation.y = side * -0.42;
+    cheek.rotation.x = 0.16;
+    cheek.castShadow = true;
+    cheek.receiveShadow = true;
+    turretPivot.add(cheek);
 
-  const cupola = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.36, 0.26, 12), trimMat);
-  cupola.position.set(0.45, 0.84, 0.22);
-  turretPivot.add(cupola);
+    // Turret cheek ERA blocks
+    const cheekEra = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.32, 0.14), eraMat);
+    cheekEra.position.set(side * 0.74, 0.4, -1.62);
+    cheekEra.rotation.y = side * -0.42;
+    turretPivot.add(cheekEra);
 
-  const bustle = new THREE.Mesh(new THREE.BoxGeometry(1.54, 0.44, 0.76), trimMat);
-  bustle.position.set(0, 0.44, 1.38);
+    // Side turret stowage armor boxes
+    const sideBox = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.42, 1.72), eraMat);
+    sideBox.position.set(side * 1.08, 0.42, 0.32);
+    sideBox.castShadow = true;
+    turretPivot.add(sideBox);
+
+    // 4-barrel smoke grenade discharger pod
+    const smokeBase = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.2, 0.36), trimMat);
+    smokeBase.position.set(side * 1.06, 0.56, -0.78);
+    smokeBase.rotation.y = side * -0.35;
+    turretPivot.add(smokeBase);
+    for (let t = 0; t < 3; t++) {
+      const tubeGeo = new THREE.CylinderGeometry(0.032, 0.032, 0.28, 8);
+      tubeGeo.rotateX(Math.PI * 0.35);
+      const tube = new THREE.Mesh(tubeGeo, trimMat);
+      tube.position.set(side * (1.12 + t * 0.02), 0.66, -0.9 - t * 0.08);
+      tube.rotation.y = side * -0.35;
+      turretPivot.add(tube);
+    }
+  }
+
+  // Rear ammunition bustle & slatted stowage cage
+  const bustle = new THREE.Mesh(new THREE.BoxGeometry(1.76, 0.52, 0.96), turretMat);
+  bustle.position.set(0, 0.46, 1.56);
+  bustle.castShadow = true;
   turretPivot.add(bustle);
 
+  const bustleRack = new THREE.Mesh(new THREE.BoxGeometry(1.66, 0.36, 0.42), trimMat);
+  bustleRack.position.set(0, 0.48, 2.18);
+  turretPivot.add(bustleRack);
+
+  // Commander's cupola hatch (right) + Gunner's primary thermal sight housing (left)
+  const cupola = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.38, 0.24, 14), trimMat);
+  cupola.position.set(0.46, 0.82, 0.28);
+  turretPivot.add(cupola);
+  const hatchLid = new THREE.Mesh(new THREE.CylinderGeometry(0.31, 0.31, 0.06, 14), turretMat);
+  hatchLid.position.set(0.46, 0.95, 0.28);
+  turretPivot.add(hatchLid);
+
+  const thermalHousing = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.3, 0.48), trimMat);
+  thermalHousing.position.set(-0.52, 0.84, -0.58);
+  turretPivot.add(thermalHousing);
+  const thermalLens = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.16, 0.06), opticGlassMat);
+  thermalLens.position.set(-0.52, 0.84, -0.83);
+  turretPivot.add(thermalLens);
+
+  // Twin flexible radio whip antennas
+  for (const sx of [-0.72, 0.72]) {
+    const ant = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.02, 1.75, 6), trimMat);
+    ant.position.set(sx, 1.52, 1.78);
+    ant.rotation.x = 0.12;
+    turretPivot.add(ant);
+  }
+
+  // 4. Single 105mm M68 Rifled Main Cannon with Mantlet, Bore Evacuator & Muzzle Brake
   const cannonPivot = new THREE.Group();
   cannonPivot.name = 'Cannon_Pivot';
-  cannonPivot.position.set(0, 0.42, -1.16);
+  cannonPivot.position.set(0, 0.4, -1.32);
   turretPivot.add(cannonPivot);
 
-  const mantlet = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.38, 0.44), trimMat);
+  const mantlet = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.42, 0.56), trimMat);
+  mantlet.castShadow = true;
   cannonPivot.add(mantlet);
+
+  // Flush coaxial 7.62mm MG port inside right mantlet cheek
+  const coaxGeo = new THREE.CylinderGeometry(0.022, 0.025, 0.42, 8);
+  coaxGeo.rotateX(Math.PI * 0.5);
+  const coaxBarrel = new THREE.Mesh(coaxGeo, trimMat);
+  coaxBarrel.position.set(0.24, 0.04, -0.44);
+  cannonPivot.add(coaxBarrel);
 
   const cannonBarrel = new THREE.Group();
   cannonBarrel.name = 'Cannon_Barrel';
   cannonPivot.add(cannonBarrel);
 
-  const tubeGeo = new THREE.CylinderGeometry(0.105, 0.128, 3.45, 12);
+  // Reinforced gun breech collar
+  const collarGeo = new THREE.CylinderGeometry(0.155, 0.175, 0.65, 14);
+  collarGeo.rotateX(Math.PI * 0.5);
+  const collarMesh = new THREE.Mesh(collarGeo, trimMat);
+  collarMesh.position.set(0, 0, -0.48);
+  cannonBarrel.add(collarMesh);
+
+  // Main 105mm tapered cannon tube
+  const tubeGeo = new THREE.CylinderGeometry(0.095, 0.128, 3.72, 14);
   tubeGeo.rotateX(Math.PI * 0.5);
-  const tubeMesh = new THREE.Mesh(tubeGeo, armorMat);
-  tubeMesh.position.set(0, 0, -1.78);
+  const tubeMesh = new THREE.Mesh(tubeGeo, turretMat);
+  tubeMesh.position.set(0, 0, -2.14);
   tubeMesh.castShadow = true;
   cannonBarrel.add(tubeMesh);
 
-  const evacGeo = new THREE.CylinderGeometry(0.165, 0.165, 0.58, 12);
+  // Cylindrical bore evacuator (fume extractor)
+  const evacGeo = new THREE.CylinderGeometry(0.168, 0.168, 0.68, 14);
   evacGeo.rotateX(Math.PI * 0.5);
-  const evacMesh = new THREE.Mesh(evacGeo, trimMat);
-  evacMesh.position.set(0, 0, -1.65);
+  const evacMesh = new THREE.Mesh(evacGeo, eraMat);
+  evacMesh.position.set(0, 0, -1.96);
+  evacMesh.castShadow = true;
   cannonBarrel.add(evacMesh);
 
-  const brakeGeo = new THREE.CylinderGeometry(0.145, 0.13, 0.3, 12);
+  // Muzzle brake + top muzzle reference sensor
+  const brakeGeo = new THREE.CylinderGeometry(0.145, 0.125, 0.34, 14);
   brakeGeo.rotateX(Math.PI * 0.5);
   const brakeMesh = new THREE.Mesh(brakeGeo, trimMat);
-  brakeMesh.position.set(0, 0, -3.52);
+  brakeMesh.position.set(0, 0, -4.02);
   cannonBarrel.add(brakeMesh);
+
+  const mrsNub = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.09, 0.08), trimMat);
+  mrsNub.position.set(0, 0.14, -3.96);
+  cannonBarrel.add(mrsNub);
 
   const tankMuzzle = new THREE.Object3D();
   tankMuzzle.name = 'Tank_Muzzle';
-  tankMuzzle.position.set(0, 0, -3.7);
+  tankMuzzle.position.set(0, 0, -4.22);
   cannonBarrel.add(tankMuzzle);
 
-  return { turretPivot, cannonPivot, cannonBarrel, tankMuzzle };
+  return { root, chassis, turretPivot, cannonPivot, cannonBarrel, tankMuzzle };
 }
 
 function buildHelicopterRig(): {
@@ -466,6 +726,7 @@ export class VehicleManager {
   public activePlayerVehicleId: string | null = null;
   public activePlayerSeatIndex = -1;
   public cameraMode: VehicleCameraMode = 'CHASE';
+  private isTankOpticViewActive = false;
 
   private cameraOrbitYaw = 0;
   private cameraOrbitPitch = 0.22;
@@ -498,6 +759,7 @@ export class VehicleManager {
   public clearAll(): void {
     this.activePlayerVehicleId = null;
     this.activePlayerSeatIndex = -1;
+    this.isTankOpticViewActive = false;
     this.camInitialized = false;
     this.leadTrail.length = 0;
     this.leadTrailCumDist = 0;
@@ -517,11 +779,16 @@ export class VehicleManager {
     }
 
     const desc = getVehicleDescriptor(spec.typeId);
+    const resolvedFaction = spec.faction ?? desc.factionAffinity;
     let heliRig: ReturnType<typeof buildHelicopterRig> | null = null;
+    let tankRig: ReturnType<typeof buildTankRig> | null = null;
     let root: THREE.Group;
     if (spec.typeId === 'helicopter') {
       heliRig = buildHelicopterRig();
       root = heliRig.root;
+    } else if (spec.typeId === 'tank') {
+      tankRig = buildTankRig(resolvedFaction);
+      root = tankRig.root;
     } else {
       root = this.assets.cloneModel(desc.modelPath);
       if (root.children.length === 0) {
@@ -606,19 +873,16 @@ export class VehicleManager {
     const convoyRole = spec.convoyRole ?? 'PLAYER_LEAD';
     const convoyOrderIndex = spec.convoyOrderIndex ?? 0;
 
-    let turretRig: ReturnType<typeof buildTankTurretRig> | null = null;
-    if (spec.typeId === 'tank') {
-      turretRig = buildTankTurretRig();
-      chassisNode.add(turretRig.turretPivot);
-      turretRig.turretPivot.rotation.y = (spec.turretYaw ?? spec.yaw) - spec.yaw;
-      turretRig.cannonPivot.rotation.x = spec.cannonPitch ?? 0.02;
+    if (tankRig) {
+      tankRig.turretPivot.rotation.y = (spec.turretYaw ?? spec.yaw) - spec.yaw;
+      tankRig.cannonPivot.rotation.x = spec.cannonPitch ?? 0.02;
     }
 
     const runtime: DrivableVehicleRuntime = {
       id: spec.id,
       typeId: spec.typeId,
       displayName: spec.displayName ?? desc.displayName,
-      faction: spec.faction ?? desc.factionAffinity,
+      faction: resolvedFaction,
       convoyRole,
       convoyOrderIndex,
       convoyFollowEnabled: true,
@@ -641,10 +905,10 @@ export class VehicleManager {
       glassNodes,
       taillightMats,
       seats,
-      turretPivot: turretRig?.turretPivot ?? null,
-      cannonPivot: turretRig?.cannonPivot ?? heliRig?.chinGun ?? null,
-      cannonBarrel: turretRig?.cannonBarrel ?? null,
-      tankMuzzle: turretRig?.tankMuzzle ?? heliRig?.heliMuzzle ?? null,
+      turretPivot: tankRig?.turretPivot ?? null,
+      cannonPivot: tankRig?.cannonPivot ?? heliRig?.chinGun ?? null,
+      cannonBarrel: tankRig?.cannonBarrel ?? null,
+      tankMuzzle: tankRig?.tankMuzzle ?? heliRig?.heliMuzzle ?? null,
       heliMainRotor: heliRig?.mainRotor ?? null,
       heliTailRotor: heliRig?.tailRotor ?? null,
       rotorRpm: 0,
@@ -837,7 +1101,7 @@ export class VehicleManager {
   public getNetworkTurretAim(): { readonly yaw: number; readonly pitch: number } {
     const v = this.getPlayerVehicle();
     if (v?.typeId === 'helicopter') {
-      const pitch = THREE.MathUtils.clamp(0.08 - this.cameraOrbitPitch, -0.88, 0.3);
+      const pitch = THREE.MathUtils.clamp(0.08 - this.cameraOrbitPitch, -0.92, 0.32);
       return { yaw: this.cameraOrbitYaw, pitch };
     }
     const pitch = THREE.MathUtils.clamp(0.18 - this.cameraOrbitPitch, -0.18, 0.42);
@@ -847,8 +1111,11 @@ export class VehicleManager {
   public syncLocalNetworkOccupancy(vehicleId: string, seatIndex: number): void {
     if (!vehicleId || seatIndex < 0) {
       if (this.activePlayerVehicleId) {
+        const prev = this.getPlayerVehicle();
+        if (prev) prev.root.visible = !prev.destroyed;
         this.activePlayerVehicleId = null;
         this.activePlayerSeatIndex = -1;
+        this.isTankOpticViewActive = false;
         this.audioSynth?.stop();
       }
       return;
@@ -889,6 +1156,8 @@ export class VehicleManager {
   ): { readonly exitPos: THREE.Vector3; readonly exitYaw: number } | null {
     const v = this.getPlayerVehicle();
     if (!v) return null;
+    this.isTankOpticViewActive = false;
+    v.root.visible = !v.destroyed;
 
     if (
       this.activePlayerSeatIndex >= 0 &&
@@ -1167,7 +1436,12 @@ export class VehicleManager {
           v.heliTailRotor.rotation.x += (v.destroyed ? 0 : Math.max(4.0, v.rotorRpm * 2.2)) * dt;
         }
 
-        v.root.visible = !v.destroyed;
+        const hideForLocalOptic =
+          isDrivenByPlayer &&
+          (v.typeId === 'tank' || v.typeId === 'helicopter') &&
+          this.activePlayerSeatIndex === 0 &&
+          this.isTankOpticViewActive;
+        v.root.visible = !v.destroyed && !hideForLocalOptic;
         v.root.position.copy(v.physics.pos);
         v.root.rotation.set(v.physics.pitchRad, v.physics.yaw, v.physics.rollRad, 'YXZ');
 
@@ -1413,30 +1687,43 @@ export class VehicleManager {
     const isTankGunner =
       (v.typeId === 'tank' || v.typeId === 'helicopter') && this.activePlayerSeatIndex === 0;
     const isHeli = v.typeId === 'helicopter';
+    const isEnclosedGunnerOptic = isTankGunner && (isOpticZoom || this.cameraMode === 'HOOD');
+    this.isTankOpticViewActive = isEnclosedGunnerOptic;
+
+    // Hide the local driver/pilot's own tank or helicopter mesh while looking through enclosed
+    // gunner optics (RMB zoom / HOOD) so the turret, fuselage, or chin never blocks the sight.
+    for (const veh of this.vehicles) {
+      if (veh.id === v.id && isEnclosedGunnerOptic) {
+        veh.root.visible = false;
+      } else {
+        veh.root.visible = !veh.destroyed;
+      }
+    }
 
     if (this.cameraMode === 'HOOD' || (isTankGunner && isOpticZoom)) {
       if (isTankGunner) {
-        this.cameraOrbitYaw -= mouseDeltaX * sensitivity * (isOpticZoom ? 0.52 : 1.0);
+        this.cameraOrbitYaw -= mouseDeltaX * sensitivity * (isOpticZoom ? 0.46 : 0.88);
         this.cameraOrbitPitch = THREE.MathUtils.clamp(
-          this.cameraOrbitPitch + mouseDeltaY * sensitivity * (isOpticZoom ? 0.45 : 0.8),
-          isHeli ? -0.22 : -0.18,
-          isHeli ? 0.92 : 0.42
+          this.cameraOrbitPitch + mouseDeltaY * sensitivity * (isOpticZoom ? 0.42 : 0.78),
+          isHeli ? -0.24 : -0.18,
+          isHeli ? 1.0 : 0.42
         );
         const aim = this.getNetworkTurretAim();
         const fwdX = -Math.sin(aim.yaw) * Math.cos(aim.pitch);
         const fwdY = Math.sin(aim.pitch);
         const fwdZ = -Math.cos(aim.yaw) * Math.cos(aim.pitch);
-        const mountY = isHeli ? 1.55 : 2.58;
-        const mountFwd = isHeli ? 2.4 : 0.45;
+        // Align Tank sight with 105mm turret bore and Helicopter sight with chin FLIR / 20mm pod
+        const mountY = isHeli ? -0.42 : 2.08;
+        const mountFwd = isHeli ? 1.65 : 1.95;
         camera.position.set(
           v.physics.pos.x + fwdX * mountFwd,
-          v.physics.pos.y + mountY,
+          v.physics.pos.y + mountY + (isHeli ? fwdY * 0.4 : fwdY * 0.45),
           v.physics.pos.z + fwdZ * mountFwd
         );
         this.camLookAtTarget.set(
-          camera.position.x + fwdX * 60,
-          camera.position.y + fwdY * 60,
-          camera.position.z + fwdZ * 60
+          camera.position.x + fwdX * 120,
+          camera.position.y + fwdY * 120,
+          camera.position.z + fwdZ * 120
         );
         camera.lookAt(this.camLookAtTarget);
       } else {
@@ -1461,8 +1748,8 @@ export class VehicleManager {
       this.cameraOrbitYaw -= mouseDeltaX * sensitivity;
       this.cameraOrbitPitch = THREE.MathUtils.clamp(
         this.cameraOrbitPitch + mouseDeltaY * sensitivity * 0.8,
-        isHeli ? -0.2 : 0.02,
-        isHeli ? 0.92 : 0.72
+        isHeli ? -0.24 : 0.02,
+        isHeli ? 1.0 : 0.72
       );
 
       if (!isTankGunner && Math.abs(mouseDeltaX) < 0.0005 && Math.abs(v.physics.forwardSpeedMps) > 1.8) {
@@ -1478,7 +1765,7 @@ export class VehicleManager {
       const speedBoostDist = Math.min(1.6, Math.abs(v.physics.forwardSpeedMps) * 0.045);
       const chaseDist = desc.chaseCameraDist + speedBoostDist;
       const horizDist = chaseDist * Math.cos(this.cameraOrbitPitch);
-      const camOffsetY = 2.0 + chaseDist * Math.sin(this.cameraOrbitPitch);
+      const camOffsetY = (isHeli ? 3.35 : 2.0) + chaseDist * Math.sin(this.cameraOrbitPitch);
 
       const desiredX = v.physics.pos.x + Math.sin(this.cameraOrbitYaw) * horizDist;
       const desiredZ = v.physics.pos.z + Math.cos(this.cameraOrbitYaw) * horizDist;
@@ -1519,14 +1806,14 @@ export class VehicleManager {
       1,
       Math.abs(v.physics.forwardSpeedMps) / v.physics.config.maxForwardSpeedMps
     );
-    const targetFov = isTankGunner && isOpticZoom ? Math.max(32, baseFov * 0.48) : baseFov + speedRatio * 10.0;
+    const targetFov = isTankGunner && isOpticZoom ? Math.max(28, baseFov * 0.42) : baseFov + speedRatio * 10.0;
     if (Math.abs(camera.fov - targetFov) > 0.04) {
       camera.fov = THREE.MathUtils.damp(camera.fov, targetFov, 7.5, dt);
       camera.updateProjectionMatrix();
     }
   }
 
-  public getHudState(): VehicleTelemetryReport | null {
+  public getHudState(opticZoomHeld = false): VehicleTelemetryReport | null {
     const v = this.getPlayerVehicle();
     if (!v) return null;
     const occupied = v.seats.filter((s) => s.occupantId !== null).length;
@@ -1563,6 +1850,10 @@ export class VehicleManager {
       isDriver: activeSeatIdx === 0,
       isTank: v.typeId === 'tank',
       isHelicopter: v.typeId === 'helicopter',
+      isOpticZoom:
+        (v.typeId === 'tank' || v.typeId === 'helicopter') &&
+        activeSeatIdx === 0 &&
+        (this.isTankOpticViewActive || opticZoomHeld || this.cameraMode === 'HOOD'),
       altitudeMeters: v.altitudeMeters,
       cannonCooldownSec: Number(v.cannonCooldownSec.toFixed(1)),
       cannonReadyPct,

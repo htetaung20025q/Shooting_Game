@@ -12,7 +12,12 @@ export interface DamageEventResult {
   readonly victimHpRemaining: number;
 }
 
-export type DamageSourceWeaponId = SharedWeaponId | 'tank_cannon' | 'heli_cannon' | 'vehicle_blast';
+export type DamageSourceWeaponId =
+  | SharedWeaponId
+  | 'tank_cannon'
+  | 'heli_cannon'
+  | 'vehicle_blast'
+  | 'vehicle_ram';
 
 export class DamageSystem {
   public computeWeaponDamage(

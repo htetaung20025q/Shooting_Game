@@ -58,7 +58,7 @@ import { MissionLocationManager } from './world/MissionLocationManager';
 import { worldUiController } from './world/WorldUIController';
 import { SquadManager } from './mission/SquadManager';
 import { PassengerSystem } from './vehicle/PassengerSystem';
-import { getDefaultVehicleForFaction } from './vehicle/VehicleConfig';
+import { getDefaultVehicleForFaction, getVehicleDescriptor } from './vehicle/VehicleConfig';
 import {
   evaluateVehicleCoverForTarget,
   type CoverVehicleTarget,
@@ -224,6 +224,7 @@ export class GameEngine {
   private healProgress = 0;
   private tankOpticZoomHeld = false;
   private heliFireHeld = false;
+  private readonly soloRamCooldownMs = new Map<string, number>();
   private touchHeliAscend = false;
   private touchHeliDescend = false;
   private mpVehicleSendAccumulator = 0;
@@ -1426,11 +1427,10 @@ export class GameEngine {
     const mountedVeh = this.vehicleManager?.getPlayerVehicle();
     if (mountedVeh) {
       if (
-        this.isPrivateColyseusMp &&
         (mountedVeh.typeId === 'tank' || mountedVeh.typeId === 'helicopter') &&
         this.vehicleManager?.activePlayerSeatIndex === 0
       ) {
-        if (e.button === 0) {
+        if (e.button === 0 && this.isPrivateColyseusMp) {
           if (mountedVeh.typeId === 'helicopter') {
             this.heliFireHeld = true;
           }
@@ -1456,7 +1456,10 @@ export class GameEngine {
       this.heliFireHeld = false;
     } else if (e.button === 2) {
       this.player.input.adsHeld = false;
-      this.tankOpticZoomHeld = false;
+      if (this.tankOpticZoomHeld) {
+        this.tankOpticZoomHeld = false;
+        this.emitSnapshot();
+      }
     }
   };
 
@@ -1617,8 +1620,257 @@ export class GameEngine {
     if (this.isOpenWorldActive) {
       return classifyOpenWorldSurface(x, z);
     }
-    const gy = sampleTerrainHeight(x, z);
+    const gy = sampleMapTerrainHeight(this.activeArenaMapId, x, z);
     return gy < -0.58 ? 'SHALLOW_WATER' : 'OFFROAD';
+  }
+
+  /**
+   * Syncs solid Rapier kinematic colliders for every active car, truck, tank, helicopter,
+   * and convoy vehicle (except the one the player is currently riding inside) so on-foot
+   * players cannot walk or clip through any vehicle.
+   */
+  private syncDynamicVehiclePhysicsColliders(): void {
+    const mountedId = this.vehicleManager?.activePlayerVehicleId ?? null;
+    const allVehicles = this.getAllCoverVehicles();
+    const specs: Array<{
+      id: string;
+      x: number;
+      y: number;
+      z: number;
+      yaw: number;
+      halfExtents: readonly [number, number, number];
+    }> = [];
+    for (const v of allVehicles) {
+      if (v.destroyed || v.id === mountedId) continue;
+      const desc = getVehicleDescriptor(v.typeId);
+      specs.push({
+        id: v.id,
+        x: v.pos.x,
+        y: v.pos.y,
+        z: v.pos.z,
+        yaw: v.yaw,
+        halfExtents: desc.physicsConfig.hullHalfExtents,
+      });
+    }
+    this.physics.syncDynamicVehicleColliders(specs);
+  }
+
+  /**
+   * Ensures a moving vehicle (remote MP car/tank or AI escort truck) pushes a standing on-foot
+   * player smoothly outside its rotated OBB instead of clipping through them.
+   */
+  private resolveOnFootPlayerVehiclePushOut(): void {
+    if (this.vehicleManager?.getPlayerVehicle()) return;
+    const px = this.player.feetPos.x;
+    const py = this.player.feetPos.y;
+    const pz = this.player.feetPos.z;
+    const pHeight = this.player.stance === 'CROUCH' ? 1.2 : 1.76;
+    const playerRadius = 0.4;
+    let nx = px;
+    let nz = pz;
+    let pushed = false;
+
+    for (const v of this.getAllCoverVehicles()) {
+      if (v.destroyed) continue;
+      const [hx, hy, hz] = getVehicleDescriptor(v.typeId).physicsConfig.hullHalfExtents;
+      if (py >= v.pos.y + hy * 2 - 0.14 || py + pHeight <= v.pos.y + 0.05) continue;
+
+      const cos = Math.cos(v.yaw);
+      const sin = Math.sin(v.yaw);
+      const dx = nx - v.pos.x;
+      const dz = nz - v.pos.z;
+      const localX = dx * cos - dz * sin;
+      const localZ = dx * sin + dz * cos;
+      const ex = hx + playerRadius;
+      const ez = hz + playerRadius;
+      if (Math.abs(localX) >= ex || Math.abs(localZ) >= ez) continue;
+
+      const penX = ex - Math.abs(localX);
+      const penZ = ez - Math.abs(localZ);
+      let pushLocalX = 0;
+      let pushLocalZ = 0;
+      if (penX < penZ) {
+        pushLocalX = localX >= 0 ? penX + 0.06 : -(penX + 0.06);
+      } else {
+        pushLocalZ = localZ >= 0 ? penZ + 0.06 : -(penZ + 0.06);
+      }
+      nx += pushLocalX * cos + pushLocalZ * sin;
+      nz += -pushLocalX * sin + pushLocalZ * cos;
+      pushed = true;
+    }
+
+    if (pushed) {
+      const bounds = Math.max(162, this.mapDef.boundsHalfExtent - 16);
+      nx = THREE.MathUtils.clamp(nx, -bounds, bounds);
+      nz = THREE.MathUtils.clamp(nz, -bounds, bounds);
+      const groundY = Math.max(py, this.sampleActiveWalkableHeight(nx, nz));
+      this.player.feetPos.set(nx, groundY, nz);
+      this.player.eyePos.set(nx, groundY + (this.player.stance === 'CROUCH' ? 1.05 : 1.66), nz);
+      this.physics.setPlayerPosition(nx, groundY, nz);
+    }
+  }
+
+  /**
+   * Solo / Campaign / Open World vehicle ramming & roadkill collision:
+   * - Prevents driven cars, trucks, and tanks from passing through enemy soldiers.
+   * - Deals mass- and speed-scaled impact damage / instant roadkill at driving speed (>= 4.0 m/s).
+   */
+  private resolveSoloVehicleRamming(): void {
+    if (this.isPrivateColyseusMp || !this.vehicleManager) return;
+    const veh = this.vehicleManager.getPlayerVehicle();
+    if (!veh || veh.destroyed) return;
+
+    const speed = Math.abs(veh.physics.forwardSpeedMps);
+    const [hx, hy, hz] = veh.physics.config.hullHalfExtents;
+    const cos = Math.cos(veh.physics.yaw);
+    const sin = Math.sin(veh.physics.yaw);
+    const nowMs = performance.now();
+    const isTank = veh.typeId === 'tank';
+    const isTruck = veh.typeId === 'military_truck';
+    const ramWeaponLabel = isTank ? '105MM TANK CRUSH' : isTruck ? '6×6 TRUCK IMPACT' : 'VEHICLE IMPACT';
+    const computeRamDamage = (): number => {
+      const raw = isTank
+        ? Math.round(58 + speed * 9.5)
+        : isTruck
+          ? Math.round(38 + speed * 7.5)
+          : Math.round(32 + speed * 6.5);
+      return Math.max(25, Math.min(200, raw));
+    };
+
+    const checkAndPushTarget = (
+      tx: number,
+      ty: number,
+      tz: number
+    ): { hit: boolean; newX: number; newZ: number } => {
+      if (ty >= veh.physics.pos.y + hy * 2 || ty + 1.75 <= veh.physics.pos.y + 0.05) {
+        return { hit: false, newX: tx, newZ: tz };
+      }
+      const dx = tx - veh.physics.pos.x;
+      const dz = tz - veh.physics.pos.z;
+      const localX = dx * cos - dz * sin;
+      const localZ = dz * cos + dx * sin;
+      const ex = hx + 0.48;
+      const ez = hz + 0.48;
+      if (Math.abs(localX) >= ex || Math.abs(localZ) >= ez) {
+        return { hit: false, newX: tx, newZ: tz };
+      }
+      const penX = ex - Math.abs(localX);
+      const penZ = ez - Math.abs(localZ);
+      let pushLocalX = 0;
+      let pushLocalZ = 0;
+      if (penX < penZ) {
+        pushLocalX = localX >= 0 ? penX + 0.2 : -(penX + 0.2);
+      } else {
+        pushLocalZ = localZ >= 0 ? penZ + 0.2 : -(penZ + 0.2);
+      }
+      return {
+        hit: true,
+        newX: tx + pushLocalX * cos + pushLocalZ * sin,
+        newZ: tz - pushLocalX * sin + pushLocalZ * cos,
+      };
+    };
+
+    // 1. Solo Skirmish Bots
+    for (const bot of this.aiSystem.bots) {
+      if (bot.state === 'DEAD') continue;
+      const contact = checkAndPushTarget(bot.pos.x, bot.pos.y, bot.pos.z);
+      if (!contact.hit) continue;
+      bot.pos.x = contact.newX;
+      bot.pos.z = contact.newZ;
+      bot.pos.y = this.sampleActiveWalkableHeight(bot.pos.x, bot.pos.z);
+
+      if (bot.isAllyToPlayer || speed < 4.0) continue;
+      const cooldownUntil = this.soloRamCooldownMs.get(bot.id) ?? 0;
+      if (nowMs < cooldownUntil) continue;
+      this.soloRamCooldownMs.set(bot.id, nowMs + 450);
+
+      const dmg = computeRamDamage();
+      const res = this.aiSystem.applyDamageToBot(
+        bot,
+        dmg,
+        'TORSO',
+        veh.physics.pos,
+        this.mapDef,
+        this.physics
+      );
+      this.audio.play3D('impact_metal', bot.pos, 0.78);
+      this.audio.play3D('impact_flesh', bot.pos, 0.85);
+      this.lastHitmarker = { timestamp: nowMs, headshot: false, fatal: res.fatal };
+      this.audio.play2D('hitmarker', 0.85, 0.02);
+      if (res.fatal) {
+        this.localKills += 1;
+        this.localScore += 100;
+        this.incrementFactionScore(this.playerFaction, 1);
+        this.pushKillFeed(
+          this.localCallsign,
+          this.playerFaction,
+          bot.callsign,
+          bot.faction,
+          ramWeaponLabel,
+          false
+        );
+        this.scoreNotification = {
+          text: `+100 ${isTank ? 'ARMOR CRUSH' : 'VEHICLE ROADKILL'}`,
+          bonus: `${bot.callsign} ELIMINATED`,
+          timestamp: nowMs,
+        };
+      }
+    }
+
+    // 2. Campaign Mission & Open World Enemy Units
+    const activeMissionRuntime =
+      this.activeMode === 'CAMPAIGN_MISSION'
+        ? this.missionManager
+        : this.activeMode === 'OPEN_WORLD' && this.missionLocationManager?.activeMission
+          ? this.missionLocationManager
+          : null;
+    if (activeMissionRuntime) {
+      for (const unit of activeMissionRuntime.enemyAI.units) {
+        if (unit.fsm.state === 'DEFEATED') continue;
+        const contact = checkAndPushTarget(unit.pos.x, unit.pos.y, unit.pos.z);
+        if (!contact.hit) continue;
+        unit.pos.x = contact.newX;
+        unit.pos.z = contact.newZ;
+        unit.pos.y = this.sampleActiveWalkableHeight(unit.pos.x, unit.pos.z);
+
+        if (speed < 4.0) continue;
+        const cooldownUntil = this.soloRamCooldownMs.get(unit.id) ?? 0;
+        if (nowMs < cooldownUntil) continue;
+        this.soloRamCooldownMs.set(unit.id, nowMs + 450);
+
+        const dmg = computeRamDamage();
+        const res = activeMissionRuntime.enemyAI.applyDamage(
+          unit,
+          dmg,
+          'TORSO',
+          veh.physics.pos,
+          this.mapDef,
+          this.physics
+        );
+        this.audio.play3D('impact_metal', unit.pos, 0.78);
+        this.audio.play3D('impact_flesh', unit.pos, 0.85);
+        this.lastHitmarker = { timestamp: nowMs, headshot: false, fatal: res.fatal };
+        this.audio.play2D('hitmarker', 0.85, 0.02);
+        if (res.fatal) {
+          this.localKills += 1;
+          activeMissionRuntime.killsCount += 1;
+          this.localScore += 100;
+          this.pushKillFeed(
+            this.localCallsign,
+            this.playerFaction,
+            unit.callsign,
+            unit.faction,
+            ramWeaponLabel,
+            false
+          );
+          this.scoreNotification = {
+            text: `+100 ${isTank ? 'ARMOR CRUSH' : 'VEHICLE ROADKILL'}`,
+            bonus: `${unit.callsign} NEUTRALIZED`,
+            timestamp: nowMs,
+          };
+        }
+      }
+    }
   }
 
   public startCampaignMission(
@@ -2235,6 +2487,9 @@ export class GameEngine {
     const activeVehicle = this.vehicleManager?.getPlayerVehicle() ?? null;
     const isDrivingVehicle = Boolean(activePlay && this.health > 0 && activeVehicle);
 
+    // Keep dynamic vehicle Rapier colliders synced before stepping on-foot player physics
+    this.syncDynamicVehiclePhysicsColliders();
+
     const FIXED_STEP = 1 / 60;
     this.physicsAccumulator = Math.min(0.12, this.physicsAccumulator + dt);
     while (this.physicsAccumulator >= FIXED_STEP) {
@@ -2406,6 +2661,14 @@ export class GameEngine {
           postMounted.physics.pos.z
         );
         this.fpCamera.yaw = postMounted.physics.yaw;
+      }
+
+      if (activePlay && this.health > 0) {
+        if (postMounted) {
+          this.resolveSoloVehicleRamming();
+        } else {
+          this.resolveOnFootPlayerVehiclePushOut();
+        }
       }
     }
 
@@ -5140,7 +5403,7 @@ export class GameEngine {
       damageIndicators: this.damageIndicators.filter((d) => now - d.timestamp < 1300),
       rangeAccuracyPct: accuracy,
       rangeTargetsHit: this.rangeTargetsHit,
-      activeVehicle: this.vehicleManager?.getHudState() ?? null,
+      activeVehicle: this.vehicleManager?.getHudState(this.tankOpticZoomHeld) ?? null,
       vehicleCover: this.vehicleCoverHud,
       nearbyVehiclePrompt: (() => {
         if (!this.vehicleManager || this.vehicleManager.getPlayerVehicle()) return null;

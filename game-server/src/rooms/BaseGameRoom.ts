@@ -174,7 +174,8 @@ export abstract class BaseGameRoom extends Room<GameState, { mode: MultiplayerMo
       onPlayerJoinCombatSetup: (player) => this.simulation.onPlayerJoined(player),
       onBeforeSimulationStep: (dt) =>
         this.simulation.stepSimulation(this.state, dt, this.matchController),
-      onPlayerInput: (player, raw) => this.simulation.handleMoveInput(player, raw),
+      onPlayerInput: (player, raw) =>
+        this.simulation.handleMoveInput(player, raw, Date.now(), this.state),
       onPlayerFire: (player, raw) => this.simulation.handleFire(this.state, player, raw),
       onPlayerReload: (player, raw) => this.simulation.handleReload(player, raw),
       onVehicleInteract: (player, raw) => this.simulation.handleVehicleInteract(this.state, player, raw),

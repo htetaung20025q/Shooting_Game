@@ -5,7 +5,7 @@ import { gameEngineSingleton } from '../../engine/GameEngine';
 import { QUALITY_PROFILES } from '../../engine/core/QualityManager';
 
 const CANVAS_GL_CONFIG = {
-  antialias: true,
+  antialias: gameEngineSingleton.settings.graphicsPreset !== 'LOW',
   powerPreference: 'high-performance' as const,
   stencil: false,
   depth: true,
@@ -47,9 +47,12 @@ export const GameViewport: React.FC = () => {
   const profile = QUALITY_PROFILES[graphicsPreset];
   const isTouch = gameEngineSingleton.isTouchActive;
   const maxDpr = isTouch ? Math.min(profile.dprMax, 1.45) : profile.dprMax;
-  const dpr = useMemo<[number, number]>(() => [1, maxDpr], [maxDpr]);
+  const dpr = useMemo<number>(() => {
+    const winDpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
+    return Math.max(0.65, Math.min(winDpr, maxDpr) * profile.renderScale);
+  }, [maxDpr, profile.renderScale]);
   const initialCamera = useMemo(
-    () => ({ fov: gameEngineSingleton.settings.fov, near: 0.08, far: 1200 }),
+    () => ({ fov: gameEngineSingleton.settings.fov, near: 0.08, far: profile.cameraFarMeters }),
     []
   );
 

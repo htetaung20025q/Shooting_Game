@@ -6,11 +6,13 @@ import {
   sampleMapWalkableHeight,
 } from '../../../shared/terrainMath.js';
 import {
+  SHARED_VEHICLE_SPECS,
   SIMULATION_CONSTANTS,
   type ClientInputCommand,
   type MultiplayerMapId,
 } from '../../../shared/multiplayerTypes.js';
 import type { PlayerState } from '../state/PlayerState.js';
+import type { VehicleState } from '../state/VehicleState.js';
 
 interface RuntimeMoveState {
   grounded: boolean;
@@ -56,7 +58,8 @@ export class MovementSystem {
   public stepPlayerInput(
     player: PlayerState,
     cmd: ClientInputCommand,
-    weaponMoveSpeedMult: number
+    weaponMoveSpeedMult: number,
+    vehicles?: Iterable<VehicleState>
   ): void {
     if (!player.alive) return;
 
@@ -179,27 +182,35 @@ export class MovementSystem {
       sampleMapWalkableHeight(this.mapId, nextX, nextZ)
     );
 
-    for (const col of this.colliders) {
-      const topY = col.pos[1] + col.halfExtents[1];
-      const botY = col.pos[1] - col.halfExtents[1];
+    const resolveBoxObstacle = (
+      cx: number,
+      cy: number,
+      cz: number,
+      hx: number,
+      hy: number,
+      hz: number,
+      rotY: number
+    ): void => {
+      const topY = cy + hy;
+      const botY = cy - hy;
       const playerTop = nextY + playerHeight;
 
       // Transform player position into box local XZ frame
-      const dx = nextX - col.pos[0];
-      const dz = nextZ - col.pos[2];
-      const cos = Math.cos(col.rotY);
-      const sin = Math.sin(col.rotY);
+      const dx = nextX - cx;
+      const dz = nextZ - cz;
+      const cos = Math.cos(rotY);
+      const sin = Math.sin(rotY);
       const localX = dx * cos - dz * sin;
       const localZ = dx * sin + dz * cos;
 
-      const ex = col.halfExtents[0] + radius;
-      const ez = col.halfExtents[2] + radius;
+      const ex = hx + radius;
+      const ez = hz + radius;
 
       if (Math.abs(localX) < ex && Math.abs(localZ) < ez) {
-        // Check if standing atop elevated structure/bridge within autostep height (0.46m)
+        // Check if standing atop elevated structure/bridge/vehicle hood within autostep height (0.46m)
         if (player.y >= topY - 0.46 && vy <= 0.5) {
           if (topY > floorY) floorY = topY;
-          continue;
+          return;
         }
         // Check horizontal push-out if vertically overlapping
         if (playerTop > botY + 0.05 && nextY < topY - 0.05) {
@@ -212,9 +223,34 @@ export class MovementSystem {
           } else {
             pushLocalZ = localZ >= 0 ? penZ : -penZ;
           }
-          nextX += pushLocalX * cos + pushLocalZ * sin;
-          nextZ += -pushLocalX * sin + pushLocalZ * cos;
+          nextX = clampNumber(nextX + pushLocalX * cos + pushLocalZ * sin, -boundsHalf, boundsHalf);
+          nextZ = clampNumber(nextZ + -pushLocalX * sin + pushLocalZ * cos, -boundsHalf, boundsHalf);
         }
+      }
+    };
+
+    const vehicleList = vehicles ? Array.from(vehicles) : [];
+
+    // Two solver passes prevent squeezing through corners between walls and parked cars/tanks
+    for (let pass = 0; pass < 2; pass++) {
+      for (const col of this.colliders) {
+        resolveBoxObstacle(
+          col.pos[0],
+          col.pos[1],
+          col.pos[2],
+          col.halfExtents[0],
+          col.halfExtents[1],
+          col.halfExtents[2],
+          col.rotY
+        );
+      }
+
+      for (const veh of vehicleList) {
+        if (veh.destroyed) continue;
+        const spec = SHARED_VEHICLE_SPECS[veh.typeId];
+        if (!spec) continue;
+        const [vhx, vhy, vhz] = spec.hullHalfExtents;
+        resolveBoxObstacle(veh.x, veh.y + vhy, veh.z, vhx, vhy, vhz, veh.yaw);
       }
     }
 

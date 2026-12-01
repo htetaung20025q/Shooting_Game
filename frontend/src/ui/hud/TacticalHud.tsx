@@ -750,31 +750,72 @@ export const TacticalHud: React.FC = () => {
         </div>
       )}
 
-      {/* Tank 105mm OR Helicopter 20mm Gunner Optic Crosshair */}
+      {/* Tank 105mm OR Helicopter 20mm Gunner Optic Crosshair & Clean Scope Vignette */}
       {hud.screen === 'IN_GAME' &&
         hud.health > 0 &&
         (hud.activeVehicle?.isTank || hud.activeVehicle?.isHelicopter) &&
         hud.activeVehicle?.isDriver && (
           <div className="fixed inset-0 flex items-center justify-center pointer-events-none">
-            <div className="relative w-16 h-16 flex items-center justify-center">
-              <div className="absolute inset-0 rounded-full border border-accent/65" />
-              <div className="w-1.5 h-1.5 rounded-full bg-hostile" />
-              <div className="absolute inset-x-0 h-px bg-accent/55" />
-              <div className="absolute inset-y-0 w-px bg-accent/55" />
-              <div
-                className={`absolute -bottom-6 font-mono text-[10px] font-bold px-1.5 py-0.5 rounded-xs border whitespace-nowrap ${
-                  (hud.activeVehicle.cannonReadyPct ?? 100) >= 100
-                    ? 'bg-success/25 border-success text-success'
-                    : 'bg-bg-primary/75 border-accent/45 text-accent'
-                }`}
-              >
-                {hud.activeVehicle.isHelicopter
-                  ? `ALT ${hud.activeVehicle.altitudeMeters ?? 0}M • 20MM ARMED`
-                  : (hud.activeVehicle.cannonReadyPct ?? 100) >= 100
-                    ? '105MM HE READY'
-                    : `LOAD ${hud.activeVehicle.cannonCooldownSec ?? 0}s`}
+            {(hud.activeVehicle.isTank || hud.activeVehicle.isHelicopter) &&
+            hud.activeVehicle.isOpticZoom ? (
+              <>
+                <div
+                  className="fixed inset-0"
+                  style={{
+                    background:
+                      'radial-gradient(circle at center, transparent 40%, rgba(8, 14, 10, 0.36) 60%, rgba(4, 8, 6, 0.84) 82%)',
+                  }}
+                />
+                <div className="relative w-72 h-72 flex items-center justify-center">
+                  <div className="absolute inset-0 rounded-full border border-emerald-400/50" />
+                  <div className="absolute inset-x-4 h-px bg-emerald-400/45" />
+                  <div className="absolute inset-y-4 w-px bg-emerald-400/45" />
+                  {/* Ballistic elevation stadia ticks */}
+                  <div className="absolute top-[56%] w-8 h-px bg-emerald-400/75" />
+                  <div className="absolute top-[63%] w-5 h-px bg-emerald-400/65" />
+                  <div className="absolute top-[70%] w-3 h-px bg-emerald-400/55" />
+                  <div className="w-2 h-2 rounded-full border border-hostile bg-hostile/75 shadow-[0_0_8px_rgba(239,68,68,0.85)]" />
+                  <div className="absolute -top-7 font-mono text-[10px] tracking-widest text-emerald-300 bg-bg-primary/80 border border-emerald-400/40 px-2 py-0.5 rounded-xs whitespace-nowrap">
+                    {hud.activeVehicle.isHelicopter
+                      ? `20MM TADS GUNNER OPTIC • ALT ${hud.activeVehicle.altitudeMeters ?? 0}M`
+                      : '105MM GUNNER OPTIC • 2.5×'}
+                  </div>
+                  <div
+                    className={`absolute -bottom-8 font-mono text-[10px] font-bold px-2 py-0.5 rounded-xs border whitespace-nowrap ${
+                      (hud.activeVehicle.cannonReadyPct ?? 100) >= 100
+                        ? 'bg-success/25 border-success text-success'
+                        : 'bg-bg-primary/80 border-accent/50 text-accent'
+                    }`}
+                  >
+                    {hud.activeVehicle.isHelicopter
+                      ? '20MM AUTOCANNON ARMED [LMB]'
+                      : (hud.activeVehicle.cannonReadyPct ?? 100) >= 100
+                        ? '105MM HE READY'
+                        : `LOADING ${hud.activeVehicle.cannonCooldownSec ?? 0}s`}
+                  </div>
+                </div>
+              </>
+            ) : (
+              <div className="relative w-16 h-16 flex items-center justify-center">
+                <div className="absolute inset-0 rounded-full border border-accent/65" />
+                <div className="w-1.5 h-1.5 rounded-full bg-hostile" />
+                <div className="absolute inset-x-0 h-px bg-accent/55" />
+                <div className="absolute inset-y-0 w-px bg-accent/55" />
+                <div
+                  className={`absolute -bottom-6 font-mono text-[10px] font-bold px-1.5 py-0.5 rounded-xs border whitespace-nowrap ${
+                    (hud.activeVehicle.cannonReadyPct ?? 100) >= 100
+                      ? 'bg-success/25 border-success text-success'
+                      : 'bg-bg-primary/75 border-accent/45 text-accent'
+                  }`}
+                >
+                  {hud.activeVehicle.isHelicopter
+                    ? `ALT ${hud.activeVehicle.altitudeMeters ?? 0}M • 20MM ARMED`
+                    : (hud.activeVehicle.cannonReadyPct ?? 100) >= 100
+                      ? '105MM HE READY'
+                      : `LOAD ${hud.activeVehicle.cannonCooldownSec ?? 0}s`}
+                </div>
               </div>
-            </div>
+            )}
           </div>
         )}
 

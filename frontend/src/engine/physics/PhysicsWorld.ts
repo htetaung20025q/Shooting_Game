@@ -14,6 +14,16 @@ export interface WorldRayHit {
 interface ColliderMeta {
   surfaceType: 'concrete' | 'metal' | 'dirt';
   propId: string | null;
+  isDynamicVehicle?: boolean;
+}
+
+export interface DynamicVehicleColliderSpec {
+  readonly id: string;
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  readonly yaw: number;
+  readonly halfExtents: readonly [number, number, number];
 }
 
 export class PhysicsWorld {
@@ -30,6 +40,10 @@ export class PhysicsWorld {
     string,
     { body: RAPIER.RigidBody; collider: RAPIER.Collider; def: PropPlacement }
   >();
+  private readonly dynamicVehicleColliders = new Map<
+    string,
+    { body: RAPIER.RigidBody; collider: RAPIER.Collider; hx: number; hy: number; hz: number }
+  >();
   private currentCapsuleHalfHeight = 0.52;
   private borderClamp = 162;
 
@@ -44,6 +58,13 @@ export class PhysicsWorld {
     mapDef: TacticalMapDefinition,
     compiledTerrainOverride?: CompiledTerrainData
   ): void {
+    if (this.world) {
+      try {
+        this.world.free();
+      } catch {
+        // Ignore if already freed
+      }
+    }
     this.world = new RAPIER.World({ x: 0, y: -22.0, z: 0 });
     this.borderClamp =
       mapDef.id === 'city_district' || mapDef.id === 'highland_village'
@@ -51,6 +72,7 @@ export class PhysicsWorld {
         : Math.max(162, mapDef.boundsHalfExtent - 16);
     this.colliderMeta.clear();
     this.propColliders.clear();
+    this.dynamicVehicleColliders.clear();
 
     // 1. Continuous 3D Terrain Trimesh Collider (360m Sector Zero or 1080m Open-World)
     this.compiledTerrain = compiledTerrainOverride ?? buildCompiledTerrain();
@@ -151,6 +173,63 @@ export class PhysicsWorld {
     }
   }
 
+  /**
+   * Synchronizes live kinematic Rapier box colliders for all drivable & convoy vehicles
+   * (cars, trucks, tanks, helicopters) so on-foot players cannot walk or clip through them.
+   */
+  public syncDynamicVehicleColliders(specs: readonly DynamicVehicleColliderSpec[]): void {
+    if (!this.world) return;
+    const activeIds = new Set<string>();
+
+    for (const s of specs) {
+      activeIds.add(s.id);
+      const [hx, hy, hz] = s.halfExtents;
+      const halfYaw = s.yaw * 0.5;
+      const rot = { x: 0, y: Math.sin(halfYaw), z: 0, w: Math.cos(halfYaw) };
+      const trans = { x: s.x, y: s.y + hy, z: s.z };
+
+      const existing = this.dynamicVehicleColliders.get(s.id);
+      if (
+        existing &&
+        Math.abs(existing.hx - hx) < 0.02 &&
+        Math.abs(existing.hy - hy) < 0.02 &&
+        Math.abs(existing.hz - hz) < 0.02
+      ) {
+        existing.body.setTranslation(trans, true);
+        existing.body.setRotation(rot, true);
+        existing.body.setNextKinematicTranslation(trans);
+        existing.body.setNextKinematicRotation(rot);
+        continue;
+      }
+
+      if (existing) {
+        this.colliderMeta.delete(existing.collider.handle);
+        this.world.removeRigidBody(existing.body);
+        this.dynamicVehicleColliders.delete(s.id);
+      }
+
+      const bodyDesc = RAPIER.RigidBodyDesc.kinematicPositionBased()
+        .setTranslation(trans.x, trans.y, trans.z)
+        .setRotation(rot);
+      const body = this.world.createRigidBody(bodyDesc);
+      const col = this.world.createCollider(RAPIER.ColliderDesc.cuboid(hx, hy, hz), body);
+      this.colliderMeta.set(col.handle, {
+        surfaceType: 'metal',
+        propId: null,
+        isDynamicVehicle: true,
+      });
+      this.dynamicVehicleColliders.set(s.id, { body, collider: col, hx, hy, hz });
+    }
+
+    for (const [id, entry] of this.dynamicVehicleColliders.entries()) {
+      if (!activeIds.has(id)) {
+        this.colliderMeta.delete(entry.collider.handle);
+        this.world.removeRigidBody(entry.body);
+        this.dynamicVehicleColliders.delete(id);
+      }
+    }
+  }
+
   public setPlayerPosition(x: number, yFeet: number, z: number): void {
     const centerY = yFeet + this.currentCapsuleHalfHeight + 0.36;
     this.playerBody.setNextKinematicTranslation({ x, y: centerY, z });
@@ -233,7 +312,9 @@ export class PhysicsWorld {
       true,
       undefined,
       undefined,
-      this.playerCollider
+      this.playerCollider,
+      undefined,
+      (col) => !this.colliderMeta.get(col.handle)?.isDynamicVehicle
     );
     if (!hit) return null;
 

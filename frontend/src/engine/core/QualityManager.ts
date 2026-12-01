@@ -3,6 +3,10 @@ import type { GraphicsPreset } from '../../contracts/game.contracts';
 export interface QualityProfile {
   readonly preset: GraphicsPreset;
   readonly dprMax: number;
+  readonly renderScale: number;
+  readonly cameraFarMeters: number;
+  readonly fastShaders: boolean;
+  readonly hudHz: number;
   readonly shadowsEnabled: boolean;
   readonly shadowMapSize: number;
   readonly anisotropy: number;
@@ -23,30 +27,38 @@ export const QUALITY_PROFILES: Record<GraphicsPreset, QualityProfile> = {
   LOW: {
     preset: 'LOW',
     dprMax: 1.0,
+    renderScale: 0.72,
+    cameraFarMeters: 300,
+    fastShaders: true,
+    hudHz: 12,
     shadowsEnabled: false,
     shadowMapSize: 512,
-    anisotropy: 2,
-    lodNearMeters: 28,
-    lodFarMeters: 75,
-    vegetationDensityMultiplier: 0.38,
-    maxDecals: 28,
-    maxShellCasings: 12,
-    maxSmokeParticles: 12,
+    anisotropy: 1,
+    lodNearMeters: 22,
+    lodFarMeters: 52,
+    vegetationDensityMultiplier: 0.18,
+    maxDecals: 16,
+    maxShellCasings: 6,
+    maxSmokeParticles: 6,
     dynamicMuzzleLight: false,
     postProcessing: false,
-    envMapIntensity: 0.65,
+    envMapIntensity: 0.0,
     aoStrength: 0.0,
     rainEnabled: false,
   },
   MEDIUM: {
     preset: 'MEDIUM',
     dprMax: 1.0,
+    renderScale: 0.9,
+    cameraFarMeters: 540,
+    fastShaders: false,
+    hudHz: 16,
     shadowsEnabled: true,
     shadowMapSize: 1024,
     anisotropy: 4,
     lodNearMeters: 42,
     lodFarMeters: 105,
-    vegetationDensityMultiplier: 0.55,
+    vegetationDensityMultiplier: 0.5,
     maxDecals: 48,
     maxShellCasings: 20,
     maxSmokeParticles: 20,
@@ -59,6 +71,10 @@ export const QUALITY_PROFILES: Record<GraphicsPreset, QualityProfile> = {
   HIGH: {
     preset: 'HIGH',
     dprMax: 1.15,
+    renderScale: 1.0,
+    cameraFarMeters: 850,
+    fastShaders: false,
+    hudHz: 20,
     shadowsEnabled: true,
     shadowMapSize: 2048,
     anisotropy: 8,
@@ -77,6 +93,10 @@ export const QUALITY_PROFILES: Record<GraphicsPreset, QualityProfile> = {
   ULTRA: {
     preset: 'ULTRA',
     dprMax: 1.35,
+    renderScale: 1.0,
+    cameraFarMeters: 1200,
+    fastShaders: false,
+    hudHz: 20,
     shadowsEnabled: true,
     shadowMapSize: 2048,
     anisotropy: 8,

@@ -735,4 +735,147 @@ describe('Phase 3: Authoritative Combat Simulation, Physics, Respawn & Security 
     expect(p2.hp).toBeLessThan(100);
     expect(heli.cannonCooldownSec).toBeGreaterThan(0.1);
   });
+
+  it('blocks on-foot players from passing through cars/tanks and applies authoritative vehicle ramming damage', () => {
+    const { state, controller, sim, p1: driver, p2: target } = setupSimulationHarness();
+    state.mode = 'TEAM_5V5';
+    state.mapId = 'city_district';
+    sim.setMapId('city_district');
+    sim.vehicles.spawnInitialVehicles(state);
+    driver.alive = true;
+    driver.hp = 100;
+    driver.spawnProtectSec = 0;
+    target.alive = true;
+    target.hp = 100;
+    target.spawnProtectSec = 0;
+
+    const tank = state.vehicles.get('veh_mm_tank')!;
+    const car = state.vehicles.get('veh_mm_car')!;
+    expect(tank).toBeDefined();
+    expect(car).toBeDefined();
+
+    // 1. Place target directly behind parked car on flat boulevard and try walking straight through it (-Z)
+    const groundY = 1.202;
+    car.x = -30;
+    car.z = -100;
+    car.y = groundY;
+    car.yaw = 0;
+    car.speedMps = 0;
+
+    target.x = -30;
+    target.y = groundY;
+    target.z = -96.45; // Just outside car rear bumper (hz = 2.86, radius = 0.36 -> boundary ~ -96.78)
+    const t0 = 8_000_000;
+    for (let seq = 1; seq <= 25; seq++) {
+      sim.handleMoveInput(
+        target,
+        {
+          seq,
+          dt: 1 / 30,
+          forward: true,
+          backward: false,
+          left: false,
+          right: false,
+          analogX: 0,
+          analogZ: 0,
+          sprint: true,
+          crouch: false,
+          jump: false,
+          ads: false,
+          yaw: 0,
+          pitch: 0,
+          weaponSlot: 0,
+        },
+        t0 + seq * 33,
+        state
+      );
+    }
+    // Player must stay solidly blocked outside car OBB hull (cannot pass through z=-100!)
+    expect(target.z).toBeGreaterThanOrEqual(-96.85);
+
+    // 2. Mount driver into Car and ram enemy target at speed -> authoritative vehicle_ram hit/kill!
+    car.x = -30;
+    car.z = -84;
+    car.y = groundY;
+    car.yaw = 0;
+    car.speedMps = 0;
+    driver.x = car.x + 1.5;
+    driver.y = groundY;
+    driver.z = car.z;
+    sim.handleVehicleInteract(state, driver, { vehicleId: car.vehicleId });
+    expect(driver.vehicleId).toBe(car.vehicleId);
+
+    target.x = -30;
+    target.y = groundY;
+    target.z = -98;
+    target.hp = 100;
+    target.alive = true;
+    target.spawnProtectSec = 0;
+
+    for (let step = 1; step <= 60; step++) {
+      sim.handleVehicleDrive(
+        state,
+        driver,
+        {
+          seq: step,
+          dt: 1 / 30,
+          throttle: 1,
+          steer: 0,
+          handbrake: false,
+          turretYaw: 0,
+          cannonPitch: 0,
+        },
+        t0 + 2000 + step * 33
+      );
+      sim.stepSimulation(state, 1 / 30, controller, t0 + 2000 + step * 33);
+      if (!target.alive) break;
+    }
+    expect(target.alive).toBe(false);
+    expect(state.killFeed.some((k) => k.weaponId === 'vehicle_ram')).toBe(true);
+
+    // 3. Dismount car, mount Tank, and ram respawned enemy target -> authoritative tank crush kill!
+    sim.antiCheat.clearPlayer(driver.playerId);
+    sim.handleVehicleInteract(state, driver, {});
+    expect(driver.vehicleId).toBe('');
+    tank.x = -30;
+    tank.z = -82;
+    tank.y = groundY;
+    tank.yaw = 0;
+    tank.speedMps = 0;
+    driver.x = tank.x + 1.5;
+    driver.y = groundY;
+    driver.z = tank.z;
+    sim.handleVehicleInteract(state, driver, { vehicleId: tank.vehicleId });
+    expect(driver.vehicleId).toBe(tank.vehicleId);
+
+    target.x = -30;
+    target.y = groundY;
+    target.z = -93;
+    target.hp = 100;
+    target.alive = true;
+    target.spawnProtectSec = 0;
+    const killsBeforeTankRam = driver.kills;
+
+    for (let step = 1; step <= 65; step++) {
+      sim.handleVehicleDrive(
+        state,
+        driver,
+        {
+          seq: step,
+          dt: 1 / 30,
+          throttle: 1,
+          steer: 0,
+          handbrake: false,
+          turretYaw: 0,
+          cannonPitch: 0,
+        },
+        t0 + 6000 + step * 33
+      );
+      sim.stepSimulation(state, 1 / 30, controller, t0 + 6000 + step * 33);
+      if (!target.alive) break;
+    }
+
+    expect(target.alive).toBe(false);
+    expect(driver.kills).toBe(killsBeforeTankRam + 1);
+  });
 });

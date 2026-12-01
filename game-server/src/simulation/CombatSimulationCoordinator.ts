@@ -61,6 +61,7 @@ export class CombatSimulationCoordinator {
 
   private readonly botAi = new Map<string, BotRuntimeAiState>();
   private eventSeq = 0;
+  private activeState: GameState | null = null;
 
   public constructor(
     logger: Logger,
@@ -93,6 +94,7 @@ export class CombatSimulationCoordinator {
   }
 
   public onMatchStarted(state: GameState): void {
+    this.activeState = state;
     this.setMapId(state.mapId);
     this.botAi.clear();
     this.snapshots.clearAll();
@@ -120,7 +122,12 @@ export class CombatSimulationCoordinator {
     return this.weapons.setLoadout(player, parsed.primaryId, parsed.secondaryId, parsed.heavyId);
   }
 
-  public handleMoveInput(player: PlayerState, raw: unknown, nowMs = Date.now()): void {
+  public handleMoveInput(
+    player: PlayerState,
+    raw: unknown,
+    nowMs = Date.now(),
+    state?: GameState
+  ): void {
     if (!this.antiCheat.checkInputRateLimit(player.playerId, nowMs)) {
       return;
     }
@@ -155,7 +162,8 @@ export class CombatSimulationCoordinator {
     const prevX = player.x;
     const prevZ = player.z;
     const speedMult = this.weapons.getMoveSpeedMultiplier(player.playerId);
-    this.movement.stepPlayerInput(player, cmd, speedMult);
+    const vehicleSource = state?.vehicles ?? this.activeState?.vehicles;
+    this.movement.stepPlayerInput(player, cmd, speedMult, vehicleSource?.values());
 
     this.antiCheat.validateMovementDelta(
       player.playerId,
@@ -497,7 +505,24 @@ export class CombatSimulationCoordinator {
     if (state.status !== 'IN_PROGRESS') return;
 
     this.weapons.stepReloadTimers(state.players.values(), nowMs);
-    this.vehicles.stepVehicles(state, dt, this.movement.getWorldColliders(), nowMs);
+    this.activeState = state;
+    this.vehicles.stepVehicles(
+      state,
+      dt,
+      this.movement.getWorldColliders(),
+      nowMs,
+      (impact) => {
+        this.applyAndBroadcastDamage(
+          state,
+          impact.driver,
+          impact.victim,
+          impact.damage,
+          'TORSO',
+          'vehicle_ram',
+          impact.impactPoint
+        );
+      }
+    );
     this.stepHealing(state, dt);
     this.stepTestBots(state, dt, nowMs);
 

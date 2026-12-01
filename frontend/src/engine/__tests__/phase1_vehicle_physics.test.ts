@@ -9,6 +9,7 @@ import {
 import { ConvoyController } from '../mission/ConvoyController';
 import { MissionEventSystem } from '../mission/MissionEventSystem';
 import { AssetRegistry } from '../renderer/AssetRegistry';
+import { VehicleManager } from '../vehicle/VehicleManager';
 import {
   computeForwardVectorFromYaw,
   computeRightVectorFromYaw,
@@ -172,5 +173,47 @@ describe('Phase 1: Vehicle Forward Axis Bug Fix & 4-Wheel VehiclePhysics', () =>
       expect(w.compression).toBeGreaterThanOrEqual(0);
       expect(w.compression).toBeLessThanOrEqual(1);
     }
+  });
+
+  it('spawns unified single-cannon MBT tank rig and prevents tank mesh overlap during optic zoom', () => {
+    const sceneRoot = new THREE.Group();
+    const vm = new VehicleManager(new AssetRegistry(), sceneRoot);
+    const tank = vm.spawnVehicle({
+      id: 'test_mbt',
+      typeId: 'tank',
+      faction: 'TATMADAW',
+      pos: [0, 0, 0],
+      yaw: 0,
+    });
+
+    // Verify single unified turret/cannon rig with zero duplicate APC hull/cannon
+    let turretCount = 0;
+    let barrelCount = 0;
+    let muzzleCount = 0;
+    let apcNodeCount = 0;
+    tank.root.traverse((obj) => {
+      if (obj.name === 'Turret_Pivot') turretCount += 1;
+      if (obj.name === 'Cannon_Barrel') barrelCount += 1;
+      if (obj.name === 'Tank_Muzzle') muzzleCount += 1;
+      if (obj.name === 'APC_Root') apcNodeCount += 1;
+    });
+    expect(turretCount).toBe(1);
+    expect(barrelCount).toBe(1);
+    expect(muzzleCount).toBe(1);
+    expect(apcNodeCount).toBe(0);
+
+    // Mount driver and test gunner optic scope camera (zero overlap + self-tank hidden)
+    vm.mountPlayer(tank.id, 'PLAYER', 0);
+    const cam = new THREE.PerspectiveCamera(75, 16 / 9, 0.1, 1000);
+    vm.updateCamera(1 / 60, cam, 0, 0, 0.002, 75, () => 0, true);
+    expect(tank.root.visible).toBe(false);
+    expect(vm.getHudState(true)?.isOpticZoom).toBe(true);
+    // Camera mounted cleanly ahead of turret along -Z sight line
+    expect(cam.position.z).toBeLessThan(-1.5);
+
+    // Releasing optic zoom restores tank visibility cleanly in CHASE view
+    vm.updateCamera(1 / 60, cam, 0, 0, 0.002, 75, () => 0, false);
+    expect(tank.root.visible).toBe(true);
+    expect(vm.getHudState(false)?.isOpticZoom).toBe(false);
   });
 });
