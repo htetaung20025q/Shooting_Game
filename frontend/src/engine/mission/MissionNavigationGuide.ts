@@ -4,6 +4,7 @@ import type {
 } from '../../contracts/game.contracts';
 import { LANDMARKS, sampleRiverCenterX } from '../map/TerrainHeightfield';
 import type { CaptureZoneState } from './CaptureZoneManager';
+import type { ActiveConvoyVehicle } from './ConvoyController';
 import type { MissionEnemyUnit } from './EnemyAIController';
 import type { MissionDefinition } from './MissionDefinition';
 import type { ActiveDefenseTarget, ActiveVipNpc } from './NPCController';
@@ -86,6 +87,7 @@ export function buildMissionNavigationState(params: {
   readonly enemies: readonly MissionEnemyUnit[];
   readonly vip: ActiveVipNpc | null;
   readonly defenseTarget: ActiveDefenseTarget | null;
+  readonly convoyVehicles?: readonly ActiveConvoyVehicle[];
 }): TacticalNavigationState {
   const {
     mission,
@@ -96,6 +98,7 @@ export function buildMissionNavigationState(params: {
     enemies,
     vip,
     defenseTarget,
+    convoyVehicles = [],
   } = params;
 
   const requiredObjs = objectives.filter((o) => !o.spec.optional);
@@ -217,6 +220,17 @@ export function buildMissionNavigationState(params: {
         wz = cz.z;
         wrad = cz.radius;
       }
+    } else if (spec.kind === 'DESTROY_VEHICLE') {
+      const aliveVehicle = convoyVehicles.find((v) => !v.destroyed);
+      if (aliveVehicle) {
+        wx = aliveVehicle.pos.x;
+        wz = aliveVehicle.pos.z;
+      } else {
+        wx = LANDMARKS.MILITARY_CAMP_CENTER[0];
+        wz = LANDMARKS.MILITARY_CAMP_CENTER[1];
+      }
+      wrad = 14;
+      wKind = 'COMBAT';
     } else if (spec.kind === 'DEFEAT_ENEMIES') {
       const nearest = findNearestAliveEnemy(playerX, playerZ, enemies);
       if (nearest) {

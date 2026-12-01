@@ -4,16 +4,22 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 WeaponIdLiteral = Literal[
     "ma1_carbine",
     "ak47_kalashnikov",
+    "type81_rifle",
     "m4a1_tactical",
+    "scar_h_battle",
     "m249_saw",
     "pkm_mg",
     "mp7_pdw",
+    "vector_kriss_smg",
     "awm_sniper",
     "svd_marksman",
     "m1014_shotgun",
+    "spas12_shotgun",
     "usp45_pistol",
     "glock19_pistol",
+    "deagle_50_pistol",
     "rpg7_launcher",
+    "carl_gustaf_at",
     "m79_launcher",
     "drone_bomber",
 ]
@@ -35,6 +41,12 @@ MissionIdLiteral = Literal[
     "op_04_village_rescue",
     "op_05_convoy_escort",
     "op_06_ruins_survival",
+    "op_07_valley_ambush",
+    "op_08_village_civilian_rescue",
+    "op_09_hilltop_assault",
+    "op_10_town_capture",
+    "op_11_ridge_sniper_overwatch",
+    "op_12_motorcade_assassination",
 ]
 
 MissionDifficultyLiteral = Literal["RECRUIT", "VETERAN", "ELITE"]

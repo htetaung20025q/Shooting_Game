@@ -96,6 +96,9 @@ export class OperatorRigVisual {
   private deathBlend = 0;
   private deathSettledSec = 0;
   private currentCrouchBlend = 0;
+  private seatBlend = 0;
+  private flinchSideSign = Math.random() > 0.5 ? 1 : -1;
+  private readonly deathYawVar = (Math.random() - 0.5) * 0.42;
 
   // Explosive Heavy-Ordnance Ragdoll Launch State
   private isExplodedDeath = false;
@@ -197,6 +200,7 @@ export class OperatorRigVisual {
 
   public triggerFlinch(): void {
     this.flinchAmount = 0.38;
+    this.flinchSideSign = Math.random() > 0.5 ? 1 : -1;
   }
 
   public triggerMuzzleFlash(): void {
@@ -273,7 +277,8 @@ export class OperatorRigVisual {
     isDead: boolean,
     isAiming = false,
     isReloading = false,
-    distToCamSq?: number
+    distToCamSq?: number,
+    isSeated = false
   ): void {
     if (!isDead && this.isExplodedDeath) {
       this.resetAfterRespawn();
@@ -340,6 +345,7 @@ export class OperatorRigVisual {
       dt
     );
     this.deathBlend = THREE.MathUtils.damp(this.deathBlend, isDead ? 1 : 0, 8.5, dt);
+    this.seatBlend = isSeated ? 1 : THREE.MathUtils.damp(this.seatBlend, 0, 9.5, dt);
 
     const targetLoco = THREE.MathUtils.clamp(horizontalSpeed / 3.4, 0, 1);
     const targetSprint = horizontalSpeed > 4.2 && !isAiming && !isReloading ? 1 : 0;
@@ -363,7 +369,7 @@ export class OperatorRigVisual {
       if (this.muzzleTimer <= 0) this.muzzleFlash.visible = false;
     }
 
-    // Explosive Ragdoll Flight OR Standard Collapse when KIA
+    // Explosive Ragdoll Flight OR Natural Two-Stage Knee-Buckle Collapse when KIA
     if (isDead || this.deathBlend > 0.02) {
       if (this.isExplodedDeath) {
         this.blastVel.y -= 21.0 * dt;
@@ -395,19 +401,50 @@ export class OperatorRigVisual {
       }
 
       const d = this.deathBlend;
-      this.model.rotation.set(-d * (Math.PI * 0.47), 0, 0);
-      this.model.position.set(0, -d * 0.74, 0);
-      if (this.leftLeg) this.leftLeg.rotation.set(0.25 * d, 0, -0.14 * d);
-      if (this.leftShin) this.leftShin.rotation.set(-0.42 * d, 0, 0);
-      if (this.rightLeg) this.rightLeg.rotation.set(-0.18 * d, 0, 0.16 * d);
-      if (this.rightShin) this.rightShin.rotation.set(-0.28 * d, 0, 0);
-      if (this.leftArm) this.leftArm.rotation.set(-0.35 * d, 0, -0.55 * d);
-      if (this.rightArm) this.rightArm.rotation.set(-0.25 * d, 0, 0.45 * d);
+      const buckle = THREE.MathUtils.smoothstep(d, 0.0, 0.48);
+      const slump = THREE.MathUtils.smoothstep(d, 0.22, 1.0);
+      this.model.rotation.set(-slump * (Math.PI * 0.47), this.deathYawVar * slump, this.deathYawVar * 0.28 * slump);
+      this.model.position.set(0, -buckle * 0.22 - slump * 0.54, 0);
+      if (this.torso) this.torso.rotation.set(0.24 * buckle - 0.12 * slump, this.deathYawVar * 0.4 * slump, 0);
+      if (this.head) this.head.rotation.set(-0.22 * slump, this.deathYawVar * 0.6 * slump, 0.18 * slump);
+      if (this.leftLeg) this.leftLeg.rotation.set(0.55 * buckle - 0.18 * slump, 0, -0.14 * slump);
+      if (this.leftShin) this.leftShin.rotation.set(-0.92 * buckle + 0.38 * slump, 0, 0);
+      if (this.rightLeg) this.rightLeg.rotation.set(0.35 * buckle - 0.34 * slump, 0, 0.16 * slump);
+      if (this.rightShin) this.rightShin.rotation.set(-0.68 * buckle + 0.25 * slump, 0, 0);
+      if (this.leftArm) this.leftArm.rotation.set(-0.42 * slump, -0.18 * slump, -0.64 * slump);
+      if (this.rightArm) this.rightArm.rotation.set(-0.3 * slump, 0.16 * slump, 0.56 * slump);
       return;
     }
 
     this.model.rotation.set(0, 0, 0);
     this.model.position.set(0, 0, 0);
+
+    // Smoothly blend Seated Vehicle Passenger Posture <-> Standing Disembark (no snapping!)
+    if (this.seatBlend > 0.96) {
+      this.locoBlend = 0;
+      this.sprintBlend = 0;
+      const breath = Math.sin(this.idleBreathTime * 1.85) * 0.012;
+      const lookYaw = Math.sin(this.idleBreathTime * 0.52) * 0.16;
+      if (this.pelvis) {
+        this.pelvis.position.set(0, 0.52, 0.04);
+        this.pelvis.rotation.set(0, 0, 0);
+      }
+      if (this.torso) {
+        this.torso.rotation.set(0.06 + breath, 0, 0);
+      }
+      if (this.head) {
+        this.head.rotation.set(0.02, lookYaw, 0);
+      }
+      if (this.leftLeg) this.leftLeg.rotation.set(1.28, 0.05, -0.04);
+      if (this.leftShin) this.leftShin.rotation.set(-1.38, 0, 0);
+      if (this.rightLeg) this.rightLeg.rotation.set(1.28, -0.05, 0.04);
+      if (this.rightShin) this.rightShin.rotation.set(-1.38, 0, 0);
+      if (this.rightArm) this.rightArm.rotation.set(-0.22, 0.24, -0.08);
+      if (this.rightForeArm) this.rightForeArm.rotation.set(0.18, 0.16, 0);
+      if (this.leftArm) this.leftArm.rotation.set(-0.32, -0.42, 0.14);
+      if (this.leftForeArm) this.leftForeArm.rotation.set(0.32, -0.26, 0.12);
+      return;
+    }
 
     // Real-human stride length scales naturally between tactical walk (~1.38m full 2-step cycle) and sprint (~2.05m)
     const strideCycleMeters =
@@ -467,18 +504,21 @@ export class OperatorRigVisual {
       -Math.sin(phaseL - 0.42) * THREE.MathUtils.lerp(0.028, 0.02, this.sprintBlend) * this.locoBlend +
       idleWeightShift * 0.014;
 
+    const sb = this.seatBlend;
     if (this.pelvis) {
-      this.pelvis.position.y =
+      const standY =
         0.94 - this.currentCrouchBlend * 0.31 - geometricStrideDrop - combatSink + midStanceCrest;
-      this.pelvis.position.x = pelvisLatShift;
+      this.pelvis.position.y = THREE.MathUtils.lerp(standY, 0.52, sb);
+      this.pelvis.position.x = pelvisLatShift * (1 - sb);
+      this.pelvis.position.z = THREE.MathUtils.lerp(0, 0.04, sb);
       this.pelvis.rotation.set(
-        0.025 * this.sprintBlend * this.locoBlend,
-        pelvisYaw,
-        pelvisRoll
+        0.025 * this.sprintBlend * this.locoBlend * (1 - sb),
+        pelvisYaw * (1 - sb),
+        pelvisRoll * (1 - sb)
       );
     }
 
-    // 3. Athletic Torso Counter-Rotation, Forward Momentum Lean & Balance Roll
+    // 3. Athletic Torso Counter-Rotation, Forward Momentum Lean, Directional Flinch & Balance Roll
     const torsoLeanX =
       0.045 +
       0.075 * this.locoBlend +
@@ -489,11 +529,17 @@ export class OperatorRigVisual {
       this.shootRecoil * 0.065;
     const torsoCounterYaw =
       -pelvisYaw * THREE.MathUtils.lerp(1.12, 1.25, this.sprintBlend) -
-      this.aimBlend * 0.16;
-    const torsoCounterRoll = -pelvisRoll * 0.72 + this.aimBlend * 0.022;
+      this.aimBlend * 0.16 +
+      this.flinchAmount * 0.36 * this.flinchSideSign;
+    const torsoCounterRoll =
+      -pelvisRoll * 0.72 + this.aimBlend * 0.022 + this.flinchAmount * 0.22 * this.flinchSideSign;
 
     if (this.torso) {
-      this.torso.rotation.set(torsoLeanX + breath, torsoCounterYaw, torsoCounterRoll);
+      this.torso.rotation.set(
+        THREE.MathUtils.lerp(torsoLeanX + breath, 0.06 + breath, sb),
+        torsoCounterYaw * (1 - sb),
+        torsoCounterRoll * (1 - sb)
+      );
     }
 
     // 4. Human Vestibulo-Ocular Head Stabilization + Subtle Situational Scan / Cheek-Weld Tilt
@@ -501,38 +547,39 @@ export class OperatorRigVisual {
       Math.sin(this.idleBreathTime * 0.52) * 0.14 * (1 - this.aimBlend * 0.85) * (1 - this.sprintBlend * 0.5);
     if (this.head) {
       this.head.rotation.set(
-        -torsoLeanX * 0.76 + this.flinchAmount * 0.48 - 0.02 * this.aimBlend,
-        -(pelvisYaw + torsoCounterYaw) * 0.82 + idleScanYaw,
-        -(pelvisRoll + torsoCounterRoll) * 0.78 + 0.055 * this.aimBlend
+        THREE.MathUtils.lerp(-torsoLeanX * 0.76 + this.flinchAmount * 0.48 - 0.02 * this.aimBlend, 0.02, sb),
+        -(pelvisYaw + torsoCounterYaw) * 0.82 * (1 - sb) + idleScanYaw,
+        -(pelvisRoll + torsoCounterRoll) * 0.78 * (1 - sb) + 0.055 * this.aimBlend * (1 - sb)
       );
     }
 
-    // Apply Left & Right Leg Joints (slight natural outward athletic stance toe-out)
+    // Apply Left & Right Leg Joints (blended smoothly into 90-degree vehicle seat during boarding/exiting)
     if (this.leftLeg) {
       this.leftLeg.rotation.set(
-        leftLegGait.hipPitch + crouchThigh,
-        0.04 * (1 - this.locoBlend),
-        -0.028 - leftLegGait.hipRoll
+        THREE.MathUtils.lerp(leftLegGait.hipPitch + crouchThigh, 1.28, sb),
+        THREE.MathUtils.lerp(0.04 * (1 - this.locoBlend), 0.05, sb),
+        THREE.MathUtils.lerp(-0.028 - leftLegGait.hipRoll, -0.04, sb)
       );
     }
     if (this.leftShin) {
-      this.leftShin.rotation.set(leftLegGait.kneeFlex + crouchKnee, 0, 0);
+      this.leftShin.rotation.set(THREE.MathUtils.lerp(leftLegGait.kneeFlex + crouchKnee, -1.38, sb), 0, 0);
     }
     if (this.rightLeg) {
       this.rightLeg.rotation.set(
-        rightLegGait.hipPitch + crouchThigh,
-        -0.04 * (1 - this.locoBlend),
-        0.028 + rightLegGait.hipRoll
+        THREE.MathUtils.lerp(rightLegGait.hipPitch + crouchThigh, 1.28, sb),
+        THREE.MathUtils.lerp(-0.04 * (1 - this.locoBlend), -0.05, sb),
+        THREE.MathUtils.lerp(0.028 + rightLegGait.hipRoll, 0.04, sb)
       );
     }
     if (this.rightShin) {
-      this.rightShin.rotation.set(rightLegGait.kneeFlex + crouchKnee, 0, 0);
+      this.rightShin.rotation.set(THREE.MathUtils.lerp(rightLegGait.kneeFlex + crouchKnee, -1.38, sb), 0, 0);
     }
 
-    // 5. Natural Two-Handed Tactical Rifle Carry (Low-Ready Patrol -> High-Port Sprint -> Shouldered Aim)
+    // 5. Natural Two-Handed Tactical Rifle Carry (Low-Ready Patrol -> High-Port Sprint -> Shouldered Aim -> Multi-Phase Reload)
     const armStepBounce = sin2P * (0.028 + 0.036 * this.sprintBlend) * this.locoBlend;
     const armCounterSwing = sinP * (0.045 + 0.095 * this.sprintBlend) * this.locoBlend;
     const recoilPitch = this.shootRecoil * 0.14;
+    const reloadTilt = this.reloadBlend * Math.sin(this.reloadPhase * 0.5) * 0.16;
 
     // Low-ready patrol carries rifle slightly angled down (~-0.14), aiming brings buttstock cleanly up (~-0.46)
     const rightShoulderPitch =
@@ -541,50 +588,66 @@ export class OperatorRigVisual {
       armStepBounce +
       armCounterSwing * 0.55 +
       recoilPitch +
+      reloadTilt +
       this.flinchAmount * 0.32 +
       breath * 0.8;
     const rightShoulderYaw =
       THREE.MathUtils.lerp(0.14, 0.04, this.aimBlend) +
       0.34 * this.sprintBlend -
-      armCounterSwing * 0.35;
+      armCounterSwing * 0.35 +
+      this.reloadBlend * 0.12;
 
     if (this.rightArm) {
-      this.rightArm.rotation.set(rightShoulderPitch, rightShoulderYaw, -0.075);
+      this.rightArm.rotation.set(
+        THREE.MathUtils.lerp(rightShoulderPitch, -0.22, sb),
+        THREE.MathUtils.lerp(rightShoulderYaw, 0.24, sb),
+        THREE.MathUtils.lerp(-0.075, -0.08, sb)
+      );
     }
     if (this.rightForeArm) {
       this.rightForeArm.rotation.set(
-        THREE.MathUtils.lerp(0.08, 0.22, this.aimBlend) +
-          0.16 * this.sprintBlend +
-          recoilPitch * 0.45 -
-          armStepBounce * 0.6,
-        THREE.MathUtils.lerp(0.18, 0.1, this.aimBlend) + 0.24 * this.sprintBlend,
+        THREE.MathUtils.lerp(
+          THREE.MathUtils.lerp(0.08, 0.22, this.aimBlend) +
+            0.16 * this.sprintBlend +
+            recoilPitch * 0.45 -
+            armStepBounce * 0.6,
+          0.18,
+          sb
+        ),
+        THREE.MathUtils.lerp(THREE.MathUtils.lerp(0.18, 0.1, this.aimBlend) + 0.24 * this.sprintBlend, 0.16, sb),
         0
       );
     }
 
     if (this.leftArm && this.leftForeArm) {
-      if (this.reloadBlend > 0.05) {
-        const magReach = Math.sin(this.reloadPhase);
-        this.leftArm.rotation.set(-0.36 + magReach * 0.26, -0.42 - magReach * 0.12, 0.2);
-        this.leftForeArm.rotation.set(0.34 + magReach * 0.24, -0.44, 0.16);
-      } else {
-        // Support hand stays naturally locked under rifle handguard with organic stride inertia
-        this.leftArm.rotation.set(
-          THREE.MathUtils.lerp(-0.32, -0.56, this.aimBlend) -
-            0.1 * this.sprintBlend +
-            armStepBounce -
-            armCounterSwing * 0.45 +
-            recoilPitch +
-            breath * 0.8,
-          THREE.MathUtils.lerp(-0.46, -0.52, this.aimBlend) + 0.26 * this.sprintBlend,
-          0.16
-        );
-        this.leftForeArm.rotation.set(
-          THREE.MathUtils.lerp(0.12, 0.24, this.aimBlend) + 0.12 * this.sprintBlend,
-          THREE.MathUtils.lerp(-0.38, -0.34, this.aimBlend),
-          0.1
-        );
-      }
+      const standLeftArmX =
+        THREE.MathUtils.lerp(-0.32, -0.56, this.aimBlend) -
+        0.1 * this.sprintBlend +
+        armStepBounce -
+        armCounterSwing * 0.45 +
+        recoilPitch +
+        breath * 0.8;
+      const standLeftArmY = THREE.MathUtils.lerp(-0.46, -0.52, this.aimBlend) + 0.26 * this.sprintBlend;
+      const standLeftForeX = THREE.MathUtils.lerp(0.12, 0.24, this.aimBlend) + 0.12 * this.sprintBlend;
+      const standLeftForeY = THREE.MathUtils.lerp(-0.38, -0.34, this.aimBlend);
+
+      const magReach = Math.sin(this.reloadPhase);
+      const reloadArmX = -0.28 + magReach * 0.34;
+      const reloadArmY = -0.38 - magReach * 0.18;
+      const reloadForeX = 0.26 + Math.max(0, magReach) * 0.32;
+      const reloadForeY = -0.46 + magReach * 0.14;
+
+      const rb = this.reloadBlend;
+      this.leftArm.rotation.set(
+        THREE.MathUtils.lerp(THREE.MathUtils.lerp(standLeftArmX, reloadArmX, rb), -0.32, sb),
+        THREE.MathUtils.lerp(THREE.MathUtils.lerp(standLeftArmY, reloadArmY, rb), -0.42, sb),
+        THREE.MathUtils.lerp(THREE.MathUtils.lerp(0.16, 0.22, rb), 0.14, sb)
+      );
+      this.leftForeArm.rotation.set(
+        THREE.MathUtils.lerp(THREE.MathUtils.lerp(standLeftForeX, reloadForeX, rb), 0.32, sb),
+        THREE.MathUtils.lerp(THREE.MathUtils.lerp(standLeftForeY, reloadForeY, rb), -0.26, sb),
+        THREE.MathUtils.lerp(THREE.MathUtils.lerp(0.1, 0.18, rb), 0.12, sb)
+      );
     }
 
     this.muzzleFlash.position.set(0.14, (crouched ? 1.04 : 1.38) + this.aimBlend * 0.06, -0.88);

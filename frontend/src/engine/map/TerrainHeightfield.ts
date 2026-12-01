@@ -35,6 +35,62 @@ export interface CompiledTerrainData {
   readonly trimeshIndices: Uint32Array;
 }
 
+let cachedSectorZeroGrid: Float32Array | null = null;
+
+function ensureSectorZeroGrid(): Float32Array {
+  if (cachedSectorZeroGrid) return cachedSectorZeroGrid;
+  const vertsPerRow = TERRAIN_SEGMENTS + 1;
+  const grid = new Float32Array(vertsPerRow * vertsPerRow);
+  for (let iz = 0; iz < vertsPerRow; iz++) {
+    const wz = -TERRAIN_HALF + (iz / TERRAIN_SEGMENTS) * TERRAIN_SIZE;
+    for (let ix = 0; ix < vertsPerRow; ix++) {
+      const wx = -TERRAIN_HALF + (ix / TERRAIN_SEGMENTS) * TERRAIN_SIZE;
+      grid[iz * vertsPerRow + ix] = sampleTerrainHeight(wx, wz);
+    }
+  }
+  cachedSectorZeroGrid = grid;
+  return grid;
+}
+
+/**
+ * Samples the exact barycentric triangle height of Sector Zero's compiled terrain mesh,
+ * falling back to bridge deck surfaces via `sampleWalkableSurfaceHeight` when higher.
+ */
+export function sampleSectorZeroTriangleWalkableHeight(x: number, z: number): number {
+  const grid = ensureSectorZeroGrid();
+  const vertsPerRow = TERRAIN_SEGMENTS + 1;
+  const gx = THREE.MathUtils.clamp(
+    ((x + TERRAIN_HALF) / TERRAIN_SIZE) * TERRAIN_SEGMENTS,
+    0,
+    TERRAIN_SEGMENTS - 1e-4
+  );
+  const gz = THREE.MathUtils.clamp(
+    ((z + TERRAIN_HALF) / TERRAIN_SIZE) * TERRAIN_SEGMENTS,
+    0,
+    TERRAIN_SEGMENTS - 1e-4
+  );
+  const ix = Math.floor(gx);
+  const iz = Math.floor(gz);
+  const u = gx - ix;
+  const v = gz - iz;
+
+  const idxA = iz * vertsPerRow + ix;
+  const hA = grid[idxA];
+  const hB = grid[idxA + 1];
+  const hC = grid[idxA + vertsPerRow];
+  const hD = grid[idxA + vertsPerRow + 1];
+
+  const triHeight =
+    u + v <= 1 ? hA + u * (hB - hA) + v * (hC - hA) : hD + (1 - u) * (hC - hD) + (1 - v) * (hB - hD);
+  const walkable = sampleWalkableSurfaceHeight(x, z);
+  const analytic = sampleTerrainHeight(x, z);
+  // If standing on a raised wooden bridge or obstacle deck, keep the deck surface
+  if (walkable > analytic + 0.05) {
+    return Math.max(triHeight, walkable);
+  }
+  return triHeight;
+}
+
 /**
  * Generates vertex-splatted + cavity-AO shaded Three.js Terrain Geometry and exact Rapier3D Trimesh arrays.
  */

@@ -70,6 +70,8 @@ export class WeaponViewModel {
       mat.map = camo.map;
       mat.normalMap = camo.normalMap;
       mat.roughnessMap = camo.roughnessMap;
+      mat.aoMap = camo.aoMap;
+      mat.aoMapIntensity = 0.62;
       mat.color.setHex(0xffffff);
     } else {
       mat.color.setHex(faction === 'TATMADAW' ? 0x3b542f : 0x243422);
@@ -97,6 +99,7 @@ export class WeaponViewModel {
 
       const corduraTex = this.assets.createTiledMaterial('concrete', 2, 2);
       const gunmetalTex = this.assets.createTiledMaterial('gunmetal', 2, 2);
+      const skinTex = this.assets.createTiledMaterial('human_warface', 1, 1);
 
       armsRoot.traverse((obj) => {
         if (obj instanceof THREE.Mesh) {
@@ -105,46 +108,65 @@ export class WeaponViewModel {
           obj.frustumCulled = false;
           if (obj.material instanceof THREE.MeshStandardMaterial) {
             const m = obj.material.clone();
-            m.envMapIntensity = 1.25;
-            if (m.name === 'FPSleeveFabric') {
+            m.envMapIntensity = 1.05;
+            if (m.name === 'FPSkinMaterial') {
+              if (skinTex.map) {
+                m.map = skinTex.map;
+                m.normalMap = skinTex.normalMap;
+                m.roughnessMap = skinTex.roughnessMap;
+                m.aoMap = skinTex.aoMap;
+                m.aoMapIntensity = 0.36;
+                m.color.setHex(0xffffff);
+              }
+              m.normalScale = new THREE.Vector2(0.24, 0.24);
+              m.roughness = 0.66;
+              m.metalness = 0.01;
+              m.envMapIntensity = 0.45;
+            } else if (m.name === 'FPSleeveFabric') {
               this.applyCamoToSleeveMaterial(m, this.activeFaction);
               m.normalScale = new THREE.Vector2(0.75, 0.75);
               m.roughness = 0.88;
+              m.envMapIntensity = 0.68;
               sleeveMaterials.push(m);
             } else if (m.name === 'FPGloveMaterial') {
               // Tactile woven Nomex/microfiber tactical glove texture
               if (corduraTex.normalMap) {
                 m.normalMap = corduraTex.normalMap;
-                m.normalScale = new THREE.Vector2(0.45, 0.45);
+                m.aoMap = corduraTex.aoMap;
+                m.aoMapIntensity = 0.52;
+                m.normalScale = new THREE.Vector2(0.48, 0.48);
               }
-              m.roughness = 0.76;
-              m.metalness = 0.06;
-              m.envMapIntensity = 0.95;
+              m.roughness = 0.78;
+              m.metalness = 0.05;
+              m.envMapIntensity = 0.78;
             } else if (m.name === 'FPGloveLeather') {
               if (corduraTex.normalMap) {
                 m.normalMap = corduraTex.normalMap;
-                m.normalScale = new THREE.Vector2(0.32, 0.32);
+                m.aoMap = corduraTex.aoMap;
+                m.aoMapIntensity = 0.45;
+                m.normalScale = new THREE.Vector2(0.35, 0.35);
               }
-              m.roughness = 0.56;
-              m.metalness = 0.1;
-              m.envMapIntensity = 1.05;
+              m.roughness = 0.58;
+              m.metalness = 0.08;
+              m.envMapIntensity = 0.92;
             } else if (m.name === 'FPKnuckleShell') {
               // Satin-sheen molded carbon/polymer hard-knuckle guard catching crisp specular highlights!
               if (gunmetalTex.normalMap) {
                 m.normalMap = gunmetalTex.normalMap;
-                m.normalScale = new THREE.Vector2(0.18, 0.18);
+                m.aoMap = gunmetalTex.aoMap;
+                m.normalScale = new THREE.Vector2(0.22, 0.22);
               }
-              m.roughness = 0.26;
-              m.metalness = 0.45;
-              m.envMapIntensity = 1.65;
+              m.roughness = 0.28;
+              m.metalness = 0.42;
+              m.envMapIntensity = 1.45;
             } else if (m.name === 'TacticalWatch') {
               m.roughness = 0.3;
               m.metalness = 0.72;
-              m.envMapIntensity = 1.5;
+              m.envMapIntensity = 1.35;
             } else if (m.name === 'TacticalWatchDial') {
               m.roughness = 0.1;
               m.metalness = 0.25;
-              m.envMapIntensity = 1.6;
+              m.envMapIntensity = 1.4;
             }
             m.needsUpdate = true;
             obj.material = m;
@@ -388,14 +410,19 @@ export class WeaponViewModel {
     const isMagnifiedTubeScope =
       config.id === 'awm_sniper' ||
       config.id === 'svd_marksman' ||
-      config.id === 'rpg7_launcher';
+      config.id === 'rpg7_launcher' ||
+      config.id === 'carl_gustaf_at';
     g.visible = !(isMagnifiedTubeScope && out.adsBlend > 0.55);
 
     g.position.copy(out.weaponPosition);
     g.rotation.copy(out.weaponRotation);
 
     if (this.activeInstance.muzzleNode) {
-      this.muzzleFlashGroup.position.copy(g.position).add(this.activeInstance.muzzleNode.position);
+      this.muzzleFlashGroup.position
+        .copy(this.activeInstance.muzzleNode.position)
+        .applyQuaternion(g.quaternion)
+        .add(g.position);
+      this.muzzleFlashGroup.quaternion.copy(g.quaternion);
     }
 
     if (this.muzzleFlashTimer > 0) {

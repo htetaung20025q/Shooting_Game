@@ -31,6 +31,7 @@ export class PhysicsWorld {
     { body: RAPIER.RigidBody; collider: RAPIER.Collider; def: PropPlacement }
   >();
   private currentCapsuleHalfHeight = 0.52;
+  private borderClamp = 162;
 
   public static async ensureInitialized(): Promise<void> {
     if (!PhysicsWorld.wasmReadyPromise) {
@@ -39,13 +40,17 @@ export class PhysicsWorld {
     await PhysicsWorld.wasmReadyPromise;
   }
 
-  public buildFromMap(mapDef: TacticalMapDefinition): void {
+  public buildFromMap(
+    mapDef: TacticalMapDefinition,
+    compiledTerrainOverride?: CompiledTerrainData
+  ): void {
     this.world = new RAPIER.World({ x: 0, y: -22.0, z: 0 });
+    this.borderClamp = Math.max(162, mapDef.boundsHalfExtent - 16);
     this.colliderMeta.clear();
     this.propColliders.clear();
 
-    // 1. Continuous 360m x 360m 3D Myanmar Rainforest Terrain Trimesh Collider
-    this.compiledTerrain = buildCompiledTerrain();
+    // 1. Continuous 3D Terrain Trimesh Collider (360m Sector Zero or 1080m Open-World)
+    this.compiledTerrain = compiledTerrainOverride ?? buildCompiledTerrain();
     const terrainBody = this.world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
     const terrainColDesc = RAPIER.ColliderDesc.trimesh(
       this.compiledTerrain.trimeshVertices,
@@ -179,10 +184,10 @@ export class PhysicsWorld {
 
     const corrected = this.characterController.computedMovement();
     const cur = this.playerBody.translation();
-    // Soft mountain border clamp (±162m)
-    const nx = THREE.MathUtils.clamp(cur.x + corrected.x, -162, 162);
+    // Soft mountain border clamp derived from active map bounds
+    const nx = THREE.MathUtils.clamp(cur.x + corrected.x, -this.borderClamp, this.borderClamp);
     const ny = cur.y + corrected.y;
-    const nz = THREE.MathUtils.clamp(cur.z + corrected.z, -162, 162);
+    const nz = THREE.MathUtils.clamp(cur.z + corrected.z, -this.borderClamp, this.borderClamp);
     this.playerBody.setNextKinematicTranslation({ x: nx, y: ny, z: nz });
 
     const grounded = this.characterController.computedGrounded();

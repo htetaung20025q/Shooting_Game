@@ -11,11 +11,14 @@ import {
   type MissionDifficulty,
   type MissionId,
   type ObjectiveMarker,
+  type OpenWorldMissionId,
   type ScoreboardRow,
   type TacticalMapWaypoint,
   type TacticalNavigationState,
   type TeamId,
+  type VehicleCoverHudState,
   type WeaponId,
+  type WorldTimeOfDay,
 } from '../contracts/game.contracts';
 import { QUALITY_PROFILES } from './core/QualityManager';
 import { AssetRegistry } from './renderer/AssetRegistry';
@@ -24,11 +27,37 @@ import { PostProcessingPipeline } from './renderer/PostProcessingPipeline';
 import { weaponStudioService } from './renderer/WeaponStudioRenderer';
 import { buildSectorZeroMapDefinition } from './map/SectorZeroMap';
 import {
+  buildCompiledTerrain,
   LANDMARKS,
   sampleRegionName,
   sampleRiverCenterX,
+  sampleSectorZeroTriangleWalkableHeight,
   sampleTerrainHeight,
+  sampleWalkableSurfaceHeight,
 } from './map/TerrainHeightfield';
+import {
+  buildOpenWorldCompiledTerrain,
+  classifyOpenWorldSurface,
+  OPEN_WORLD_BRIDGES,
+  sampleOpenWorldRiverCenterX,
+  sampleOpenWorldTerrainHeight,
+  sampleOpenWorldTriangleWalkableHeight,
+  sampleOpenWorldWalkableHeight,
+} from './world/OpenWorldHeightfield';
+import { buildOpenWorldMapDefinition } from './world/OpenWorldMapBuilder';
+import { EnvironmentManager } from './world/EnvironmentManager';
+import { RegionManager } from './world/RegionManager';
+import { MissionLocationManager } from './world/MissionLocationManager';
+import { worldUiController } from './world/WorldUIController';
+import { SquadManager } from './mission/SquadManager';
+import { PassengerSystem } from './vehicle/PassengerSystem';
+import { getDefaultVehicleForFaction } from './vehicle/VehicleConfig';
+import {
+  evaluateVehicleCoverForTarget,
+  type CoverVehicleTarget,
+} from './vehicle/VehicleCoverSystem';
+import { VehicleManager } from './vehicle/VehicleManager';
+import type { VehicleControlInput, VehicleSurfaceKind } from './vehicle/VehiclePhysics';
 import type { TacticalMapDefinition } from './map/MapTypes';
 import { PhysicsWorld } from './physics/PhysicsWorld';
 import { FPSController } from './player/FPSController';
@@ -69,6 +98,8 @@ const DEFAULT_SETTINGS: GameSettings = {
   ambienceVolume: 0.6,
   invertY: false,
   showFps: true,
+  ambientOcclusion: true,
+  weatherEffects: true,
 };
 
 export class GameEngine {
@@ -79,14 +110,23 @@ export class GameEngine {
   public readonly weapons = new WeaponSystem('ma1_carbine', 'usp45_pistol', 'rpg7_launcher');
   public readonly audio: SpatialAudioEngine;
   public readonly postFx = new PostProcessingPipeline();
+  private readonly entitiesRoot = new THREE.Group();
+  private readonly regionManager = new RegionManager();
+  private readonly environmentManager = new EnvironmentManager(this.regionManager);
 
   public mapDef: TacticalMapDefinition = buildSectorZeroMapDefinition();
   public mapRenderer!: MapRenderer;
   public viewModel!: WeaponViewModel;
   public aiSystem!: EnemyAISystem;
   public missionManager: MissionManager | null = null;
+  public missionLocationManager: MissionLocationManager | null = null;
+  public openWorldSquad: SquadManager | null = null;
+  public readonly passengerSystem = new PassengerSystem();
+  public vehicleManager!: VehicleManager;
   public netClient!: MultiplayerClient;
   public colyseusMp!: ColyseusMultiplayerManager;
+  private isOpenWorldActive = false;
+  private worldTimeOfDay: WorldTimeOfDay = 'DAY';
   public onPrivateLobbyChanged?: (snap: PrivateLobbySnapshot) => void;
   private isPrivateColyseusMp = false;
   private privateLobbyState: PrivateLobbySnapshot | null = null;
@@ -221,6 +261,13 @@ export class GameEngine {
   private initPromise: Promise<void> | null = null;
   private domControlsBound = false;
   private interactHeld = false;
+  private interactJustPressed = false;
+  private handbrakeHeld = false;
+  private vehicleMouseDeltaX = 0;
+  private vehicleMouseDeltaY = 0;
+  private vehicleCoverHud: VehicleCoverHudState | null = null;
+  private vehicleCoverHudTimer = 0;
+  private passiveCoverProbeTimer = 0;
   private pendingSoloMode: GameModeId | null = null;
   private pendingCampaignLaunch: {
     readonly missionId: MissionId;
@@ -295,6 +342,9 @@ export class GameEngine {
   public setPlayerFaction(faction: FactionId): void {
     this.playerFaction = faction;
     this.viewModel?.setFaction(faction);
+    if (this.screenState === 'MAIN_MENU') {
+      worldUiController.selectVehicle(getDefaultVehicleForFaction(faction));
+    }
     this.emitSnapshot();
   }
 
@@ -320,7 +370,10 @@ export class GameEngine {
           scene.add(this.mapRenderer.root);
           scene.environment = this.assets.buildEnvironmentMap(renderer);
           scene.background = new THREE.Color(0x6d8e9c);
-          scene.fog = new THREE.FogExp2(0x9fb8aa, 0.0042);
+          scene.fog = new THREE.FogExp2(0x9fb8aa, this.isOpenWorldActive ? 0.0018 : 0.0042);
+        }
+        if (!scene.children.includes(this.entitiesRoot)) {
+          scene.add(this.entitiesRoot);
         }
         if (this.viewModel && !camera.children.includes(this.viewModel.rig)) {
           camera.add(this.viewModel.rig);
@@ -342,7 +395,7 @@ export class GameEngine {
       scene.environment = this.assets.buildEnvironmentMap(renderer);
       weaponStudioService.ensureAllWeaponPhotographs(this.assets);
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      renderer.toneMappingExposure = 1.1;
+      renderer.toneMappingExposure = 0.98;
       renderer.shadowMap.enabled = profile.shadowsEnabled;
       renderer.shadowMap.type = THREE.PCFSoftShadowMap;
       renderer.shadowMap.autoUpdate = false;
@@ -351,6 +404,7 @@ export class GameEngine {
       this.physics.buildFromMap(this.mapDef);
       this.mapRenderer = new MapRenderer(this.assets, profile);
       this.mapRenderer.buildMap(scene, this.mapDef, this.physics.compiledTerrain);
+      this.mapRenderer.setWeatherRainEnabled(this.settings.weatherEffects !== false);
 
       this.viewModel = new WeaponViewModel(this.assets);
       this.viewModel.setFaction(this.playerFaction);
@@ -366,17 +420,31 @@ export class GameEngine {
       this.viewModel.setPrewarmVisible(false);
       this.viewModel.rig.visible = false;
 
-      this.aiSystem = new EnemyAISystem(this.assets, this.mapRenderer.root);
+      scene.add(this.entitiesRoot);
+      this.aiSystem = new EnemyAISystem(this.assets, this.entitiesRoot);
       this.missionManager = new MissionManager(
         this.assets,
-        this.mapRenderer.root,
+        this.entitiesRoot,
         missionUiController.progressTracker
       );
+      this.missionManager.squad.setPassengerSystem(this.passengerSystem);
+      this.missionLocationManager = new MissionLocationManager(
+        this.assets,
+        this.entitiesRoot,
+        this.missionManager.events
+      );
+      this.openWorldSquad = new SquadManager(
+        this.assets,
+        this.entitiesRoot,
+        this.missionManager.events
+      );
+      this.openWorldSquad.setPassengerSystem(this.passengerSystem);
+      this.vehicleManager = new VehicleManager(this.assets, this.entitiesRoot, this.audio);
       this.audio.voiceEvents.bindMissionEvents(this.missionManager.events);
       this.audio.missionAudio.onEnterMissionBriefing();
       missionUiController.attachMissionManager(this.missionManager);
       void missionUiController.progressTracker.syncFromBackendIfAuthenticated();
-      this.colyseusMp = new ColyseusMultiplayerManager(this.assets, this.mapRenderer.root, {
+      this.colyseusMp = new ColyseusMultiplayerManager(this.assets, this.entitiesRoot, {
         onLobbyStateChanged: (snap) => {
           this.privateLobbyState = snap;
           this.onPrivateLobbyChanged?.(snap);
@@ -679,7 +747,8 @@ export class GameEngine {
     }
     if (profile.postProcessing) {
       const samples = profile.preset === 'ULTRA' ? 4 : profile.preset === 'HIGH' ? 2 : 0;
-      this.postFx.render(this.renderer, this.scene, this.camera, samples, this.combatStress);
+      const aoStrength = this.settings.ambientOcclusion !== false ? profile.aoStrength : 0;
+      this.postFx.render(this.renderer, this.scene, this.camera, samples, this.combatStress, aoStrength);
     } else {
       this.renderer.render(this.scene, this.camera);
     }
@@ -771,6 +840,11 @@ export class GameEngine {
 
   public applyTouchLook(dx: number, dy: number): void {
     if (this.screenState !== 'IN_GAME' || this.isFullMapOpen) return;
+    if (this.vehicleManager?.getPlayerVehicle()) {
+      this.vehicleMouseDeltaX += dx * 1.45;
+      this.vehicleMouseDeltaY += (this.settings.invertY ? -dy : dy) * 1.25;
+      return;
+    }
     const adsBlend = this.viewModel?.adsBlend ?? 0;
     this.fpCamera.consumeMouseLook(
       dx * 1.45,
@@ -978,23 +1052,54 @@ export class GameEngine {
         break;
       case 'Space':
         this.player.input.jumpQueued = true;
+        this.handbrakeHeld = true;
         break;
       case 'KeyE':
+        if (!e.repeat) this.interactJustPressed = true;
         this.interactHeld = true;
         break;
       case 'KeyG':
         if (this.activeMode === 'CAMPAIGN_MISSION') {
           this.missionManager?.issueSquadCommand('FOLLOW', this.player.feetPos);
+        } else if (this.activeMode === 'OPEN_WORLD') {
+          this.openWorldSquad?.issueCommand('FOLLOW', this.player.feetPos);
         }
         break;
       case 'KeyH':
         if (this.activeMode === 'CAMPAIGN_MISSION') {
           this.missionManager?.issueSquadCommand('HOLD', this.player.feetPos);
+        } else if (this.activeMode === 'OPEN_WORLD') {
+          this.openWorldSquad?.issueCommand('HOLD', this.player.feetPos);
         }
         break;
       case 'KeyJ':
         if (this.activeMode === 'CAMPAIGN_MISSION') {
           this.missionManager?.issueSquadCommand('REGROUP', this.player.feetPos);
+        } else if (this.activeMode === 'OPEN_WORLD') {
+          this.openWorldSquad?.issueCommand('REGROUP', this.player.feetPos);
+        }
+        break;
+      case 'KeyT':
+        if (!e.repeat && this.vehicleManager) {
+          const activeSquad =
+            this.activeMode === 'CAMPAIGN_MISSION'
+              ? this.missionManager?.squad
+              : this.openWorldSquad;
+          const convoyVehs = this.vehicleManager.getConvoyVehicles();
+          if (activeSquad && convoyVehs.length > 0) {
+            if (this.passengerSystem.hasAnyConvoyPassengers(convoyVehs)) {
+              this.vehicleManager.setConvoyFollowEnabled(false);
+              this.passengerSystem.orderDisembarkConvoy(
+                convoyVehs,
+                activeSquad.members,
+                (x, z) => this.sampleActiveWalkableHeight(x, z)
+              );
+            } else {
+              this.vehicleManager.setConvoyFollowEnabled(true);
+              this.passengerSystem.orderBoardConvoy(convoyVehs, activeSquad.members);
+            }
+            this.emitSnapshot();
+          }
         }
         break;
       case 'KeyX':
@@ -1021,6 +1126,17 @@ export class GameEngine {
         }
         break;
       case 'KeyV':
+        if (this.vehicleManager?.getPlayerVehicle()) {
+          if (!e.repeat) {
+            this.vehicleManager.toggleCameraMode();
+            this.emitSnapshot();
+          }
+          break;
+        }
+        this.weapons.cycleFireMode();
+        this.audio.play2D('dry_fire', 0.45, 0.02);
+        this.emitSnapshot();
+        break;
       case 'KeyB':
         this.weapons.cycleFireMode();
         this.audio.play2D('dry_fire', 0.45, 0.02);
@@ -1112,6 +1228,9 @@ export class GameEngine {
       case 'ControlLeft':
         this.player.input.crouch = false;
         break;
+      case 'Space':
+        this.handbrakeHeld = false;
+        break;
       case 'KeyE':
         this.interactHeld = false;
         break;
@@ -1128,6 +1247,9 @@ export class GameEngine {
     void this.audio.unlockAndInit();
     if (!this.pointerLocked && e.target === this.canvasEl) {
       this.requestPointerLock();
+    }
+    if (this.vehicleManager?.getPlayerVehicle()) {
+      return;
     }
     if (e.button === 0) {
       this.player.input.fireHeld = true;
@@ -1149,6 +1271,11 @@ export class GameEngine {
     if (this.screenState !== 'IN_GAME' || !this.pointerLocked) return;
     // Ignore bogus browser jump deltas fired immediately when pointer lock engages
     if (performance.now() - this.pointerLockAcquiredAtMs < 35) return;
+    if (this.vehicleManager?.getPlayerVehicle()) {
+      this.vehicleMouseDeltaX += e.movementX;
+      this.vehicleMouseDeltaY += this.settings.invertY ? -e.movementY : e.movementY;
+      return;
+    }
     const adsBlend = this.viewModel?.adsBlend ?? 0;
     this.fpCamera.consumeMouseLook(
       e.movementX,
@@ -1197,12 +1324,77 @@ export class GameEngine {
     this.audio.applySettings(validated);
     const profile = QUALITY_PROFILES[validated.graphicsPreset];
     if (this.renderer) {
+      const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
+      this.renderer.setPixelRatio(Math.min(dpr, profile.dprMax));
       this.renderer.shadowMap.enabled = profile.shadowsEnabled;
+      this.renderer.shadowMap.needsUpdate = true;
+    }
+    if (this.scene) {
+      this.scene.environmentIntensity = profile.envMapIntensity;
     }
     if (this.mapRenderer) {
       this.mapRenderer.applyQuality(profile);
+      this.mapRenderer.setWeatherRainEnabled(validated.weatherEffects !== false);
     }
     this.emitSnapshot();
+  }
+
+  private ensureTerrainMode(useOpenWorld: boolean): void {
+    if (!this.scene || !this.mapRenderer || useOpenWorld === this.isOpenWorldActive) {
+      return;
+    }
+    this.vehicleManager?.clearAll();
+    this.scene.remove(this.mapRenderer.root);
+    this.mapDef = useOpenWorld ? buildOpenWorldMapDefinition() : buildSectorZeroMapDefinition();
+    const compiledTerrain = useOpenWorld ? buildOpenWorldCompiledTerrain() : buildCompiledTerrain();
+    this.physics.buildFromMap(this.mapDef, compiledTerrain);
+    const profile = QUALITY_PROFILES[this.settings.graphicsPreset];
+    this.mapRenderer = new MapRenderer(this.assets, profile);
+    this.mapRenderer.buildMap(this.scene, this.mapDef, compiledTerrain);
+    this.mapRenderer.setWeatherRainEnabled(this.settings.weatherEffects !== false);
+    if (this.camera) {
+      this.camera.near = useOpenWorld ? 0.14 : 0.08;
+      this.camera.far = useOpenWorld ? 1250 : 900;
+      this.camera.updateProjectionMatrix();
+    }
+    this.isOpenWorldActive = useOpenWorld;
+  }
+
+  private sampleActiveTerrainHeight(x: number, z: number): number {
+    return this.isOpenWorldActive ? sampleOpenWorldTerrainHeight(x, z) : sampleTerrainHeight(x, z);
+  }
+
+  private sampleActiveWalkableHeight(x: number, z: number): number {
+    return this.isOpenWorldActive
+      ? sampleOpenWorldWalkableHeight(x, z)
+      : sampleWalkableSurfaceHeight(x, z);
+  }
+
+  private sampleActiveVehicleGroundHeight(x: number, z: number): number {
+    return this.isOpenWorldActive
+      ? sampleOpenWorldTriangleWalkableHeight(x, z)
+      : sampleSectorZeroTriangleWalkableHeight(x, z);
+  }
+
+  private getAllCoverVehicles(): CoverVehicleTarget[] {
+    const out: CoverVehicleTarget[] = [];
+    if (this.vehicleManager) {
+      out.push(...this.vehicleManager.getCoverTargets());
+    }
+    if (this.activeMode === 'CAMPAIGN_MISSION' && this.missionManager) {
+      out.push(...this.missionManager.convoy.getCoverTargets());
+    } else if (this.activeMode === 'OPEN_WORLD' && this.missionLocationManager) {
+      out.push(...this.missionLocationManager.convoy.getCoverTargets());
+    }
+    return out;
+  }
+
+  private classifyActiveSurface(x: number, z: number): VehicleSurfaceKind {
+    if (this.isOpenWorldActive) {
+      return classifyOpenWorldSurface(x, z);
+    }
+    const gy = sampleTerrainHeight(x, z);
+    return gy < -0.58 ? 'SHALLOW_WATER' : 'OFFROAD';
   }
 
   public startCampaignMission(
@@ -1217,6 +1409,7 @@ export class GameEngine {
       return;
     }
 
+    this.ensureTerrainMode(false);
     this.netClient?.disconnect();
     this.aiSystem?.clearBots();
     this.isMultiplayer = false;
@@ -1231,6 +1424,14 @@ export class GameEngine {
       difficulty,
       this.playerFaction
     );
+    if (
+      def.recommendedWeapon &&
+      this.primaryLoadout !== 'awm_sniper' &&
+      this.primaryLoadout !== 'svd_marksman'
+    ) {
+      this.weapons.configureLoadout(def.recommendedWeapon, this.secondaryLoadout, this.heavyLoadout);
+      this.viewModel.equipWeapon(this.weapons.activeConfig);
+    }
     const spawnPos = sampleSpawnWorldPos(def.playerSpawn.x, def.playerSpawn.z);
     this.player.resetAt(spawnPos, this.physics);
     this.fpCamera.yaw = def.playerSpawn.yaw;
@@ -1256,6 +1457,81 @@ export class GameEngine {
     );
   }
 
+  public startOpenWorldMission(
+    missionId?: OpenWorldMissionId,
+    difficulty: MissionDifficulty = 'VETERAN'
+  ): void {
+    if (!this.initialized || !this.missionLocationManager || !this.openWorldSquad) {
+      this.pendingSoloMode = 'OPEN_WORLD';
+      return;
+    }
+    this.ensureTerrainMode(true);
+    this.missionManager?.clearRuntimeEntities();
+    this.netClient?.disconnect();
+    this.isMultiplayer = false;
+    this.isPrivateColyseusMp = false;
+    void this.colyseusMp?.disconnect(true);
+    this.activeMode = 'OPEN_WORLD';
+    this.resetCommonMatchState();
+
+    this.viewModel.setFaction(this.playerFaction);
+    const owSnap = worldUiController.getSnapshot();
+    this.worldTimeOfDay = owSnap.timeOfDay;
+    const chosenId = missionId ?? owSnap.map.selectedMission.id;
+    const journey = this.missionLocationManager.startMissionJourney(
+      chosenId,
+      this.playerFaction,
+      difficulty,
+      worldUiController.worldManager,
+      this.vehicleManager,
+      this.openWorldSquad,
+      this.passengerSystem
+    );
+    if (
+      journey.spec.recommendedWeapon &&
+      this.primaryLoadout !== 'awm_sniper' &&
+      this.primaryLoadout !== 'svd_marksman'
+    ) {
+      this.weapons.configureLoadout(
+        journey.spec.recommendedWeapon,
+        this.secondaryLoadout,
+        this.heavyLoadout
+      );
+      this.viewModel.equipWeapon(this.weapons.activeConfig);
+    }
+
+    this.player.resetAt(journey.playerPos, this.physics);
+    this.fpCamera.yaw = journey.playerYaw;
+    this.fpCamera.pitch = 0;
+    this.scoreLimit = 999;
+    this.matchTimerSec = 3600;
+    this.aiSystem.clearBots();
+
+    this.configureObjectiveVisuals('OPEN_WORLD');
+    this.screenState = 'IN_GAME';
+    this.viewModel.rig.visible = true;
+    void this.audio.unlockAndInit();
+    this.audio.missionAudio.onMissionGameplayStart(this.playerFaction);
+    this.requestPointerLock();
+    worldUiController.worldManager.updateLiveTransforms({
+      playerX: journey.playerPos[0],
+      playerZ: journey.playerPos[2],
+      playerYaw: journey.playerYaw,
+      vehicleX: journey.vehicle.physics.pos.x,
+      vehicleZ: journey.vehicle.physics.pos.z,
+      vehicleYaw: journey.vehicle.physics.yaw,
+    });
+    this.emitSnapshot();
+  }
+
+  public restartOpenWorldMission(): void {
+    const activeId =
+      this.missionLocationManager?.activeMission?.id ??
+      worldUiController.getSnapshot().map.selectedMission.id;
+    const diff = this.missionLocationManager?.difficulty ?? 'VETERAN';
+    this.startOpenWorldMission(activeId, diff);
+  }
+
   public startSoloMatch(mode: GameModeId): void {
     if (mode === 'CAMPAIGN_MISSION') {
       this.startCampaignMission(
@@ -1264,10 +1540,17 @@ export class GameEngine {
       );
       return;
     }
+    if (mode === 'OPEN_WORLD') {
+      const wm = worldUiController.worldManager;
+      const targetId = wm.plannerMode === 'CUSTOM' ? 'ow_custom_battle' : wm.selectedMissionId;
+      this.startOpenWorldMission(targetId, wm.getMissionById(targetId).recommendedDifficulty);
+      return;
+    }
     if (!this.initialized) {
       this.pendingSoloMode = mode;
       return;
     }
+    this.ensureTerrainMode(false);
     this.missionManager?.clearRuntimeEntities();
     this.netClient?.disconnect();
     this.isMultiplayer = false;
@@ -1288,6 +1571,26 @@ export class GameEngine {
       this.matchTimerSec = 900;
       this.aiSystem.configureRespawn(false, 5.0);
       this.aiSystem.spawnTeamSquads(this.playerFaction, 0, 6, this.mapDef);
+      // Stage Myanmar Army 6x6 Transport Truck AND Ford F-150 Raptor at Range Staging Area
+      const truckX = rgX + 10;
+      const truckZ = rgZ + 17;
+      this.vehicleManager?.spawnVehicle({
+        id: 'range_military_truck',
+        typeId: 'military_truck',
+        faction: 'TATMADAW',
+        hasCanopy: true,
+        pos: [truckX, sampleSectorZeroTriangleWalkableHeight(truckX, truckZ), truckZ],
+        yaw: 0.28,
+      });
+      const vx = rgX + 17;
+      const vz = rgZ + 21;
+      this.vehicleManager?.spawnVehicle({
+        id: 'range_ford_raptor',
+        typeId: 'ford_raptor',
+        faction: 'EAO',
+        pos: [vx, sampleSectorZeroTriangleWalkableHeight(vx, vz), vz],
+        yaw: 0.42,
+      });
     } else if (mode === 'TDM') {
       // 50 vs 50 Team Deathmatch: Player + 49 Allies vs 50 Enemies • 5s Respawn • First Team to 100 Kills Wins!
       const factionSpawns = this.mapDef.spawns.filter((s) => s.team === this.playerFaction);
@@ -1358,6 +1661,7 @@ export class GameEngine {
   }
 
   public startMultiplayerMatch(matchId: string, wsTicket: string, mode: GameModeId): void {
+    this.ensureTerrainMode(false);
     this.missionManager?.clearRuntimeEntities();
     this.aiSystem.clearBots();
     this.isMultiplayer = true;
@@ -1381,6 +1685,14 @@ export class GameEngine {
 
   private resetCommonMatchState(): void {
     this.isFullMapOpen = false;
+    this.interactJustPressed = false;
+    this.vehicleCoverHud = null;
+    this.vehicleCoverHudTimer = 0;
+    this.passiveCoverProbeTimer = 0;
+    this.passengerSystem.clear();
+    this.missionLocationManager?.clearRuntime();
+    this.openWorldSquad?.clearSquad();
+    this.vehicleManager?.clearAll();
     this.health = this.maxHealth;
     this.combatStress = 0;
     this.respawnCountdown = 0;
@@ -1486,6 +1798,14 @@ export class GameEngine {
   public returnToMainMenu(): void {
     const wasMissionFailed = this.screenState === 'MISSION_FAILED';
     this.isFullMapOpen = false;
+    this.interactJustPressed = false;
+    this.vehicleCoverHud = null;
+    this.vehicleCoverHudTimer = 0;
+    this.passiveCoverProbeTimer = 0;
+    this.passengerSystem.clear();
+    this.missionLocationManager?.clearRuntime();
+    this.openWorldSquad?.clearSquad();
+    this.vehicleManager?.clearAll();
     this.exitDroneFpMode();
     this.missionManager?.clearRuntimeEntities();
     this.netClient?.disconnect();
@@ -1567,14 +1887,18 @@ export class GameEngine {
       return;
     }
 
-    this.viewModel.rig.visible = this.health > 0 && !this.isDroneFpActive;
+    this.viewModel.rig.visible =
+      this.health > 0 && !this.isDroneFpActive && !this.vehicleManager?.getPlayerVehicle();
     const activePlay = this.screenState === 'IN_GAME';
 
     if (this.health <= 0) {
       if (this.isDroneFpActive) {
         this.exitDroneFpMode();
       }
-      if (this.activeMode === 'CAMPAIGN_MISSION') {
+      if (
+        this.activeMode === 'CAMPAIGN_MISSION' ||
+        (this.activeMode === 'OPEN_WORLD' && this.missionLocationManager?.activeMission)
+      ) {
         if (this.screenState === 'IN_GAME') {
           this.missionManager?.onPlayerDefeated();
           this.audio.missionAudio.triggerMissionDefeatSequence(this.playerFaction);
@@ -1618,11 +1942,58 @@ export class GameEngine {
       }
     }
 
+    // Consume edge-triggered [E] vehicle mount / dismount interaction & auto-coordinate squad boarding
+    const activeSquad =
+      this.activeMode === 'CAMPAIGN_MISSION' ? this.missionManager?.squad : this.openWorldSquad;
+    const interactTriggered = this.interactJustPressed;
+    this.interactJustPressed = false;
+    if (activePlay && this.health > 0 && !this.isDroneFpActive && this.vehicleManager) {
+      const mountedNow = this.vehicleManager.getPlayerVehicle();
+      if (mountedNow && interactTriggered) {
+        const exit = this.vehicleManager.dismountPlayer((x, z) =>
+          this.sampleActiveWalkableHeight(x, z)
+        );
+        if (exit) {
+          this.player.resetAt([exit.exitPos.x, exit.exitPos.y, exit.exitPos.z], this.physics);
+          this.fpCamera.setOrientation(exit.exitYaw, 0);
+          this.viewModel.rig.visible = true;
+          this.vehicleManager.setConvoyFollowEnabled(false);
+          if (activeSquad) {
+            this.passengerSystem.orderDisembarkConvoy(
+              this.vehicleManager.getConvoyVehicles(),
+              activeSquad.members,
+              (x, z) => this.sampleActiveWalkableHeight(x, z)
+            );
+          }
+          this.emitSnapshot();
+        }
+      } else if (!mountedNow && interactTriggered) {
+        const near = this.vehicleManager.findNearestInteractable(this.player.feetPos, 4.8);
+        if (near) {
+          this.vehicleManager.mountPlayer(near.vehicle.id);
+          this.viewModel.rig.visible = false;
+          this.player.input.fireHeld = false;
+          this.player.input.adsHeld = false;
+          this.vehicleManager.setConvoyFollowEnabled(true);
+          if (activeSquad) {
+            this.passengerSystem.orderBoardConvoy(
+              this.vehicleManager.getConvoyVehicles(),
+              activeSquad.members
+            );
+          }
+          this.emitSnapshot();
+        }
+      }
+    }
+
+    const activeVehicle = this.vehicleManager?.getPlayerVehicle() ?? null;
+    const isDrivingVehicle = Boolean(activePlay && this.health > 0 && activeVehicle);
+
     const FIXED_STEP = 1 / 60;
     this.physicsAccumulator = Math.min(0.12, this.physicsAccumulator + dt);
     while (this.physicsAccumulator >= FIXED_STEP) {
       this.physicsAccumulator -= FIXED_STEP;
-      if (activePlay && this.health > 0 && !this.isDroneFpActive) {
+      if (activePlay && this.health > 0 && !this.isDroneFpActive && !isDrivingVehicle) {
         if (this.player.input.jumpQueued) this.mpCapturedJump = true;
         this.mpSteppedPhysicsDt += FIXED_STEP;
         this.player.stepPhysics(
@@ -1645,10 +2016,219 @@ export class GameEngine {
       this.physics.step();
     }
 
+    if (this.vehicleManager) {
+      const driverInput: VehicleControlInput = isDrivingVehicle
+        ? {
+            throttle: THREE.MathUtils.clamp(
+              (this.player.input.forward ? 1 : 0) -
+                (this.player.input.backward ? 1 : 0) -
+                this.player.input.analogMoveZ,
+              -1,
+              1
+            ),
+            steer: THREE.MathUtils.clamp(
+              (this.player.input.left ? 1 : 0) -
+                (this.player.input.right ? 1 : 0) -
+                this.player.input.analogMoveX,
+              -1,
+              1
+            ),
+            handbrake: this.handbrakeHeld,
+          }
+        : { throttle: 0, steer: 0, handbrake: true };
+
+      this.vehicleManager.step(
+        dt,
+        driverInput,
+        (x, z) => this.sampleActiveVehicleGroundHeight(x, z),
+        (x, z) => this.classifyActiveSurface(x, z),
+        this.mapDef,
+        Math.max(162, this.mapDef.boundsHalfExtent - 16),
+        (destroyedVehicle) => {
+          this.mapRenderer.spawnBlastCraterAndExplosion(
+            destroyedVehicle.physics.pos,
+            new THREE.Vector3(0, 1, 0),
+            1.4
+          );
+          this.audio.play3D('explosion', destroyedVehicle.physics.pos, 1.4, 9.0, 130.0, 0.04);
+          if (activeSquad) {
+            this.passengerSystem.ejectAllOnDestroyed(
+              destroyedVehicle,
+              activeSquad.members,
+              (x, z) => this.sampleActiveWalkableHeight(x, z)
+            );
+          }
+          if (destroyedVehicle.id === this.vehicleManager.activePlayerVehicleId) {
+            const exit = this.vehicleManager.dismountPlayer((x, z) =>
+              this.sampleActiveWalkableHeight(x, z)
+            );
+            if (exit) {
+              this.player.resetAt([exit.exitPos.x, exit.exitPos.y, exit.exitPos.z], this.physics);
+              this.viewModel.rig.visible = true;
+            }
+          }
+        }
+      );
+
+      // Step AI Squad Vehicle Boarding, Seated Synchronization & Safe Disembarking
+      if (activePlay && activeSquad) {
+        this.passengerSystem.step(
+          dt,
+          activeSquad.members,
+          this.vehicleManager,
+          (x, z) => this.sampleActiveWalkableHeight(x, z),
+          this.mapDef,
+          activeSquad.navigation
+        );
+      }
+
+      if (
+        activePlay &&
+        this.activeMode === 'OPEN_WORLD' &&
+        this.openWorldSquad &&
+        !this.missionLocationManager?.activeMission
+      ) {
+        this.openWorldSquad.update(
+          dt,
+          this.player.feetPos,
+          this.fpCamera.yaw,
+          this.player.stance === 'CROUCH',
+          [],
+          this.physics,
+          this.audio,
+          this.mapRenderer,
+          () => {},
+          undefined,
+          {
+            sampleWalkableHeight: sampleOpenWorldWalkableHeight,
+            sampleRiverCenterX: sampleOpenWorldRiverCenterX,
+            bridges: OPEN_WORLD_BRIDGES,
+            mapDef: this.mapDef,
+          }
+        );
+      }
+
+      const postMounted = this.vehicleManager.getPlayerVehicle();
+      if (activePlay && postMounted) {
+        this.player.feetPos.copy(postMounted.physics.pos);
+        this.player.eyePos.set(
+          postMounted.physics.pos.x,
+          postMounted.physics.pos.y + 1.55,
+          postMounted.physics.pos.z
+        );
+        this.physics.setPlayerPosition(
+          postMounted.physics.pos.x,
+          postMounted.physics.pos.y + 0.25,
+          postMounted.physics.pos.z
+        );
+        this.fpCamera.yaw = postMounted.physics.yaw;
+      }
+    }
+
+    if (this.vehicleCoverHudTimer > 0) {
+      this.vehicleCoverHudTimer = Math.max(0, this.vehicleCoverHudTimer - dt);
+      if (this.vehicleCoverHudTimer === 0) {
+        this.vehicleCoverHud = null;
+      }
+    }
+
+    // Throttled passive vehicle-cover HUD check (~4 Hz) when taking tactical cover behind a vehicle
+    this.passiveCoverProbeTimer += dt;
+    if (this.passiveCoverProbeTimer >= 0.24) {
+      this.passiveCoverProbeTimer = 0;
+      const mountedNow = this.vehicleManager?.getPlayerVehicle() ?? null;
+      if (activePlay && !mountedNow && this.health > 0) {
+        const allVehicles = this.getAllCoverVehicles();
+        if (allVehicles.length > 0) {
+          let nearestThreat: THREE.Vector3 | null = null;
+          let bestDistSq = 95 * 95;
+          const enemyUnits =
+            this.activeMode === 'CAMPAIGN_MISSION'
+              ? this.missionManager?.enemyAI.units
+              : this.activeMode === 'OPEN_WORLD'
+                ? this.missionLocationManager?.enemyAI.units
+                : undefined;
+          if (enemyUnits) {
+            for (const u of enemyUnits) {
+              if (u.fsm.state === 'DEFEATED') continue;
+              const dSq = u.pos.distanceToSquared(this.player.feetPos);
+              if (dSq < bestDistSq) {
+                bestDistSq = dSq;
+                nearestThreat = u.pos;
+              }
+            }
+          } else {
+            for (const bot of this.aiSystem.bots) {
+              if (bot.state === 'DEAD' || bot.isAllyToPlayer) continue;
+              const dSq = bot.pos.distanceToSquared(this.player.feetPos);
+              if (dSq < bestDistSq) {
+                bestDistSq = dSq;
+                nearestThreat = bot.pos;
+              }
+            }
+          }
+
+          if (nearestThreat) {
+            const threatEye = nearestThreat.clone().add(new THREE.Vector3(0, 1.55, 0));
+            const cov = evaluateVehicleCoverForTarget(
+              threatEye,
+              this.player.feetPos,
+              this.player.stance === 'CROUCH',
+              allVehicles
+            );
+            if (cov.status !== 'NONE') {
+              const vehMatch = this.vehicleManager?.vehicles.find((v) => v.id === cov.vehicleId);
+              this.vehicleCoverHud = {
+                status: cov.status,
+                material: cov.material,
+                mitigationPct: Math.round((1 - cov.damageMultiplier) * 100),
+                vehicleName: vehMatch?.displayName ?? 'MILITARY VEHICLE',
+              };
+              this.vehicleCoverHudTimer = 0.45;
+            }
+          }
+        }
+      }
+    }
+
+    if (this.isOpenWorldActive) {
+      const mountedVeh = this.vehicleManager?.getPlayerVehicle() ?? this.vehicleManager?.vehicles[0];
+      worldUiController.worldManager.updateLiveTransforms({
+        playerX: this.player.feetPos.x,
+        playerZ: this.player.feetPos.z,
+        playerYaw: this.fpCamera.yaw,
+        vehicleX: mountedVeh?.physics.pos.x,
+        vehicleZ: mountedVeh?.physics.pos.z,
+        vehicleYaw: mountedVeh?.physics.yaw,
+      });
+      this.mapRenderer.applyEnvironment(
+        dt,
+        this.player.feetPos.x,
+        this.player.feetPos.z,
+        this.worldTimeOfDay,
+        this.environmentManager
+      );
+    }
+
     const cfg = this.weapons.activeConfig;
     if (this.isDroneFpActive && activePlay && this.health > 0) {
       this.stepPlayerDroneFpMode(dt);
+    } else if (isDrivingVehicle) {
+      const lookSens = 0.0022 * this.settings.mouseSensitivity;
+      this.vehicleManager.updateCamera(
+        dt,
+        this.camera,
+        this.vehicleMouseDeltaX,
+        this.vehicleMouseDeltaY,
+        lookSens,
+        this.settings.fov,
+        (x, z) => this.sampleActiveTerrainHeight(x, z)
+      );
+      this.vehicleMouseDeltaX = 0;
+      this.vehicleMouseDeltaY = 0;
     } else {
+      this.vehicleMouseDeltaX = 0;
+      this.vehicleMouseDeltaY = 0;
       this.fpCamera.update(
         dt,
         this.camera,
@@ -1820,6 +2400,12 @@ export class GameEngine {
         this.player.feetPos,
         cfg.isRocketLauncher ? 85.0 : 54.0
       );
+    } else if (this.activeMode === 'OPEN_WORLD' && this.missionLocationManager?.activeMission) {
+      this.missionLocationManager.notifySoundStimulus(
+        this.player.feetPos,
+        cfg.isRocketLauncher ? 85.0 : 52.0,
+        this.playerFaction
+      );
     } else if (!this.isMultiplayer) {
       this.aiSystem.notifySoundStimulus(
         this.player.feetPos,
@@ -1980,13 +2566,85 @@ export class GameEngine {
         continue;
       }
 
-      if (this.activeMode === 'CAMPAIGN_MISSION' && this.missionManager) {
-        const mHit = this.missionManager.enemyAI.raycastEnemies(
+      const activeMissionRuntime =
+        this.activeMode === 'CAMPAIGN_MISSION' && this.missionManager
+          ? this.missionManager
+          : this.activeMode === 'OPEN_WORLD' && this.missionLocationManager?.activeMission
+            ? this.missionLocationManager
+            : null;
+
+      if (activeMissionRuntime) {
+        const dvHit = this.vehicleManager?.raycastVehiclesObb(
+          eyeOrigin,
+          ray.direction,
+          maxEntityDist,
+          this.vehicleManager.activePlayerVehicleId
+        );
+        const mHit = activeMissionRuntime.enemyAI.raycastEnemies(
           eyeOrigin,
           ray.direction,
           maxEntityDist
         );
-        if (mHit) {
+        const vHit = activeMissionRuntime.convoy.raycastVehicles(
+          eyeOrigin,
+          ray.direction,
+          maxEntityDist
+        );
+
+        let missionDamageScale = 1.0;
+        if (
+          dvHit &&
+          (!vHit || dvHit.distance < vHit.distance) &&
+          (!mHit || dvHit.distance < mHit.distance)
+        ) {
+          registeredHitThisShot = true;
+          this.mapRenderer.spawnTracer(muzzleWorld, dvHit.point);
+          this.mapRenderer.spawnBulletDecal(dvHit.point, dvHit.normal, 'metal');
+          this.audio.play3D('impact_metal', dvHit.point, 0.72);
+          const dRes = this.vehicleManager.applyDamage(dvHit.vehicleId, cfg.damage, {
+            material: dvHit.material,
+            point: dvHit.point,
+            normal: dvHit.normal,
+            tireIndex: dvHit.zone.tireIndex,
+          });
+          if (dRes.destroyedNow) {
+            anyFatal = true;
+            this.mapRenderer.spawnBlastCraterAndExplosion(
+              dRes.worldPos,
+              new THREE.Vector3(0, 1, 0),
+              1.35
+            );
+            this.audio.play3D('explosion', dRes.worldPos, 1.4, 9.0, 130.0, 0.04);
+          }
+          // Solid steel armor, cargo bed walls & heavy tires stop bullets completely;
+          // glass/canvas allow reduced attenuated penetration.
+          if (dvHit.material !== 'GLASS' && dvHit.material !== 'CANVAS') {
+            continue;
+          }
+          missionDamageScale = dvHit.damageMultiplier;
+        }
+
+        if (vHit && (!mHit || vHit.distance < mHit.distance)) {
+          registeredHitThisShot = true;
+          this.mapRenderer.spawnTracer(muzzleWorld, vHit.point);
+          this.mapRenderer.spawnBulletDecal(
+            vHit.point,
+            vHit.normal ?? ray.direction.clone().negate(),
+            'metal'
+          );
+          this.audio.play3D('impact_metal', vHit.point, 0.72);
+          const vRes = activeMissionRuntime.convoy.applyDamage(
+            vHit.vehicle,
+            Math.round(cfg.damage * missionDamageScale)
+          );
+          if (vRes.justDestroyed) {
+            anyFatal = true;
+            if (this.missionLocationManager && activeMissionRuntime === this.missionLocationManager) {
+              this.missionLocationManager.vehiclesDestroyedCount += 1;
+            }
+            this.detonateConvoyVehicleWreck(vRes.worldPos, vHit.vehicle.spec.callsign);
+          }
+        } else if (mHit) {
           registeredHitThisShot = true;
           bestHitRegion = bestHitRegion === 'HEAD' ? 'HEAD' : mHit.region;
           const dist = mHit.distance;
@@ -2006,8 +2664,11 @@ export class GameEngine {
               : mHit.region === 'LIMB'
                 ? cfg.limbMultiplier
                 : 1.0;
-          const finalDmg = Math.max(1, Math.round(cfg.damage * falloff * mult));
-          const res = this.missionManager.enemyAI.applyDamage(
+          const finalDmg = Math.max(
+            1,
+            Math.round(cfg.damage * falloff * mult * missionDamageScale)
+          );
+          const res = activeMissionRuntime.enemyAI.applyDamage(
             mHit.unit,
             finalDmg,
             mHit.region,
@@ -2021,10 +2682,10 @@ export class GameEngine {
             anyFatal = true;
             const isHs = mHit.region === 'HEAD';
             this.localKills += 1;
-            this.missionManager.killsCount += 1;
+            activeMissionRuntime.killsCount += 1;
             if (isHs) {
               this.localHeadshots += 1;
-              this.missionManager.headshotsCount += 1;
+              activeMissionRuntime.headshotsCount += 1;
             }
             this.localScore += isHs ? 125 : 100;
             this.pushKillFeed(
@@ -2083,6 +2744,42 @@ export class GameEngine {
         );
         if (h && (!closestBotHit || h.distance < closestBotHit.distance)) {
           closestBotHit = { bot, ...h };
+        }
+      }
+
+      let soloDamageScale = 1.0;
+      if (this.vehicleManager) {
+        const dvHit = this.vehicleManager.raycastVehiclesObb(
+          eyeOrigin,
+          ray.direction,
+          maxEntityDist,
+          this.vehicleManager.activePlayerVehicleId
+        );
+        if (dvHit && (!closestBotHit || dvHit.distance < closestBotHit.distance)) {
+          registeredHitThisShot = true;
+          this.mapRenderer.spawnTracer(muzzleWorld, dvHit.point);
+          this.mapRenderer.spawnBulletDecal(dvHit.point, dvHit.normal, 'metal');
+          this.audio.play3D('impact_metal', dvHit.point, 0.72);
+          const vRes = this.vehicleManager.applyDamage(dvHit.vehicleId, cfg.damage, {
+            material: dvHit.material,
+            point: dvHit.point,
+            normal: dvHit.normal,
+            tireIndex: dvHit.zone.tireIndex,
+          });
+          if (vRes.destroyedNow) {
+            anyFatal = true;
+            this.mapRenderer.spawnBlastCraterAndExplosion(
+              vRes.worldPos,
+              new THREE.Vector3(0, 1, 0),
+              1.35
+            );
+            this.audio.play3D('explosion', vRes.worldPos, 1.4, 9.0, 130.0, 0.04);
+          }
+          // Solid armor, cargo bed, and tires physically stop bullets from hitting bots behind cover
+          if (dvHit.material !== 'GLASS' && dvHit.material !== 'CANVAS') {
+            continue;
+          }
+          soloDamageScale = dvHit.damageMultiplier;
         }
       }
 
@@ -2176,7 +2873,7 @@ export class GameEngine {
             : closestBotHit.region === 'LIMB'
               ? cfg.limbMultiplier
               : 1.0;
-        const finalDmg = Math.max(1, Math.round(cfg.damage * falloff * mult));
+        const finalDmg = Math.max(1, Math.round(cfg.damage * falloff * mult * soloDamageScale));
 
         const res = this.aiSystem.applyDamageToBot(
           closestBotHit.bot,
@@ -2702,14 +3399,37 @@ export class GameEngine {
           impactNormal = stepDir.clone().negate();
         }
       } else if (!this.isMultiplayer && !impactPoint) {
-        if (this.activeMode === 'CAMPAIGN_MISSION' && this.missionManager) {
-          for (const u of this.missionManager.enemyAI.units) {
-            if (u.fsm.state === 'DEFEATED' || u.faction === r.attackerFaction) continue;
-            const uHit = u.rig.intersectRay(r.pos, stepDir, stepDist + 0.35, u.crouched);
-            if (uHit) {
-              impactPoint = uHit.point;
-              impactNormal = stepDir.clone().negate();
-              break;
+        if (this.vehicleManager) {
+          const dvRocketHit = this.vehicleManager.raycastVehiclesObb(
+            r.pos,
+            stepDir,
+            stepDist + 0.5,
+            r.isPlayerAttacker ? this.vehicleManager.activePlayerVehicleId : null
+          );
+          if (dvRocketHit) {
+            impactPoint = dvRocketHit.point;
+            impactNormal = dvRocketHit.normal;
+          }
+        }
+        if (!impactPoint && this.activeMode === 'CAMPAIGN_MISSION' && this.missionManager) {
+          const vHit = this.missionManager.convoy.raycastVehicles(
+            r.pos,
+            stepDir,
+            stepDist + 0.55
+          );
+          if (vHit) {
+            impactPoint = vHit.point;
+            impactNormal = stepDir.clone().negate();
+          }
+          if (!impactPoint) {
+            for (const u of this.missionManager.enemyAI.units) {
+              if (u.fsm.state === 'DEFEATED' || u.faction === r.attackerFaction) continue;
+              const uHit = u.rig.intersectRay(r.pos, stepDir, stepDist + 0.35, u.crouched);
+              if (uHit) {
+                impactPoint = uHit.point;
+                impactNormal = stepDir.clone().negate();
+                break;
+              }
             }
           }
         } else {
@@ -2823,15 +3543,67 @@ export class GameEngine {
       let hitAnyEnemy = false;
       let anyFatal = false;
 
-      if (this.activeMode === 'CAMPAIGN_MISSION' && this.missionManager) {
-        this.missionManager.notifyExplosion(impactPoint, radius, attackerFaction);
-        for (const u of this.missionManager.enemyAI.units) {
+      if (this.vehicleManager) {
+        for (const v of [...this.vehicleManager.vehicles]) {
+          if (v.destroyed) continue;
+          const dv = v.physics.pos.distanceTo(impactPoint);
+          const hitRadius = radius + 2.6;
+          if (dv <= hitRadius) {
+            if (isPlayerAttacker && v.id !== this.vehicleManager.activePlayerVehicleId) {
+              hitAnyEnemy = true;
+            }
+            const vDmg = Math.max(60, Math.round(maxDmg * 1.35 * (1 - (dv / hitRadius) * 0.65)));
+            const vRes = this.vehicleManager.applyDamage(v.id, vDmg, {
+              material: 'SOLID_ARMOR',
+              point: impactPoint,
+              normal: impactNormal,
+            });
+            if (vRes.destroyedNow) {
+              anyFatal = true;
+              this.mapRenderer.spawnBlastCraterAndExplosion(
+                vRes.worldPos,
+                new THREE.Vector3(0, 1, 0),
+                1.35
+              );
+              this.audio.play3D('explosion', vRes.worldPos, 1.4, 9.0, 130.0, 0.04);
+            }
+          }
+        }
+      }
+
+      const activeBlastRuntime =
+        this.activeMode === 'CAMPAIGN_MISSION' && this.missionManager
+          ? this.missionManager
+          : this.activeMode === 'OPEN_WORLD' && this.missionLocationManager?.activeMission
+            ? this.missionLocationManager
+            : null;
+
+      if (activeBlastRuntime) {
+        activeBlastRuntime.notifyExplosion(impactPoint, radius, attackerFaction);
+        for (const v of [...activeBlastRuntime.convoy.vehicles]) {
+          if (v.destroyed) continue;
+          const dv = v.pos.distanceTo(impactPoint);
+          const hitRadius = radius + 2.4;
+          if (dv <= hitRadius) {
+            if (isPlayerAttacker) hitAnyEnemy = true;
+            const vDmg = Math.max(55, Math.round(maxDmg * 1.35 * (1 - (dv / hitRadius) * 0.68)));
+            const vRes = activeBlastRuntime.convoy.applyDamage(v, vDmg);
+            if (vRes.justDestroyed) {
+              anyFatal = true;
+              if (this.missionLocationManager && activeBlastRuntime === this.missionLocationManager) {
+                this.missionLocationManager.vehiclesDestroyedCount += 1;
+              }
+              this.detonateConvoyVehicleWreck(vRes.worldPos, v.spec.callsign);
+            }
+          }
+        }
+        for (const u of activeBlastRuntime.enemyAI.units) {
           if (u.fsm.state === 'DEFEATED' || u.faction === attackerFaction) continue;
           const d = u.pos.distanceTo(impactPoint);
           if (d <= radius) {
             if (isPlayerAttacker) hitAnyEnemy = true;
             const dmg = Math.max(28, Math.round(maxDmg * (1 - (d / radius) * 0.78)));
-            const res = this.missionManager.enemyAI.applyDamage(
+            const res = activeBlastRuntime.enemyAI.applyDamage(
               u,
               dmg,
               'TORSO',
@@ -2852,7 +3624,7 @@ export class GameEngine {
               if (isPlayerAttacker) {
                 anyFatal = true;
                 this.localKills += 1;
-                this.missionManager.killsCount += 1;
+                activeBlastRuntime.killsCount += 1;
                 this.localScore += 125;
               }
             }
@@ -2932,6 +3704,18 @@ export class GameEngine {
         }
       }
     }
+  }
+
+  private detonateConvoyVehicleWreck(worldPos: THREE.Vector3, callsign: string): void {
+    this.audio.play3D('explosion', worldPos, 1.45, 9.0, 135.0, 0.04);
+    this.combatStress = Math.min(1, this.combatStress + 0.68);
+    this.mapRenderer.spawnBlastCraterAndExplosion(worldPos, new THREE.Vector3(0, 1, 0), 1.35);
+    this.localScore += 180;
+    this.scoreNotification = {
+      text: `+180 ${callsign} DESTROYED`,
+      bonus: 'CONVOY AMBUSH HIT',
+      timestamp: performance.now(),
+    };
   }
 
   private damageDestructibleProp(
@@ -3083,6 +3867,66 @@ export class GameEngine {
   }
 
   private updateSoloMatchLogic(dt: number): void {
+    if (
+      this.activeMode === 'OPEN_WORLD' &&
+      this.missionLocationManager?.activeMission &&
+      this.openWorldSquad
+    ) {
+      const owRes = this.missionLocationManager.step(
+        dt,
+        this.player.feetPos,
+        this.fpCamera.yaw,
+        this.player.stance === 'CROUCH',
+        this.health > 0,
+        this.interactHeld,
+        this.playerFaction,
+        this.vehicleManager,
+        this.openWorldSquad,
+        this.passengerSystem,
+        worldUiController.worldManager,
+        this.mapDef,
+        this.physics,
+        this.audio,
+        this.mapRenderer,
+        (dmg, botOrigin, botCallsign, botFaction) => {
+          this.applyLocalDamage(dmg, botOrigin, botCallsign, botFaction);
+        },
+        (enemy, killerCallsign) => {
+          this.pushKillFeed(
+            killerCallsign,
+            this.playerFaction,
+            enemy.callsign,
+            enemy.faction,
+            'SQUAD ASSAULT RIFLE',
+            false
+          );
+        },
+        (rocketOrigin, rocketDir, botFaction, botCallsign, weaponId = 'rpg7_launcher') => {
+          this.spawnOrdnanceProjectile(
+            weaponId,
+            weaponId === 'm79_launcher',
+            rocketOrigin,
+            rocketDir,
+            botFaction,
+            botCallsign,
+            false
+          );
+        }
+      );
+
+      this.audio.missionAudio.stepGameplayCombatMusic(
+        dt,
+        this.missionLocationManager.enemyAI.getOverallAlertState()
+      );
+
+      if (owRes.missionCompletedNow) {
+        this.screenState = 'MISSION_COMPLETE';
+        this.releasePointerLock();
+        this.emitSnapshot();
+      }
+      return;
+    }
+
     if (this.activeMode === 'CAMPAIGN_MISSION' && this.missionManager) {
       const mRes = this.missionManager.update(
         dt,
@@ -3266,6 +4110,7 @@ export class GameEngine {
     const platoonCounts = this.aiSystem.getSquadAliveCounts();
     if (
       this.activeMode !== 'PRACTICE_RANGE' &&
+      this.activeMode !== 'OPEN_WORLD' &&
       this.activeMode !== 'TDM' &&
       platoonCounts.enemiesTotal > 0 &&
       platoonCounts.enemiesAlive === 0
@@ -3286,6 +4131,7 @@ export class GameEngine {
 
     if (
       this.activeMode !== 'PRACTICE_RANGE' &&
+      this.activeMode !== 'OPEN_WORLD' &&
       (this.tatmadawScore >= this.scoreLimit ||
         this.eaoScore >= this.scoreLimit ||
         this.matchTimerSec <= 0)
@@ -3320,11 +4166,55 @@ export class GameEngine {
     attackerFaction: FactionId
   ): void {
     if (this.health <= 0) return;
-    this.health = Math.max(0, this.health - dmg);
+
+    let finalDmg = dmg;
+    const mountedVeh = this.vehicleManager?.getPlayerVehicle() ?? null;
+    if (!mountedVeh && dmg > 0) {
+      const coverTargets = this.getAllCoverVehicles();
+      if (coverTargets.length > 0) {
+        const cov = evaluateVehicleCoverForTarget(
+          origin,
+          this.player.feetPos,
+          this.player.stance === 'CROUCH',
+          coverTargets
+        );
+        if (cov.status !== 'NONE' && cov.vehicleId) {
+          finalDmg = Math.max(1, Math.round(dmg * cov.damageMultiplier));
+          const vehMatch = this.vehicleManager?.vehicles.find((v) => v.id === cov.vehicleId);
+          this.vehicleCoverHud = {
+            status: cov.status,
+            material: cov.material,
+            mitigationPct: Math.round((1 - cov.damageMultiplier) * 100),
+            vehicleName: vehMatch?.displayName ?? 'MILITARY VEHICLE',
+          };
+          this.vehicleCoverHudTimer = 2.0;
+
+          if (vehMatch && cov.blockingHit) {
+            this.audio.play3D('impact_metal', cov.blockingHit.point, 0.72);
+            this.vehicleManager.applyDamage(vehMatch.id, Math.max(4, Math.round(dmg * 0.9)), {
+              material: cov.blockingHit.material,
+              point: cov.blockingHit.point,
+              normal: cov.blockingHit.normal,
+              tireIndex: cov.blockingHit.zone.tireIndex,
+            });
+          } else if (cov.blockingHit && this.missionLocationManager) {
+            const cVeh = this.missionLocationManager.convoy.vehicles.find(
+              (v) => v.spec.id === cov.vehicleId
+            );
+            if (cVeh) {
+              this.audio.play3D('impact_metal', cov.blockingHit.point, 0.72);
+              this.missionLocationManager.convoy.applyDamage(cVeh, Math.max(4, Math.round(dmg * 0.85)));
+            }
+          }
+        }
+      }
+    }
+
+    this.health = Math.max(0, this.health - finalDmg);
     this.timeSinceLastHit = 0;
-    this.combatStress = Math.min(1, this.combatStress + 0.42);
+    this.combatStress = Math.min(1, this.combatStress + 0.42 * (finalDmg / Math.max(1, dmg)));
     this.fpCamera.triggerDamageFlinch(Math.random() > 0.5 ? 1 : -1);
-    this.recordDamageIndicator(origin, dmg);
+    this.recordDamageIndicator(origin, finalDmg);
 
     if (!this.isMultiplayer && this.activeMode !== 'CAMPAIGN_MISSION') {
       // Rally nearby friendly soldiers immediately toward any enemy firing on the player!
@@ -3639,6 +4529,10 @@ export class GameEngine {
 
     const isCampaign =
       this.activeMode === 'CAMPAIGN_MISSION' && this.missionManager !== null;
+    const isOpenWorldMission =
+      this.activeMode === 'OPEN_WORLD' &&
+      this.missionLocationManager !== null &&
+      this.missionLocationManager.activeMission !== null;
 
     const objectives: ObjectiveMarker[] = this.isPrivateColyseusMp
       ? []
@@ -3646,15 +4540,20 @@ export class GameEngine {
         ? this.netClient?.objectives ?? []
         : isCampaign
           ? this.missionManager!.getObjectiveMarkers()
-          : this.soloZones.map((z) => ({
-              id: z.id,
-              label: z.label,
-              x: z.x,
-              y: z.y,
-              z: z.z,
-              owner: z.owner,
-              captureProgress: z.progress,
-            }));
+          : isOpenWorldMission
+            ? this.missionLocationManager!.getObjectiveMarkers(this.playerFaction)
+            : this.soloZones.map((z) => ({
+                id: z.id,
+                label: z.label,
+                x: z.x,
+                y: z.y,
+                z: z.z,
+                owner: z.owner,
+                captureProgress: z.progress,
+              }));
+
+    const isOpenWorldSquad =
+      this.activeMode === 'OPEN_WORLD' && this.openWorldSquad !== null;
 
     const minimapEntities = this.isPrivateColyseusMp
       ? this.colyseusMp?.getMinimapEntities() ?? []
@@ -3662,7 +4561,11 @@ export class GameEngine {
         ? this.netClient?.getRemoteMinimapEntities(this.activeMode) ?? []
         : isCampaign
           ? this.missionManager!.getMinimapEntities()
-          : this.aiSystem?.getMinimapEntities() ?? [];
+          : isOpenWorldMission
+            ? this.missionLocationManager!.getMinimapEntities(this.openWorldSquad)
+            : isOpenWorldSquad
+              ? this.openWorldSquad!.getMinimapEntities()
+              : this.aiSystem?.getMinimapEntities() ?? [];
 
     const squadCounts = isCampaign
       ? (() => {
@@ -3675,9 +4578,30 @@ export class GameEngine {
             enemiesTotal: enm.total,
           };
         })()
-      : this.aiSystem
-        ? this.aiSystem.getSquadAliveCounts()
-        : { alliesAlive: 0, alliesTotal: 0, enemiesAlive: 0, enemiesTotal: 0 };
+      : isOpenWorldMission
+        ? (() => {
+            const surv = this.openWorldSquad?.getSurvivalRatio() ?? { alive: 0, total: 0 };
+            const enm = this.missionLocationManager!.enemyAI.getCounts();
+            return {
+              alliesAlive: surv.alive,
+              alliesTotal: surv.total,
+              enemiesAlive: enm.alive,
+              enemiesTotal: enm.total,
+            };
+          })()
+        : isOpenWorldSquad
+        ? (() => {
+            const surv = this.openWorldSquad!.getSurvivalRatio();
+            return {
+              alliesAlive: surv.alive,
+              alliesTotal: surv.total,
+              enemiesAlive: 0,
+              enemiesTotal: 0,
+            };
+          })()
+        : this.aiSystem
+          ? this.aiSystem.getSquadAliveCounts()
+          : { alliesAlive: 0, alliesTotal: 0, enemiesAlive: 0, enemiesTotal: 0 };
 
     const scoreboard: ScoreboardRow[] =
       this.isPrivateColyseusMp && this.colyseusMp
@@ -3730,9 +4654,16 @@ export class GameEngine {
               this.player.feetPos.x,
               this.player.feetPos.z
             )
-          : this.isPrivateColyseusMp
-            ? this.buildMultiplayerNavigationState()
-            : this.buildSoloNavigationState(objectives);
+          : isOpenWorldMission
+            ? this.missionLocationManager!.getNavigationState(
+                this.player.feetPos.x,
+                this.player.feetPos.z,
+                Boolean(this.vehicleManager?.getPlayerVehicle()),
+                worldUiController.worldManager.journeyStage
+              )
+            : this.isPrivateColyseusMp
+              ? this.buildMultiplayerNavigationState()
+              : this.buildSoloNavigationState(objectives);
 
     return {
       isEngineReady: this.initialized,
@@ -3785,13 +4716,17 @@ export class GameEngine {
       playerX: this.player.feetPos.x,
       playerZ: this.player.feetPos.z,
       playerYaw: this.fpCamera.yaw,
-      regionName: sampleRegionName(this.player.feetPos.x, this.player.feetPos.z),
+      regionName: this.isOpenWorldActive
+        ? this.regionManager.getRegion(this.environmentManager.currentRegionId).name
+        : sampleRegionName(this.player.feetPos.x, this.player.feetPos.z),
       compassDeg: Math.round((((-THREE.MathUtils.radToDeg(this.fpCamera.yaw)) % 360) + 360) % 360),
       squadRoles: isCampaign
         ? this.missionManager!.getSquadRoles()
-        : this.aiSystem
-          ? this.aiSystem.getFriendlySquadRoles()
-          : [],
+        : isOpenWorldSquad
+          ? this.openWorldSquad!.getSquadStatuses()
+          : this.aiSystem
+            ? this.aiSystem.getFriendlySquadRoles()
+            : [],
       tatmadawScore: this.isPrivateColyseusMp
         ? this.tatmadawScore
         : this.isMultiplayer
@@ -3833,6 +4768,19 @@ export class GameEngine {
       damageIndicators: this.damageIndicators.filter((d) => now - d.timestamp < 1300),
       rangeAccuracyPct: accuracy,
       rangeTargetsHit: this.rangeTargetsHit,
+      activeVehicle: this.vehicleManager?.getHudState() ?? null,
+      vehicleCover: this.vehicleCoverHud,
+      nearbyVehiclePrompt: (() => {
+        if (!this.vehicleManager || this.vehicleManager.getPlayerVehicle()) return null;
+        const near = this.vehicleManager.findNearestInteractable(this.player.feetPos, 4.8);
+        return near ? `[E] DRIVE ${near.vehicle.displayName}` : null;
+      })(),
+      openWorldMission: isOpenWorldMission
+        ? this.missionLocationManager!.getHudState(
+            this.player.feetPos,
+            worldUiController.worldManager
+          )
+        : null,
     };
   }
 }

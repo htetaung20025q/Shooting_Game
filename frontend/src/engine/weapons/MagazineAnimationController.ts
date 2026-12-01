@@ -35,25 +35,31 @@ export interface MagazineKinematicPose {
 export function resolveWeaponAnimationProfile(weaponId: WeaponId): WeaponAnimationProfileId {
   switch (weaponId) {
     case 'm4a1_tactical':
+    case 'scar_h_battle':
       return 'ASSAULT_STANAG';
     case 'ma1_carbine':
     case 'ak47_kalashnikov':
+    case 'type81_rifle':
       return 'ASSAULT_ROCK_LOCK';
     case 'mp7_pdw':
+    case 'vector_kriss_smg':
       return 'SMG_COMPACT';
     case 'm249_saw':
     case 'pkm_mg':
       return 'LMG_BELT_BOX';
     case 'usp45_pistol':
     case 'glock19_pistol':
+    case 'deagle_50_pistol':
       return 'PISTOL_SLIDE';
     case 'awm_sniper':
       return 'SNIPER_BOLT';
     case 'svd_marksman':
       return 'DMR_MARKSMAN';
     case 'm1014_shotgun':
+    case 'spas12_shotgun':
       return 'SHOTGUN_TUBE';
     case 'rpg7_launcher':
+    case 'carl_gustaf_at':
       return 'LAUNCHER_RPG';
     case 'm79_launcher':
       return 'LAUNCHER_BREAK';

@@ -15,6 +15,8 @@ export interface ObjectiveRuntimeState {
 export interface MissionEvaluationContext {
   readonly playerPos: readonly [number, number, number];
   readonly totalEnemiesDefeated: number;
+  readonly hvtKilled?: number;
+  readonly headshots?: number;
   readonly vehiclesDestroyed: number;
   readonly wavesCleared: number;
   readonly totalWaves: number;
@@ -114,6 +116,26 @@ export class ObjectiveManager {
           st.currentValue = Math.min(st.targetValue, ctx.totalEnemiesDefeated);
           st.progressText = `${st.currentValue}/${st.targetValue}`;
           if (ctx.totalEnemiesDefeated >= st.targetValue) {
+            markComplete = true;
+          }
+          break;
+        }
+
+        case 'ELIMINATE_HVT': {
+          const killed = ctx.hvtKilled ?? 0;
+          st.currentValue = Math.min(st.targetValue, killed);
+          st.progressText = killed >= st.targetValue ? 'HVT ELIMINATED' : `${killed}/${st.targetValue}`;
+          if (killed >= st.targetValue) {
+            markComplete = true;
+          }
+          break;
+        }
+
+        case 'HEADSHOT_KILLS': {
+          const hs = ctx.headshots ?? 0;
+          st.currentValue = Math.min(st.targetValue, hs);
+          st.progressText = `${st.currentValue}/${st.targetValue} HS`;
+          if (hs >= st.targetValue) {
             markComplete = true;
           }
           break;

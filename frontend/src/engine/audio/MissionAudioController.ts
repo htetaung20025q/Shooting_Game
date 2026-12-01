@@ -136,7 +136,7 @@ export class MissionAudioController {
 
     // Resolve exact Victory Soundtrack Category
     const victoryTrack: MusicCategory =
-      params.missionId === 'op_06_ruins_survival'
+      params.missionId === 'op_06_ruins_survival' || params.missionId === 'op_10_town_capture'
         ? 'CAMPAIGN_FINALE'
         : params.missionType === 'RESCUE' || params.missionType === 'ESCORT'
           ? 'RESCUE_SUCCESS'

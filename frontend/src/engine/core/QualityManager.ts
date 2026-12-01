@@ -15,6 +15,8 @@ export interface QualityProfile {
   readonly dynamicMuzzleLight: boolean;
   readonly postProcessing: boolean;
   readonly envMapIntensity: number;
+  readonly aoStrength: number;
+  readonly rainEnabled: boolean;
 }
 
 export const QUALITY_PROFILES: Record<GraphicsPreset, QualityProfile> = {
@@ -33,6 +35,8 @@ export const QUALITY_PROFILES: Record<GraphicsPreset, QualityProfile> = {
     dynamicMuzzleLight: false,
     postProcessing: false,
     envMapIntensity: 0.65,
+    aoStrength: 0.0,
+    rainEnabled: false,
   },
   MEDIUM: {
     preset: 'MEDIUM',
@@ -49,12 +53,14 @@ export const QUALITY_PROFILES: Record<GraphicsPreset, QualityProfile> = {
     dynamicMuzzleLight: true,
     postProcessing: true,
     envMapIntensity: 0.85,
+    aoStrength: 0.18,
+    rainEnabled: true,
   },
   HIGH: {
     preset: 'HIGH',
     dprMax: 1.25,
     shadowsEnabled: true,
-    shadowMapSize: 1024,
+    shadowMapSize: 2048,
     anisotropy: 8,
     lodNearMeters: 62,
     lodFarMeters: 150,
@@ -64,7 +70,9 @@ export const QUALITY_PROFILES: Record<GraphicsPreset, QualityProfile> = {
     maxSmokeParticles: 32,
     dynamicMuzzleLight: true,
     postProcessing: true,
-    envMapIntensity: 1.05,
+    envMapIntensity: 1.0,
+    aoStrength: 0.28,
+    rainEnabled: true,
   },
   ULTRA: {
     preset: 'ULTRA',
@@ -80,6 +88,8 @@ export const QUALITY_PROFILES: Record<GraphicsPreset, QualityProfile> = {
     maxSmokeParticles: 56,
     dynamicMuzzleLight: true,
     postProcessing: true,
-    envMapIntensity: 1.2,
+    envMapIntensity: 1.12,
+    aoStrength: 0.36,
+    rainEnabled: true,
   },
 };

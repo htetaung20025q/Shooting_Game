@@ -18,11 +18,14 @@ export const ScopeOpticOverlay: React.FC<ScopeOpticOverlayProps> = ({
   stance,
 }) => {
   const isMagnifiedScope =
-    weaponId === 'awm_sniper' || weaponId === 'svd_marksman' || weaponId === 'rpg7_launcher';
+    weaponId === 'awm_sniper' ||
+    weaponId === 'svd_marksman' ||
+    weaponId === 'rpg7_launcher' ||
+    weaponId === 'carl_gustaf_at';
 
   // 1. Holographic / Reflex / Tritium Sight Reticles for Close-to-Mid Range Weapons in ADS
   if (!isMagnifiedScope) {
-    if (weaponId === 'm4a1_tactical' || weaponId === 'm249_saw') {
+    if (weaponId === 'm4a1_tactical' || weaponId === 'm249_saw' || weaponId === 'scar_h_battle') {
       // EOTech EXPS3 68-MOA Illuminated Holographic Speed-Ring + 1-MOA Center Dot
       return (
         <div className="fixed inset-0 flex items-center justify-center pointer-events-none">
@@ -52,7 +55,7 @@ export const ScopeOpticOverlay: React.FC<ScopeOpticOverlayProps> = ({
       );
     }
 
-    if (weaponId === 'mp7_pdw') {
+    if (weaponId === 'mp7_pdw' || weaponId === 'vector_kriss_smg') {
       // Aimpoint Micro T-2 Crisp 2-MOA Illuminated Red-Dot
       return (
         <div className="fixed inset-0 flex items-center justify-center pointer-events-none">
@@ -106,11 +109,17 @@ export const ScopeOpticOverlay: React.FC<ScopeOpticOverlayProps> = ({
             mag: '4.0×',
             zero: '200M',
           }
-        : {
-            model: 'PGO-7V 2.7× // HEAT ROCKET GRID',
-            mag: '2.7×',
-            zero: '100-500M',
-          };
+        : weaponId === 'carl_gustaf_at'
+          ? {
+              model: 'M4 84MM TELESCOPIC // ANTI-CONVOY HEAT',
+              mag: '3.0×',
+              zero: '100-600M',
+            }
+          : {
+              model: 'PGO-7V 2.7× // HEAT ROCKET GRID',
+              mag: '2.7×',
+              zero: '100-500M',
+            };
 
   return (
     <div className="fixed inset-0 flex items-center justify-center scope-ocular-backdrop pointer-events-none">
@@ -304,7 +313,7 @@ export const ScopeOpticOverlay: React.FC<ScopeOpticOverlayProps> = ({
             </g>
           )}
 
-          {weaponId === 'rpg7_launcher' && (
+          {(weaponId === 'rpg7_launcher' || weaponId === 'carl_gustaf_at') && (
             <g>
               {/* PGO-7V 2.7x Optical Anti-Armor Rocket Drop Ladder (100m - 500m) */}
               <line x1="-150" y1="-28" x2="150" y2="-28" stroke="var(--scope-reticle-etch)" strokeWidth="0.9" />

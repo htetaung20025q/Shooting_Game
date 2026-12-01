@@ -63,31 +63,45 @@ function createMock11BoneSoldierGroup(): THREE.Group {
 }
 
 describe('Vanguard Myanmar Forest Warfare Gameplay, Physics & Weapon Mechanics', () => {
-  it('defines all 14 firearms, heavy launchers & UAV bomber drone with valid ballistics, calibers, and .glb models', () => {
+  it('defines all 20 firearms, heavy launchers & UAV bomber drone with valid ballistics, calibers, and .glb models', () => {
     expect(ALL_WEAPON_IDS).toEqual([
       'ma1_carbine',
       'ak47_kalashnikov',
+      'type81_rifle',
       'm4a1_tactical',
+      'scar_h_battle',
       'm249_saw',
       'pkm_mg',
       'mp7_pdw',
+      'vector_kriss_smg',
       'awm_sniper',
       'svd_marksman',
       'm1014_shotgun',
+      'spas12_shotgun',
       'usp45_pistol',
       'glock19_pistol',
+      'deagle_50_pistol',
       'rpg7_launcher',
+      'carl_gustaf_at',
       'm79_launcher',
       'drone_bomber',
     ]);
     for (const id of ALL_WEAPON_IDS) {
       const cfg = WEAPON_REGISTRY[id];
       expect(cfg.damage).toBeGreaterThan(0);
-      expect(cfg.rpm).toBeGreaterThan(20);
+      expect(cfg.rpm).toBeGreaterThanOrEqual(20);
       expect(cfg.magazineSize).toBeGreaterThan(0);
       expect(cfg.caliber.length).toBeGreaterThan(3);
       expect(cfg.modelPath.endsWith('.glb')).toBe(true);
     }
+    expect(WEAPON_REGISTRY.scar_h_battle.damage).toBe(48);
+    expect(WEAPON_REGISTRY.type81_rifle.damage).toBe(44);
+    expect(WEAPON_REGISTRY.vector_kriss_smg.damage).toBe(26);
+    expect(WEAPON_REGISTRY.spas12_shotgun.pellets).toBe(8);
+    expect(WEAPON_REGISTRY.deagle_50_pistol.damage).toBe(58);
+    expect(WEAPON_REGISTRY.carl_gustaf_at.isRocketLauncher).toBe(true);
+    expect(WEAPON_REGISTRY.carl_gustaf_at.damage).toBe(245);
+    expect(WEAPON_REGISTRY.carl_gustaf_at.splashRadiusMeters).toBe(10.5);
     expect(WEAPON_REGISTRY.rpg7_launcher.isRocketLauncher).toBe(true);
     expect(WEAPON_REGISTRY.rpg7_launcher.splashRadiusMeters).toBe(9.5);
     expect(WEAPON_REGISTRY.m79_launcher.projectileType).toBe('GRENADE');

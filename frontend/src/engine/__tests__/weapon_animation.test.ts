@@ -71,7 +71,13 @@ describe('Phase 1 & 2 QA: First-Person Weapon Animations, 3D Magazine Detach/Att
     expect(resolveWeaponAnimationProfile('awm_sniper')).toBe('SNIPER_BOLT');
     expect(resolveWeaponAnimationProfile('svd_marksman')).toBe('DMR_MARKSMAN');
     expect(resolveWeaponAnimationProfile('m1014_shotgun')).toBe('SHOTGUN_TUBE');
+    expect(resolveWeaponAnimationProfile('spas12_shotgun')).toBe('SHOTGUN_TUBE');
+    expect(resolveWeaponAnimationProfile('scar_h_battle')).toBe('ASSAULT_STANAG');
+    expect(resolveWeaponAnimationProfile('type81_rifle')).toBe('ASSAULT_ROCK_LOCK');
+    expect(resolveWeaponAnimationProfile('vector_kriss_smg')).toBe('SMG_COMPACT');
+    expect(resolveWeaponAnimationProfile('deagle_50_pistol')).toBe('PISTOL_SLIDE');
     expect(resolveWeaponAnimationProfile('rpg7_launcher')).toBe('LAUNCHER_RPG');
+    expect(resolveWeaponAnimationProfile('carl_gustaf_at')).toBe('LAUNCHER_RPG');
     expect(resolveWeaponAnimationProfile('m79_launcher')).toBe('LAUNCHER_BREAK');
   });
 

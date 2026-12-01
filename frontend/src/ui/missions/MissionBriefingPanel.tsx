@@ -46,6 +46,10 @@ function shortMissionType(type: MissionType, lang: LanguageMode): string {
     RESCUE: ['HOSTAGE RESCUE', 'ကယ်ဆယ်ရေး'],
     ESCORT: ['VIP ESCORT', 'လိုက်ပါစောင့်ရှောက်ရေး'],
     SURVIVAL: ['LAST STAND', 'ခံစစ်တိုက်ပွဲ'],
+    CONVOY_AMBUSH: ['CONVOY AMBUSH', 'ယာဉ်တန်း ချုံခိုတိုက်ပွဲ'],
+    TOWN_CAPTURE: ['TOWN CAPTURE', 'မြို့သိမ်းတိုက်ပွဲ'],
+    VIP_ASSASSINATION: ['VIP AMBUSH', 'VIP ယာဉ်တန်း ချုံခိုလုပ်ကြံမှု'],
+    SNIPER_OVERWATCH: ['SNIPER OPS', 'စနိုက်ပါ တာဝေးစစ်ဆင်ရေး'],
   };
   const [en, mm] = map[type];
   return lang === 'MM' ? mm : en;
@@ -106,6 +110,13 @@ const MissionTopographicPreview: React.FC<{
     ];
     if (mission.npc) allPts.push([mission.npc.startX, mission.npc.startZ]);
     if (mission.defenseTarget) allPts.push([mission.defenseTarget.x, mission.defenseTarget.z]);
+    if (mission.convoyVehicles) {
+      for (const v of mission.convoyVehicles) {
+        for (const wp of v.waypoints) {
+          allPts.push([wp[0], wp[1]]);
+        }
+      }
+    }
 
     let minX = Infinity;
     let maxX = -Infinity;
@@ -216,6 +227,20 @@ const MissionTopographicPreview: React.FC<{
       const [dx, dy] = toPx(mission.defenseTarget.x, mission.defenseTarget.z);
       ctx.fillStyle = accentCol;
       ctx.fillRect(dx - 5, dy - 5, 10, 10);
+    }
+
+    // Hostile convoy vehicle staging markers
+    if (mission.convoyVehicles) {
+      for (const v of mission.convoyVehicles) {
+        const start = v.waypoints[0];
+        if (!start) continue;
+        const [vx, vy] = toPx(start[0], start[1]);
+        ctx.fillStyle = hostileCol;
+        ctx.fillRect(vx - 5, vy - 3.5, 10, 7);
+        ctx.strokeStyle = accentCol;
+        ctx.lineWidth = 1.2;
+        ctx.strokeRect(vx - 5, vy - 3.5, 10, 7);
+      }
     }
 
     // Hostile garrison dots
@@ -357,7 +382,7 @@ export const MissionBriefingPanel: React.FC<{
                               : 'bg-bg-primary/50 text-text-muted'
                         }`}
                       >
-                        0{idx + 1}
+                        {String(idx + 1).padStart(2, '0')}
                       </span>
                       <span className="font-mono text-[10px] text-text-secondary uppercase tracking-wide truncate font-myanmar">
                         {shortMissionType(m.type, lang)}

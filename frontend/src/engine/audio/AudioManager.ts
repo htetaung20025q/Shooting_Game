@@ -126,6 +126,14 @@ export class AudioManager {
     this.combatContextProvider = isInCombat;
   }
 
+  public getAudioContext(): AudioContext | null {
+    return this.ctx;
+  }
+
+  public getEnvironmentBus(): GainNode | null {
+    return this.environmentGain;
+  }
+
   public async prefetchRawAudio(): Promise<void> {
     const essentialUrls: string[] = [
       ...CORE_SOUND_IDS.map((id) => soundUrlFor(id)),

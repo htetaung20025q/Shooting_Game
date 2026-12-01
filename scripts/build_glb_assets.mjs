@@ -1672,6 +1672,334 @@ function buildGlock19Pistol() {
   s.writeGlb(path.join(MODELS_DIR, 'glock19_pistol.glb'));
 }
 
+function buildType81Rifle() {
+  // Type-81 / M22 7.62x39mm Folding-Stock Carbine (Dark Polymer/Steel Receiver + Side-Folding Tubular Stock + Hardwood Forend)
+  const s = new GlbSceneBuilder();
+  const m = createWeaponMaterials(s);
+  const teak = s.addMaterial('Type81Teak', [0.38, 0.2, 0.1, 1.0], 0.08, 0.52);
+
+  const metal = new MeshPartBuilder();
+  const steel = new MeshPartBuilder();
+  const wood = new MeshPartBuilder();
+  const poly = new MeshPartBuilder();
+  const trit = new MeshPartBuilder();
+
+  // Milled/Stamped Steel Receiver + Ribbed Top Cover + Pistol Grip
+  metal.addChamferBox(0, 0.013, 0.015, 0.038, 0.044, 0.25, 0.004);
+  metal.addEllipsoid(0, 0.034, 0.015, 0.018, 0.013, 0.115, 8, 14, 0, 1);
+  poly.addChamferBox(0, -0.072, 0.078, 0.032, 0.094, 0.041, 0.005, 0.25, 0, 0);
+  // Side-Folding Tubular Steel Stock
+  steel.addCylinder(0.014, 0.016, 0.24, 0.008, 0.008, 0.21, 12, 'z');
+  steel.addCylinder(0.014, -0.028, 0.24, 0.008, 0.008, 0.21, 12, 'z');
+  steel.addChamferBox(0.014, -0.006, 0.35, 0.022, 0.095, 0.022, 0.004);
+  // Ventilated Handguard + Exposed Gas Regulator + Front Sight Hood & Rifle Grenade Spigot Barrel
+  wood.addChamferBox(0, 0.008, -0.195, 0.041, 0.038, 0.165, 0.007);
+  wood.addChamferBox(0, 0.032, -0.185, 0.032, 0.02, 0.135, 0.005);
+  steel.addCylinder(0, 0.012, -0.385, 0.0105, 0.0105, 0.35, 18, 'z', 0.6);
+  steel.addCylinder(0, 0.03, -0.285, 0.0095, 0.0095, 0.08, 12, 'z');
+  metal.addChamferBox(0, 0.022, -0.32, 0.022, 0.034, 0.03, 0.003);
+  steel.addCylinder(0, 0.012, -0.575, 0.0125, 0.0125, 0.042, 14, 'z', 0.65);
+
+  // Rear Aperture + Hooded Front Post Sight (Y = 0.052)
+  metal.addChamferBox(-0.006, 0.052, -0.06, 0.004, 0.008, 0.008, 0.0005);
+  metal.addChamferBox(0.006, 0.052, -0.06, 0.004, 0.008, 0.008, 0.0005);
+  metal.addChamferBox(0, 0.034, -0.535, 0.018, 0.042, 0.02, 0.002);
+  trit.addChamferBox(0, 0.052, -0.535, 0.0024, 0.008, 0.004, 0.0003);
+
+  const bolt = new MeshPartBuilder();
+  bolt.addChamferBox(0.02, 0.022, -0.01, 0.009, 0.014, 0.072, 0.001);
+  bolt.addCylinder(0.032, 0.022, -0.03, 0.0045, 0.0045, 0.02, 10, 'x');
+
+  const mag = new MeshPartBuilder();
+  mag.addCurvedMagazine(0, -0.028, -0.045, 0.026, 0.068, 0.185, 0.36);
+
+  const trig = new MeshPartBuilder();
+  trig.addChamferBox(0, -0.028, 0.04, 0.006, 0.02, 0.008, 0.001, 0.24, 0, 0);
+
+  const boltIdx = s.addNode('SlideOrBolt', [{ part: bolt, material: m.chromeBolt }], { isRoot: false });
+  const magIdx = s.addNode('Magazine', [{ part: mag, material: m.darkSteel }], { isRoot: false });
+  const trigIdx = s.addNode('Trigger', [{ part: trig, material: m.darkSteel }], { isRoot: false });
+  const muzzleIdx = s.addNode('Muzzle', [], { translation: [0, 0.012, -0.6], isRoot: false });
+  const adsIdx = s.addNode('ADS_Anchor', [], { translation: [0, 0.052, 0.15], isRoot: false });
+
+  s.addNode('Receiver', [
+    { part: metal, material: m.gunmetal },
+    { part: steel, material: m.darkSteel },
+    { part: wood, material: teak },
+    { part: poly, material: m.polymer },
+    { part: trit, material: m.tritium },
+  ], { children: [boltIdx, magIdx, trigIdx, muzzleIdx, adsIdx] });
+
+  s.writeGlb(path.join(MODELS_DIR, 'type81_rifle.glb'));
+}
+
+function buildSCARHBattleRifle() {
+  // FN SCAR-H 7.62x51mm NATO Battle Rifle in Flat Dark Earth (FDE) w/ Folding Boot Stock & Optic
+  const s = new GlbSceneBuilder();
+  const m = createWeaponMaterials(s);
+
+  const fde = new MeshPartBuilder();
+  const polymer = new MeshPartBuilder();
+  const metal = new MeshPartBuilder();
+  const steel = new MeshPartBuilder();
+  const glass = new MeshPartBuilder();
+  const reticle = new MeshPartBuilder();
+
+  fde.addChamferBox(0, 0.028, -0.11, 0.044, 0.046, 0.36, 0.004);
+  metal.addChamferBox(0, 0.055, -0.1, 0.022, 0.01, 0.34, 0.0015);
+  polymer.addChamferBox(0, -0.008, 0.01, 0.04, 0.036, 0.16, 0.004);
+  polymer.addChamferBox(0, -0.032, -0.048, 0.036, 0.038, 0.068, 0.003);
+  metal.addChamferBox(-0.026, 0.02, -0.21, 0.01, 0.018, 0.14, 0.001);
+  metal.addChamferBox(0.026, 0.02, -0.21, 0.01, 0.018, 0.14, 0.001);
+  polymer.addChamferBox(0, -0.03, -0.21, 0.028, 0.052, 0.036, 0.004, 0.14, 0, 0);
+  steel.addCylinder(0, 0.02, -0.37, 0.012, 0.012, 0.32, 20, 'z', 0.62);
+  metal.addChamferBox(0, 0.026, -0.31, 0.026, 0.03, 0.042, 0.003);
+  steel.addCylinder(0, 0.02, -0.545, 0.0145, 0.0145, 0.045, 16, 'z', 0.68);
+  polymer.addChamferBox(0, -0.074, 0.068, 0.033, 0.094, 0.042, 0.005, 0.27, 0, 0);
+  polymer.addChamferBox(0, -0.044, 0.022, 0.014, 0.006, 0.048, 0.0015);
+  fde.addChamferBox(0, 0.022, 0.175, 0.042, 0.062, 0.19, 0.006);
+  fde.addChamferBox(0, -0.002, 0.258, 0.044, 0.118, 0.075, 0.005);
+  polymer.addChamferBox(0, -0.006, 0.302, 0.046, 0.122, 0.02, 0.004);
+  metal.addChamferBox(0, 0.064, -0.02, 0.036, 0.016, 0.095, 0.003);
+  metal.addCylinder(0, 0.082, -0.02, 0.02, 0.022, 0.088, 22, 'z', 0.72);
+  glass.addCylinder(0, 0.082, -0.06, 0.016, 0.016, 0.003, 18, 'z');
+  reticle.addCylinder(0, 0.082, -0.056, 0.0014, 0.0014, 0.002, 10, 'z');
+
+  const bolt = new MeshPartBuilder();
+  bolt.addChamferBox(0.024, 0.026, -0.01, 0.012, 0.016, 0.056, 0.001);
+  bolt.addChamferBox(-0.032, 0.028, -0.09, 0.028, 0.011, 0.016, 0.002);
+
+  const mag = new MeshPartBuilder();
+  mag.addChamferBox(0, -0.066, -0.048, 0.029, 0.145, 0.066, 0.003, 0.06, 0, 0);
+  const brass = new MeshPartBuilder();
+  brass.addCylinder(0, -0.006, -0.048, 0.006, 0.006, 0.052, 10, 'z');
+
+  const trig = new MeshPartBuilder();
+  trig.addChamferBox(0, -0.03, 0.025, 0.006, 0.022, 0.008, 0.001, 0.25, 0, 0);
+
+  const boltIdx = s.addNode('SlideOrBolt', [{ part: bolt, material: m.chromeBolt }], { isRoot: false });
+  const magIdx = s.addNode('Magazine', [
+    { part: mag, material: m.fdeTan },
+    { part: brass, material: m.brass },
+  ], { isRoot: false });
+  const trigIdx = s.addNode('Trigger', [{ part: trig, material: m.darkSteel }], { isRoot: false });
+  const muzzleIdx = s.addNode('Muzzle', [], { translation: [0, 0.02, -0.57], isRoot: false });
+  const adsIdx = s.addNode('ADS_Anchor', [], { translation: [0, 0.082, 0.13], isRoot: false });
+
+  s.addNode('Receiver', [
+    { part: fde, material: m.fdeTan },
+    { part: polymer, material: m.polymer },
+    { part: metal, material: m.gunmetal },
+    { part: steel, material: m.darkSteel },
+    { part: glass, material: m.opticGlass },
+    { part: reticle, material: m.reticleGlow },
+  ], { children: [boltIdx, magIdx, trigIdx, muzzleIdx, adsIdx] });
+
+  s.writeGlb(path.join(MODELS_DIR, 'scar_h_battle.glb'));
+}
+
+function buildVectorKrissSMG() {
+  // KRISS Vector Super-V CQB .45 ACP SMG with Low-Bore Shroud & Extended Magazine
+  const s = new GlbSceneBuilder();
+  const m = createWeaponMaterials(s);
+
+  const poly = new MeshPartBuilder();
+  const fde = new MeshPartBuilder();
+  const metal = new MeshPartBuilder();
+  const steel = new MeshPartBuilder();
+  const glass = new MeshPartBuilder();
+  const reticle = new MeshPartBuilder();
+
+  poly.addChamferBox(0, 0.02, -0.055, 0.038, 0.042, 0.245, 0.004);
+  fde.addChamferBox(0, -0.026, -0.105, 0.036, 0.068, 0.135, 0.004, -0.14, 0, 0);
+  steel.addCylinder(0, 0.004, -0.225, 0.014, 0.014, 0.115, 18, 'z', 0.65);
+  metal.addCylinder(0, 0.004, -0.295, 0.018, 0.018, 0.068, 18, 'z', 0.72);
+  poly.addChamferBox(0, -0.066, 0.048, 0.032, 0.088, 0.04, 0.004, 0.24, 0, 0);
+  poly.addChamferBox(0, -0.036, 0.01, 0.014, 0.006, 0.044, 0.0015);
+  metal.addChamferBox(0, 0.018, 0.148, 0.022, 0.024, 0.165, 0.003);
+  poly.addChamferBox(0, -0.004, 0.232, 0.034, 0.108, 0.024, 0.004);
+  metal.addChamferBox(0, 0.048, -0.04, 0.032, 0.016, 0.054, 0.002);
+  metal.addChamferBox(0, 0.064, -0.04, 0.03, 0.024, 0.036, 0.002);
+  glass.addChamferBox(0, 0.064, -0.04, 0.024, 0.018, 0.002, 0.0003);
+  reticle.addCylinder(0, 0.064, -0.041, 0.0013, 0.0013, 0.001, 10, 'z');
+
+  const bolt = new MeshPartBuilder();
+  bolt.addChamferBox(-0.022, 0.022, -0.06, 0.014, 0.012, 0.036, 0.001);
+
+  const mag = new MeshPartBuilder();
+  mag.addChamferBox(0, -0.095, -0.098, 0.026, 0.165, 0.036, 0.003, -0.22, 0, 0);
+
+  const trig = new MeshPartBuilder();
+  trig.addChamferBox(0, -0.024, 0.012, 0.005, 0.018, 0.007, 0.001, 0.24, 0, 0);
+
+  const boltIdx = s.addNode('SlideOrBolt', [{ part: bolt, material: m.darkSteel }], { isRoot: false });
+  const magIdx = s.addNode('Magazine', [{ part: mag, material: m.polymer }], { isRoot: false });
+  const trigIdx = s.addNode('Trigger', [{ part: trig, material: m.darkSteel }], { isRoot: false });
+  const muzzleIdx = s.addNode('Muzzle', [], { translation: [0, 0.004, -0.335], isRoot: false });
+  const adsIdx = s.addNode('ADS_Anchor', [], { translation: [0, 0.064, 0.11], isRoot: false });
+
+  s.addNode('Receiver', [
+    { part: poly, material: m.polymer },
+    { part: fde, material: m.fdeTan },
+    { part: metal, material: m.gunmetal },
+    { part: steel, material: m.darkSteel },
+    { part: glass, material: m.opticGlass },
+    { part: reticle, material: m.reticleGlow },
+  ], { children: [boltIdx, magIdx, trigIdx, muzzleIdx, adsIdx] });
+
+  s.writeGlb(path.join(MODELS_DIR, 'vector_kriss_smg.glb'));
+}
+
+function buildSPAS12Shotgun() {
+  // Franchi SPAS-12 Combat Shotgun w/ Perforated Heatshield & Top-Folding Cage Stock
+  const s = new GlbSceneBuilder();
+  const m = createWeaponMaterials(s);
+
+  const receiver = new MeshPartBuilder();
+  const steel = new MeshPartBuilder();
+  const poly = new MeshPartBuilder();
+  const trit = new MeshPartBuilder();
+
+  receiver.addChamferBox(0, 0.015, -0.05, 0.042, 0.056, 0.22, 0.004);
+  steel.addChamferBox(0, 0.03, -0.28, 0.036, 0.028, 0.26, 0.004);
+  steel.addCylinder(0, 0.024, -0.34, 0.014, 0.014, 0.44, 20, 'z', 0.65);
+  steel.addCylinder(0, -0.004, -0.32, 0.0125, 0.0125, 0.4, 18, 'z', 0.65);
+  poly.addChamferBox(0, -0.01, -0.26, 0.044, 0.04, 0.16, 0.005);
+  poly.addChamferBox(0, -0.066, 0.075, 0.034, 0.095, 0.042, 0.005, 0.3, 0, 0);
+  steel.addChamferBox(0, 0.052, 0.03, 0.036, 0.01, 0.24, 0.002);
+  steel.addChamferBox(0, 0.062, 0.155, 0.038, 0.042, 0.016, 0.002);
+  receiver.addChamferBox(-0.007, 0.052, 0.02, 0.005, 0.012, 0.014, 0.001);
+  receiver.addChamferBox(0.007, 0.052, 0.02, 0.005, 0.012, 0.014, 0.001);
+  steel.addChamferBox(0, 0.052, -0.52, 0.006, 0.016, 0.014, 0.001);
+  trit.addCylinder(0, 0.056, -0.515, 0.002, 0.002, 0.002, 8, 'z');
+
+  const bolt = new MeshPartBuilder();
+  bolt.addChamferBox(0.021, 0.02, -0.04, 0.008, 0.015, 0.058, 0.001);
+
+  const shell = new MeshPartBuilder();
+  shell.addCylinder(0, -0.022, -0.04, 0.009, 0.009, 0.055, 12, 'z');
+
+  const trig = new MeshPartBuilder();
+  trig.addChamferBox(0, -0.026, 0.032, 0.006, 0.02, 0.008, 0.001, 0.25, 0, 0);
+
+  const boltIdx = s.addNode('SlideOrBolt', [{ part: bolt, material: m.chromeBolt }], { isRoot: false });
+  const magIdx = s.addNode('Magazine', [{ part: shell, material: m.brass }], { isRoot: false });
+  const trigIdx = s.addNode('Trigger', [{ part: trig, material: m.darkSteel }], { isRoot: false });
+  const muzzleIdx = s.addNode('Muzzle', [], { translation: [0, 0.024, -0.565], isRoot: false });
+  const adsIdx = s.addNode('ADS_Anchor', [], { translation: [0, 0.056, 0.14], isRoot: false });
+
+  s.addNode('Receiver', [
+    { part: receiver, material: m.gunmetal },
+    { part: steel, material: m.darkSteel },
+    { part: poly, material: m.polymer },
+    { part: trit, material: m.tritium },
+  ], { children: [boltIdx, magIdx, trigIdx, muzzleIdx, adsIdx] });
+
+  s.writeGlb(path.join(MODELS_DIR, 'spas12_shotgun.glb'));
+}
+
+function buildDesertEaglePistol() {
+  // Desert Eagle .50 AE Brushed Chrome & Black Grip Heavy Sidearm
+  const s = new GlbSceneBuilder();
+  const m = createWeaponMaterials(s);
+
+  const frame = new MeshPartBuilder();
+  const grip = new MeshPartBuilder();
+  const slide = new MeshPartBuilder();
+  const barrel = new MeshPartBuilder();
+  const trit = new MeshPartBuilder();
+
+  frame.addChamferBox(0, -0.002, -0.045, 0.032, 0.022, 0.205, 0.0025);
+  grip.addChamferBox(0, -0.068, 0.028, 0.034, 0.112, 0.052, 0.005, 0.24, 0, 0);
+  frame.addChamferBox(0, -0.028, -0.022, 0.015, 0.006, 0.052, 0.001);
+  frame.addChamferBox(0, -0.017, -0.048, 0.015, 0.025, 0.006, 0.001);
+  barrel.addChamferBox(0, 0.022, -0.095, 0.031, 0.03, 0.115, 0.003);
+  barrel.addCylinder(0, 0.022, -0.148, 0.0095, 0.0095, 0.035, 16, 'z', 0.72);
+  slide.addChamferBox(0, 0.022, -0.008, 0.032, 0.029, 0.135, 0.003);
+  slide.addChamferBox(-0.006, 0.04, 0.045, 0.005, 0.009, 0.01, 0.0005);
+  slide.addChamferBox(0.006, 0.04, 0.045, 0.005, 0.009, 0.01, 0.0005);
+  barrel.addChamferBox(0, 0.04, -0.142, 0.004, 0.009, 0.011, 0.0005);
+  trit.addCylinder(0, 0.042, -0.137, 0.0018, 0.0018, 0.001, 8, 'z');
+
+  const mag = new MeshPartBuilder();
+  mag.addChamferBox(0, -0.072, 0.028, 0.024, 0.112, 0.04, 0.002, 0.24, 0, 0);
+  mag.addChamferBox(0, -0.128, 0.042, 0.033, 0.01, 0.054, 0.002, 0.24, 0, 0);
+
+  const trig = new MeshPartBuilder();
+  trig.addChamferBox(0, -0.016, -0.014, 0.005, 0.02, 0.007, 0.001, 0.22, 0, 0);
+
+  const slideIdx = s.addNode('SlideOrBolt', [{ part: slide, material: m.chromeBolt }], { isRoot: false });
+  const magIdx = s.addNode('Magazine', [{ part: mag, material: m.darkSteel }], { isRoot: false });
+  const trigIdx = s.addNode('Trigger', [{ part: trig, material: m.darkSteel }], { isRoot: false });
+  const muzzleIdx = s.addNode('Muzzle', [], { translation: [0, 0.022, -0.168], isRoot: false });
+  const adsIdx = s.addNode('ADS_Anchor', [], { translation: [0, 0.042, 0.14], isRoot: false });
+
+  s.addNode('Receiver', [
+    { part: frame, material: m.chromeBolt },
+    { part: barrel, material: m.chromeBolt },
+    { part: grip, material: m.polymer },
+    { part: trit, material: m.tritium },
+  ], { children: [slideIdx, magIdx, trigIdx, muzzleIdx, adsIdx] });
+
+  s.writeGlb(path.join(MODELS_DIR, 'deagle_50_pistol.glb'));
+}
+
+function buildCarlGustafAT() {
+  // Carl Gustaf M4 84mm Recoilless Anti-Armor Rifle (Olive Carbon-Wrapped Tube + Venturi Cone + Side Rangefinder Optic)
+  const s = new GlbSceneBuilder();
+  const m = createWeaponMaterials(s);
+  const oliveTube = s.addMaterial('CarlGustafOliveTube', [0.22, 0.28, 0.19, 1.0], 0.22, 0.56);
+  const warheadMat = s.addMaterial('84mmHEATRound', [0.28, 0.34, 0.2, 1.0], 0.3, 0.48);
+
+  const tube = new MeshPartBuilder();
+  const steel = new MeshPartBuilder();
+  const poly = new MeshPartBuilder();
+  const glass = new MeshPartBuilder();
+  const reticle = new MeshPartBuilder();
+
+  // 84mm Main Launch Tube + Carbon Heat Jacket + Flared Rear Venturi Breech Cone
+  tube.addCylinder(0, 0.022, -0.02, 0.044, 0.044, 0.76, 24, 'z', 0.76);
+  steel.addCylinder(0, 0.022, -0.4, 0.049, 0.045, 0.04, 24, 'z', 0.76);
+  steel.addCylinder(0, 0.022, 0.42, 0.045, 0.066, 0.15, 24, 'z', 0.8);
+  // Carry Handle, Foregrip, Rear Shoulder Pad & Twin Vertical Grips
+  poly.addChamferBox(0, -0.065, -0.14, 0.032, 0.095, 0.04, 0.005, 0.16, 0, 0);
+  poly.addChamferBox(0, -0.06, -0.3, 0.03, 0.088, 0.036, 0.005, -0.06, 0, 0);
+  poly.addChamferBox(0, -0.04, 0.04, 0.068, 0.042, 0.16, 0.006);
+  steel.addChamferBox(0.036, 0.068, -0.08, 0.016, 0.028, 0.16, 0.003);
+  // Telescopic Rangefinder Anti-Armor Optic (Centered at Y = 0.082 for ScopeOpticOverlay alignment)
+  steel.addChamferBox(-0.022, 0.058, -0.05, 0.018, 0.042, 0.065, 0.003);
+  steel.addCylinder(0, 0.082, -0.05, 0.018, 0.018, 0.135, 18, 'z', 0.82);
+  glass.addCylinder(0, 0.082, -0.115, 0.015, 0.015, 0.002, 16, 'z');
+  reticle.addCylinder(0, 0.082, -0.112, 0.0014, 0.0014, 0.001, 10, 'z');
+
+  // Breech 84mm HEAT Rocket Round (hidden on fire, visible on load)
+  const round = new MeshPartBuilder();
+  const nose = new MeshPartBuilder();
+  round.addCylinder(0, 0.022, -0.43, 0.038, 0.038, 0.08, 20, 'z');
+  nose.addCylinder(0, 0.022, -0.495, 0.038, 0.012, 0.065, 20, 'z');
+
+  const trig = new MeshPartBuilder();
+  trig.addChamferBox(0, -0.028, -0.165, 0.006, 0.022, 0.008, 0.001, 0.2, 0, 0);
+
+  const magIdx = s.addNode('Magazine', [
+    { part: round, material: warheadMat },
+    { part: nose, material: m.brass },
+  ], { isRoot: false });
+  const trigIdx = s.addNode('Trigger', [{ part: trig, material: m.darkSteel }], { isRoot: false });
+  const muzzleIdx = s.addNode('Muzzle', [], { translation: [0, 0.022, -0.54], isRoot: false });
+  const adsIdx = s.addNode('ADS_Anchor', [], { translation: [0, 0.082, 0.14], isRoot: false });
+
+  s.addNode('Receiver', [
+    { part: tube, material: oliveTube },
+    { part: steel, material: m.darkSteel },
+    { part: poly, material: m.polymer },
+    { part: glass, material: m.opticGlass },
+    { part: reticle, material: m.reticleGlow },
+  ], { children: [magIdx, trigIdx, muzzleIdx, adsIdx] });
+
+  s.writeGlb(path.join(MODELS_DIR, 'carl_gustaf_at.glb'));
+}
+
 function buildSVDMarksman() {
   // Semi-Automatic SVD / Designated Marksman Sniper Rifle with PSO-1 Telescopic Optic
   const s = new GlbSceneBuilder();
@@ -2098,10 +2426,29 @@ function buildHumanSoldierRole(faction, role, outFile) {
       foreGear.addCylinder(0, -0.004, -0.185, 0.038, 0.038, 0.02, 14, 'z'); // Matte tactical wrist watch
     }
 
-    // Contoured tactical glove palm, knuckle armor & wrapped grip fingers
-    foreGlove.addChamferBox(0, -0.004, -0.236, 0.048, 0.042, 0.074, 0.013);
-    foreGear.addChamferBox(0, 0.016, -0.232, 0.044, 0.01, 0.022, 0.003);
-    foreGlove.addChamferBox(-side * 0.024, 0.008, -0.228, 0.018, 0.019, 0.04, 0.007, 0, side * 0.35, 0);
+    // Contoured tactical glove palm, hard carbon knuckle shell, articulated thumb + 4 curled fingers
+    foreGlove.addLoftedZ([
+      { x: 0, y: -0.002, z: -0.206, rx: 0.025, ry: 0.021 },
+      { x: 0, y: -0.003, z: -0.232, rx: 0.027, ry: 0.022 },
+      { x: 0, y: -0.004, z: -0.256, rx: 0.024, ry: 0.017 },
+    ], 12, true);
+    foreGear.addChamferBox(0, 0.015, -0.244, 0.046, 0.009, 0.018, 0.003); // Molded knuckle guard
+    foreGear.addChamferBox(0, 0.014, -0.208, 0.042, 0.008, 0.016, 0.002); // Wrist cinch strap
+    // Articulated thumb + 4 individually curled tactical fingers wrapping the rifle grip/forend
+    foreGlove.addLoftedZ([
+      { x: -side * 0.022, y: 0.006, z: -0.214, rx: 0.008, ry: 0.009 },
+      { x: -side * 0.028, y: 0.010, z: -0.234, rx: 0.0072, ry: 0.008 },
+      { x: -side * 0.026, y: 0.012, z: -0.252, rx: 0.0062, ry: 0.0065 },
+    ], 8, true);
+    for (let f = 0; f < 4; f++) {
+      const fx = (-0.016 + f * 0.0108) * (side > 0 ? 1 : -1);
+      const fScale = f === 1 ? 1.0 : f === 3 ? 0.8 : 0.92;
+      foreGlove.addLoftedZ([
+        { x: fx, y: -0.003, z: -0.254, rx: 0.0056, ry: 0.0058 },
+        { x: fx, y: -0.015, z: -0.268 - 0.004 * fScale, rx: 0.005, ry: 0.0052 },
+        { x: fx, y: -0.024, z: -0.258, rx: 0.0046, ry: 0.0048 },
+      ], 7, true);
+    }
 
     const forePrims = [
       { part: foreSleeve, material: uniformMat },
@@ -2214,14 +2561,17 @@ function buildHumanSoldierRole(faction, role, outFile) {
     shinPad.addChamferBox(0, -0.012, -0.07, 0.078, 0.098, 0.026, 0.01);
     shinPad.addCylinder(0, -0.012, 0, 0.075, 0.074, 0.024, 14, 'y');
 
-    // Realistic Sculpted Laced Jungle Combat Boot (Ankle shaft, sloped instep, contoured toe box & lugged sole)
+    // Realistic Sculpted Laced Jungle Combat Boot (Ankle shaft, lace gusset, heel counter, toe box & lugged sole)
     shinBoots.addLoftedLimb([
-      { x: 0, y: -0.31, z: 0, rx: 0.058, rz: 0.062 },
-      { x: 0, y: -0.42, z: -0.012, rx: 0.054, rz: 0.068 },
-      { x: 0, y: -0.492, z: -0.022, rx: 0.056, rz: 0.076 },
-    ], 14, true);
-    shinBoots.addChamferBox(0, -0.464, -0.058, 0.096, 0.066, 0.242, 0.024);
-    shinBoots.addChamferBox(0, -0.496, -0.058, 0.102, 0.024, 0.252, 0.007); // Lugged rubber sole
+      { x: 0, y: -0.31, z: 0, rx: 0.059, rz: 0.063 },
+      { x: 0, y: -0.37, z: -0.006, rx: 0.056, rz: 0.066 },
+      { x: 0, y: -0.43, z: -0.014, rx: 0.054, rz: 0.071 },
+      { x: 0, y: -0.492, z: -0.024, rx: 0.056, rz: 0.077 },
+    ], 16, true);
+    shinBoots.addChamferBox(0, -0.464, -0.058, 0.098, 0.066, 0.244, 0.025);
+    shinBoots.addChamferBox(0, -0.456, 0.042, 0.088, 0.068, 0.044, 0.012); // Reinforced heel counter
+    shinBoots.addChamferBox(0, -0.422, -0.072, 0.042, 0.042, 0.095, 0.008, 0.42, 0, 0); // Laced instep tongue
+    shinBoots.addChamferBox(0, -0.496, -0.058, 0.104, 0.025, 0.254, 0.007); // Heavy lugged rubber sole
 
     const shinIdx = s.addNode(
       side > 0 ? 'RightShin' : 'LeftShin',
@@ -2602,6 +2952,599 @@ function buildAPCVehicle() {
   s.writeGlb(path.join(MODELS_DIR, 'apc_vehicle.glb'));
 }
 
+function createRaptorWheelNode(s, nodeName, sideSign, matTire, matRim, matSteel, matFox) {
+  const tire = new MeshPartBuilder();
+  const rim = new MeshPartBuilder();
+  const steel = new MeshPartBuilder();
+  const caliper = new MeshPartBuilder();
+
+  // Outer knobby off-road 35" tire (radius = 0.44m, width = 0.34m centered at local origin)
+  tire.addCylinder(0, 0, 0, 0.44, 0.44, 0.34, 24, 'x');
+  tire.addCylinder(0, 0, 0, 0.452, 0.452, 0.28, 20, 'x'); // Shoulder tread belt
+  // Perimeter off-road lug blocks around tire circumference
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * Math.PI * 2;
+    const ly = Math.sin(a) * 0.435;
+    const lz = Math.cos(a) * 0.435;
+    tire.addChamferBox(sideSign * 0.11, ly, lz, 0.08, 0.045, 0.045, 0.006, -a, 0, 0);
+    tire.addChamferBox(-sideSign * 0.11, ly, lz, 0.08, 0.045, 0.045, 0.006, -a, 0, 0);
+  }
+  // Forged beadlock alloy barrel + 6 spokes + center hub cap
+  rim.addCylinder(sideSign * 0.04, 0, 0, 0.255, 0.255, 0.28, 18, 'x');
+  rim.addCylinder(sideSign * 0.15, 0, 0, 0.085, 0.085, 0.06, 12, 'x');
+  for (let sp = 0; sp < 6; sp++) {
+    const ang = (sp / 6) * Math.PI * 2;
+    rim.addChamferBox(
+      sideSign * 0.13,
+      Math.sin(ang) * 0.145,
+      Math.cos(ang) * 0.145,
+      0.036,
+      0.046,
+      0.19,
+      0.004,
+      -ang,
+      0,
+      0
+    );
+  }
+  // Brake disc rotor + Fox orange caliper inside hub
+  steel.addCylinder(-sideSign * 0.03, 0, 0, 0.195, 0.195, 0.045, 16, 'x');
+  caliper.addChamferBox(-sideSign * 0.03, 0.08, -0.14, 0.075, 0.11, 0.09, 0.01);
+
+  return s.addNode(
+    nodeName,
+    [
+      { part: tire, material: matTire },
+      { part: rim, material: matRim },
+      { part: steel, material: matSteel },
+      { part: caliper, material: matFox },
+    ],
+    { isRoot: false }
+  );
+}
+
+function createRaptorDoorNode(s, nodeName, hingeX, hingeY, hingeZ, sideSign, lengthZ, matPaint, matBlack, matGlass) {
+  const paint = new MeshPartBuilder();
+  const trim = new MeshPartBuilder();
+  const glass = new MeshPartBuilder();
+
+  // Door geometry runs from hinge (0, 0, 0) backward along +Z by `lengthZ`
+  const cz = lengthZ * 0.5;
+  const panelX = sideSign * -0.025;
+  paint.addChamferBox(panelX, -0.16, cz, 0.09, 0.64, lengthZ - 0.04, 0.018);
+  trim.addChamferBox(panelX + sideSign * 0.042, -0.34, cz, 0.03, 0.12, lengthZ - 0.06, 0.008); // Armor cladding
+  trim.addChamferBox(panelX + sideSign * 0.045, 0.05, lengthZ - 0.16, 0.035, 0.045, 0.14, 0.006); // Handle
+  // Window frame pillars + tinted window pane
+  trim.addChamferBox(panelX, 0.34, 0.03, 0.065, 0.44, 0.055, 0.008);
+  trim.addChamferBox(panelX, 0.34, lengthZ - 0.05, 0.065, 0.44, 0.06, 0.008);
+  trim.addChamferBox(panelX, 0.56, cz, 0.065, 0.05, lengthZ - 0.04, 0.008);
+  glass.addChamferBox(panelX, 0.34, cz, 0.028, 0.40, lengthZ - 0.13, 0.004);
+
+  return s.addNode(
+    nodeName,
+    [
+      { part: paint, material: matPaint },
+      { part: trim, material: matBlack },
+      { part: glass, material: matGlass },
+    ],
+    { isRoot: false, translation: [hingeX, hingeY, hingeZ] }
+  );
+}
+
+/**
+ * Generates an articulated Ford F-150 Raptor 4x4 Tactical Pickup Truck (.glb)
+ * Canonical orientation: -Z forward bumper, +X right side, +Y up.
+ * Wheelbase = 3.68m (front axle z=-1.84, rear axle z=+1.84), track width = 2.02m (x=±1.01), wheel radius = 0.44m.
+ */
+function buildFordRaptorVehicle() {
+  const s = new GlbSceneBuilder();
+  const paintMat = s.addMaterial('RaptorAvalanchePaint', [0.46, 0.48, 0.44, 1.0], 0.38, 0.34);
+  const trimMat = s.addMaterial('RaptorTrimBlack', [0.08, 0.085, 0.09, 1.0], 0.25, 0.74);
+  const steelMat = s.addMaterial('RaptorChassisSteel', [0.16, 0.17, 0.18, 1.0], 0.85, 0.42);
+  const foxMat = s.addMaterial('RaptorFoxOrange', [0.92, 0.36, 0.08, 1.0], 0.62, 0.35);
+  const rimMat = s.addMaterial('RaptorBronzeRim', [0.42, 0.33, 0.21, 1.0], 0.78, 0.32);
+  const tireMat = s.addMaterial('RaptorTireRubber', [0.07, 0.072, 0.075, 1.0], 0.04, 0.90);
+  const glassMat = s.addMaterial('RaptorGlassTint', [0.12, 0.22, 0.28, 0.58], 0.15, 0.06, [0, 0, 0], true);
+  const headlightMat = s.addMaterial('RaptorHeadlightLED', [1.0, 0.94, 0.80, 1.0], 0.1, 0.1, [1.8, 1.6, 1.2]);
+  const amberMat = s.addMaterial('RaptorAmberMarkerLED', [1.0, 0.52, 0.06, 1.0], 0.1, 0.12, [1.6, 0.72, 0.08]);
+  const tailMat = s.addMaterial('RaptorTaillightRed', [0.92, 0.08, 0.06, 1.0], 0.1, 0.15, [1.4, 0.08, 0.06]);
+
+  const paint = new MeshPartBuilder();
+  const trim = new MeshPartBuilder();
+  const steel = new MeshPartBuilder();
+  const fox = new MeshPartBuilder();
+  const glass = new MeshPartBuilder();
+  const head = new MeshPartBuilder();
+  const amber = new MeshPartBuilder();
+  const tail = new MeshPartBuilder();
+
+  // 1. High-Clearance Steel Ladder Chassis, Skidplate & Twin Axles
+  steel.addChamferBox(0, 0.52, 0.04, 1.24, 0.22, 5.18, 0.03);
+  steel.addChamferBox(0, 0.42, -1.84, 1.68, 0.14, 0.16, 0.02); // Front IFS subframe
+  steel.addChamferBox(0, 0.44, 1.84, 1.72, 0.18, 0.18, 0.03); // Rear axle tube + diff
+  steel.addChamferBox(0, 0.54, -2.52, 1.18, 0.08, 0.72, 0.02, 0.42, 0, 0); // Aluminum bash skidplate
+  // Tow hooks & dual exhaust tips
+  fox.addChamferBox(-0.42, 0.54, -2.86, 0.08, 0.07, 0.16, 0.01);
+  fox.addChamferBox(0.42, 0.54, -2.86, 0.08, 0.07, 0.16, 0.01);
+  steel.addCylinder(-0.56, 0.46, 2.78, 0.055, 0.06, 0.34, 12, 'z');
+  steel.addCylinder(0.56, 0.46, 2.78, 0.055, 0.06, 0.34, 12, 'z');
+
+  // 2. Visible Fox Off-Road Coilover Shocks inside all 4 wheel wells
+  for (const zAx of [-1.84, 1.84]) {
+    for (const side of [-1, 1]) {
+      fox.addCylinder(side * 0.76, 0.76, zAx, 0.052, 0.052, 0.46, 10, 'y');
+      steel.addCylinder(side * 0.76, 0.54, zAx, 0.032, 0.032, 0.24, 8, 'y');
+    }
+  }
+
+  // 3. Sculpted Hood, Flared Widebody Fenders, Signature Grille & Front Bumper (-Z nose)
+  paint.addChamferBox(0, 1.14, -2.02, 2.12, 0.44, 1.48, 0.09); // Main hood & upper fender mass
+  paint.addChamferBox(0, 1.38, -1.96, 1.16, 0.09, 1.12, 0.04); // Muscular hood bulge dome
+  trim.addChamferBox(0, 1.41, -1.86, 0.66, 0.06, 0.32, 0.015); // Hood extractor vent
+  // Wide flared wheel arches (front & rear fenders)
+  for (const side of [-1, 1]) {
+    // Front flare around z=-1.84
+    trim.addChamferBox(side * 1.10, 1.10, -1.84, 0.16, 0.14, 0.88, 0.03);
+    trim.addChamferBox(side * 1.10, 0.90, -2.30, 0.14, 0.36, 0.16, 0.02, -0.35, 0, 0);
+    trim.addChamferBox(side * 1.10, 0.90, -1.38, 0.14, 0.36, 0.16, 0.02, 0.35, 0, 0);
+    // Rear flare around z=+1.84
+    trim.addChamferBox(side * 1.10, 1.12, 1.84, 0.16, 0.14, 0.92, 0.03);
+    trim.addChamferBox(side * 1.10, 0.92, 1.36, 0.14, 0.36, 0.16, 0.02, -0.35, 0, 0);
+    trim.addChamferBox(side * 1.10, 0.92, 2.32, 0.14, 0.36, 0.16, 0.02, 0.35, 0, 0);
+    // Lower side rocker steps / rock sliders
+    trim.addChamferBox(side * 1.07, 0.56, -0.32, 0.22, 0.08, 1.86, 0.02);
+  }
+  // Aggressive front honeycomb grille, bullbar, & heavy off-road steel front bumper
+  trim.addChamferBox(0, 1.06, -2.76, 1.48, 0.42, 0.12, 0.02);
+  trim.addChamferBox(0, 0.72, -2.81, 2.22, 0.24, 0.28, 0.04);
+  steel.addChamferBox(0, 0.94, -2.91, 1.32, 0.07, 0.08, 0.015); // Front Baja brush bar
+  // Signature Raptor C-clamp LED headlights + 3 amber grille marker LEDs
+  head.addChamferBox(-0.88, 1.08, -2.79, 0.24, 0.18, 0.06, 0.01);
+  head.addChamferBox(0.88, 1.08, -2.79, 0.24, 0.18, 0.06, 0.01);
+  amber.addChamferBox(-0.96, 1.08, -2.80, 0.05, 0.24, 0.05, 0.008);
+  amber.addChamferBox(0.96, 1.08, -2.80, 0.05, 0.24, 0.05, 0.008);
+  for (const ax of [-0.22, 0, 0.22]) {
+    amber.addChamferBox(ax, 1.24, -2.82, 0.11, 0.045, 0.04, 0.006);
+  }
+
+  // 4. Crew-Cab Frame (Floor, Roof, Pillars, Windshield, Rear Window & Interior Seats)
+  paint.addChamferBox(0, 0.70, -0.34, 1.98, 0.16, 1.92, 0.03); // Cab floor tub
+  paint.addChamferBox(0, 1.84, -0.26, 1.94, 0.11, 1.72, 0.05); // Cab roof
+  // A-pillars & raked front windshield
+  paint.addChamferBox(-0.94, 1.50, -1.16, 0.11, 0.56, 0.14, 0.015, 0.44, 0, 0);
+  paint.addChamferBox(0.94, 1.50, -1.16, 0.11, 0.56, 0.14, 0.015, 0.44, 0, 0);
+  glass.addChamferBox(0, 1.52, -1.16, 1.76, 0.54, 0.04, 0.008, 0.44, 0, 0);
+  // C-pillars & tinted rear cab glass
+  paint.addChamferBox(-0.96, 1.50, 0.56, 0.14, 0.56, 0.18, 0.02);
+  paint.addChamferBox(0.96, 1.50, 0.56, 0.14, 0.56, 0.18, 0.02);
+  glass.addChamferBox(0, 1.50, 0.58, 1.66, 0.48, 0.04, 0.008);
+  // Dashboard + 4 tactical interior seats (so glass cab looks richly furnished!)
+  trim.addChamferBox(0, 1.12, -1.12, 1.78, 0.34, 0.42, 0.04);
+  for (const sx of [-0.48, 0.48]) {
+    for (const sz of [-0.58, 0.22]) {
+      trim.addChamferBox(sx, 0.86, sz, 0.48, 0.14, 0.48, 0.03);
+      trim.addChamferBox(sx, 1.18, sz + 0.18, 0.46, 0.56, 0.14, 0.03, -0.14, 0, 0);
+    }
+  }
+  // Wing mirrors + Roof tactical rack & LED light bar
+  trim.addChamferBox(-1.14, 1.28, -1.12, 0.18, 0.14, 0.12, 0.02);
+  trim.addChamferBox(1.14, 1.28, -1.12, 0.18, 0.14, 0.12, 0.02);
+  trim.addChamferBox(0, 1.94, -0.78, 1.48, 0.08, 0.12, 0.02);
+  head.addChamferBox(0, 1.94, -0.84, 1.38, 0.06, 0.04, 0.01);
+
+  // 5. Rear Pickup Cargo Bed, Bedliner, Tactical Rollbar & Tailgate (+Z rear)
+  paint.addChamferBox(-0.98, 1.08, 1.72, 0.22, 0.64, 2.16, 0.04); // Left bed wall
+  paint.addChamferBox(0.98, 1.08, 1.72, 0.22, 0.64, 2.16, 0.04);  // Right bed wall
+  trim.addChamferBox(0, 0.78, 1.72, 1.76, 0.14, 2.12, 0.02);      // Bed floor mat
+  paint.addChamferBox(0, 1.08, 2.74, 2.08, 0.64, 0.14, 0.03);     // Tailgate
+  trim.addChamferBox(0, 1.12, 2.82, 0.92, 0.18, 0.04, 0.01);      // Rear Raptor applique badge plate
+  trim.addChamferBox(0, 0.68, 2.80, 2.20, 0.22, 0.24, 0.03);      // Rear steel bumper
+  // Sport chase rollbar over cargo bed
+  trim.addChamferBox(-0.84, 1.62, 0.88, 0.09, 0.56, 0.09, 0.02);
+  trim.addChamferBox(0.84, 1.62, 0.88, 0.09, 0.56, 0.09, 0.02);
+  trim.addChamferBox(0, 1.88, 0.88, 1.76, 0.09, 0.12, 0.02);
+  trim.addChamferBox(-0.84, 1.48, 1.32, 0.08, 0.10, 0.98, 0.02, -0.45, 0, 0);
+  trim.addChamferBox(0.84, 1.48, 1.32, 0.08, 0.10, 0.98, 0.02, -0.45, 0, 0);
+  // Red LED Tail Lights
+  tail.addChamferBox(-0.98, 1.10, 2.80, 0.16, 0.34, 0.08, 0.01);
+  tail.addChamferBox(0.98, 1.10, 2.80, 0.16, 0.34, 0.08, 0.01);
+
+  // Assemble doors cleanly on hinge pivots
+  const doorFL = createRaptorDoorNode(s, 'Door_FL', -1.03, 1.06, -1.24, -1, 0.90, paintMat, trimMat, glassMat);
+  const doorFR = createRaptorDoorNode(s, 'Door_FR', 1.03, 1.06, -1.24, 1, 0.90, paintMat, trimMat, glassMat);
+  const doorRL = createRaptorDoorNode(s, 'Door_RL', -1.03, 1.06, -0.32, -1, 0.82, paintMat, trimMat, glassMat);
+  const doorRR = createRaptorDoorNode(s, 'Door_RR', 1.03, 1.06, -0.32, 1, 0.82, paintMat, trimMat, glassMat);
+
+  const chassisNode = s.addNode(
+    'Raptor_Chassis',
+    [
+      { part: paint, material: paintMat },
+      { part: trim, material: trimMat },
+      { part: steel, material: steelMat },
+      { part: fox, material: foxMat },
+      { part: glass, material: glassMat },
+      { part: head, material: headlightMat },
+      { part: amber, material: amberMat },
+      { part: tail, material: tailMat },
+    ],
+    { isRoot: false, children: [doorFL, doorFR, doorRL, doorRR] }
+  );
+
+  // Assemble articulated steering knuckles & 4 rotating 35" wheels matching FORD_RAPTOR_PHYSICS_CONFIG
+  const wheelFL = createRaptorWheelNode(s, 'Wheel_FL', -1, tireMat, rimMat, steelMat, foxMat);
+  const wheelFR = createRaptorWheelNode(s, 'Wheel_FR', 1, tireMat, rimMat, steelMat, foxMat);
+  const wheelRL = createRaptorWheelNode(s, 'Wheel_RL', -1, tireMat, rimMat, steelMat, foxMat);
+  const wheelRR = createRaptorWheelNode(s, 'Wheel_RR', 1, tireMat, rimMat, steelMat, foxMat);
+
+  // Override Wheel_RL/RR local translations (on rear axle) and wrap Front Wheels inside Steer knuckles
+  s.nodes[wheelRL].translation = [-1.01, 0.44, 1.84];
+  s.nodes[wheelRR].translation = [1.01, 0.44, 1.84];
+
+  const steerFL = s.addNode('Steer_FL', [], {
+    isRoot: false,
+    translation: [-1.01, 0.44, -1.84],
+    children: [wheelFL],
+  });
+  const steerFR = s.addNode('Steer_FR', [], {
+    isRoot: false,
+    translation: [1.01, 0.44, -1.84],
+    children: [wheelFR],
+  });
+
+  s.addNode('Raptor_Root', [], {
+    children: [chassisNode, steerFL, steerFR, wheelRL, wheelRR],
+  });
+  s.writeGlb(path.join(MODELS_DIR, 'ford_raptor.glb'));
+}
+
+function createMilitaryTruckWheelNode(s, nodeName, sideSign, matTire, matOlive, matSteel) {
+  const tire = new MeshPartBuilder();
+  const rim = new MeshPartBuilder();
+  const steel = new MeshPartBuilder();
+
+  // Heavy-duty 6x6 Mud-Terrain Military Tire (radius = 0.54m, width = 0.36m)
+  tire.addCylinder(0, 0, 0, 0.535, 0.535, 0.36, 24, 'x');
+  tire.addCylinder(0, 0, 0, 0.546, 0.546, 0.28, 22, 'x');
+  for (let i = 0; i < 18; i++) {
+    const a = (i / 18) * Math.PI * 2;
+    const ly = Math.sin(a) * 0.532;
+    const lz = Math.cos(a) * 0.532;
+    tire.addChamferBox(sideSign * 0.11, ly, lz, 0.09, 0.055, 0.055, 0.008, -a, 0, 0);
+    tire.addChamferBox(-sideSign * 0.11, ly, lz, 0.09, 0.055, 0.055, 0.008, -a, 0, 0);
+  }
+  // Olive-drab heavy stamped 8-lug wheel dish & central planetary reduction hub
+  rim.addCylinder(sideSign * 0.04, 0, 0, 0.305, 0.305, 0.32, 18, 'x');
+  steel.addCylinder(sideSign * 0.16, 0, 0, 0.115, 0.115, 0.10, 12, 'x');
+  for (let sp = 0; sp < 8; sp++) {
+    const ang = (sp / 8) * Math.PI * 2;
+    steel.addCylinder(
+      sideSign * 0.175,
+      Math.sin(ang) * 0.19,
+      Math.cos(ang) * 0.19,
+      0.018,
+      0.018,
+      0.04,
+      8,
+      'x'
+    );
+  }
+  // Inner heavy drum brake housing
+  steel.addCylinder(-sideSign * 0.05, 0, 0, 0.24, 0.24, 0.09, 16, 'x');
+
+  return s.addNode(
+    nodeName,
+    [
+      { part: tire, material: matTire },
+      { part: rim, material: matOlive },
+      { part: steel, material: matSteel },
+    ],
+    { isRoot: false }
+  );
+}
+
+function createMilitaryTruckDoorNode(
+  s,
+  nodeName,
+  glassName,
+  hingeX,
+  hingeY,
+  hingeZ,
+  sideSign,
+  lengthZ,
+  matOlive,
+  matDarkSteel,
+  matInsignia,
+  matGlass
+) {
+  const paint = new MeshPartBuilder();
+  const trim = new MeshPartBuilder();
+  const badge = new MeshPartBuilder();
+  const glass = new MeshPartBuilder();
+
+  const cz = lengthZ * 0.5;
+  const px = sideSign * -0.025;
+  paint.addChamferBox(px, -0.08, cz, 0.095, 0.78, lengthZ - 0.04, 0.018);
+  trim.addChamferBox(px + sideSign * 0.045, 0.08, lengthZ - 0.14, 0.04, 0.05, 0.15, 0.008); // Handle
+  trim.addChamferBox(px + sideSign * 0.04, -0.34, cz, 0.04, 0.12, lengthZ - 0.08, 0.01); // Rib guard
+  // Myanmar Army stencil star emblem plate on armored cab door
+  badge.addChamferBox(px + sideSign * 0.052, 0.02, cz - 0.04, 0.014, 0.18, 0.18, 0.005);
+
+  // Upper armored window frame + side mirror arm attached cleanly to door A-frame
+  paint.addChamferBox(px, 0.48, 0.04, 0.075, 0.54, 0.065, 0.01);
+  paint.addChamferBox(px, 0.48, lengthZ - 0.04, 0.075, 0.54, 0.07, 0.01);
+  paint.addChamferBox(px, 0.74, cz, 0.075, 0.065, lengthZ - 0.04, 0.01);
+  trim.addChamferBox(px + sideSign * 0.16, 0.44, 0.06, 0.24, 0.032, 0.032, 0.005); // Mirror arm
+  trim.addChamferBox(px + sideSign * 0.27, 0.42, 0.05, 0.05, 0.28, 0.14, 0.012);  // Side mirror housing
+
+  glass.addChamferBox(px, 0.48, cz, 0.026, 0.48, lengthZ - 0.14, 0.004);
+
+  const glassNode = s.addNode(glassName, [{ part: glass, material: matGlass }], { isRoot: false });
+
+  return s.addNode(
+    nodeName,
+    [
+      { part: paint, material: matOlive },
+      { part: trim, material: matDarkSteel },
+      { part: badge, material: matInsignia },
+    ],
+    { isRoot: false, translation: [hingeX, hingeY, hingeZ], children: [glassNode] }
+  );
+}
+
+/**
+ * Generates an articulated Myanmar Army 6x6 Military Cargo & Troop Transport Truck (.glb).
+ * Canonical orientation: -Z forward bumper, +X right side, +Y up.
+ * 3 Axles: Front Steer (-2.18m), Mid Tandem (+0.96m), Rear Tandem (+2.18m); track 2.28m (x=±1.14m); radius 0.54m.
+ */
+function buildMilitaryTruckVehicle() {
+  const s = new GlbSceneBuilder();
+  const oliveMat = s.addMaterial('TruckOliveMilitary', [0.21, 0.27, 0.16, 1.0], 0.26, 0.66);
+  const oliveDarkMat = s.addMaterial('TruckOliveDarkTrim', [0.14, 0.18, 0.11, 1.0], 0.34, 0.68);
+  const canvasMat = s.addMaterial('TruckCanvasKhaki', [0.35, 0.33, 0.22, 1.0], 0.04, 0.90);
+  const woodBenchMat = s.addMaterial('TruckBenchTimber', [0.32, 0.23, 0.14, 1.0], 0.08, 0.84);
+  const steelMat = s.addMaterial('TruckChassisSteel', [0.10, 0.11, 0.12, 1.0], 0.82, 0.46);
+  const tireMat = s.addMaterial('TruckMudTireRubber', [0.07, 0.072, 0.075, 1.0], 0.04, 0.92);
+  const glassMat = s.addMaterial('TruckArmoredGlass', [0.14, 0.24, 0.29, 0.56], 0.16, 0.08, [0, 0, 0], true);
+  const seatMat = s.addMaterial('TruckSeatVinyl', [0.18, 0.17, 0.15, 1.0], 0.08, 0.80);
+  const insigniaMat = s.addMaterial('TruckArmyInsigniaGold', [0.76, 0.64, 0.24, 1.0], 0.35, 0.45);
+  const headlightMat = s.addMaterial('TruckHeadlightLED', [1.0, 0.93, 0.78, 1.0], 0.1, 0.1, [1.5, 1.38, 1.0]);
+  const taillightMat = s.addMaterial('TruckTaillightRed', [0.92, 0.08, 0.06, 1.0], 0.1, 0.14, [1.1, 0.06, 0.04]);
+
+  const paint = new MeshPartBuilder();
+  const darkPaint = new MeshPartBuilder();
+  const steel = new MeshPartBuilder();
+  const seat = new MeshPartBuilder();
+  const wood = new MeshPartBuilder();
+  const insignia = new MeshPartBuilder();
+  const windshieldGlass = new MeshPartBuilder();
+  const rearGlass = new MeshPartBuilder();
+  const headlights = new MeshPartBuilder();
+  const taillights = new MeshPartBuilder();
+
+  // 1. Heavy 6x6 Steel Ladder Frame, Axles, Leaf Springs, Fuel Tanks & Mudflaps
+  steel.addChamferBox(-0.46, 0.82, -0.02, 0.16, 0.22, 6.24, 0.02); // Left rail
+  steel.addChamferBox(0.46, 0.82, -0.02, 0.16, 0.22, 6.24, 0.02);  // Right rail
+  for (const cz of [-2.8, -1.6, -0.4, 0.9, 2.2, 3.05]) {
+    steel.addChamferBox(0, 0.82, cz, 0.96, 0.16, 0.14, 0.015);     // Crossmembers
+  }
+  for (const axZ of [-2.18, 0.96, 2.18]) {
+    steel.addCylinder(0, 0.54, axZ, 0.085, 0.085, 2.12, 12, 'x');  // Solid axle housing
+    steel.addEllipsoid(0, 0.54, axZ, 0.20, 0.20, 0.20, 10, 10);    // Differential pumpkin
+  }
+  // Dual side diesel fuel tanks & battery box beneath bed rails
+  steel.addChamferBox(-0.88, 0.74, -0.62, 0.36, 0.38, 0.96, 0.04);
+  steel.addChamferBox(0.88, 0.74, -0.62, 0.36, 0.38, 0.96, 0.04);
+  // Vertical diesel exhaust stack behind cab right side
+  steel.addCylinder(1.08, 1.85, -1.04, 0.058, 0.058, 1.92, 12, 'y');
+  steel.addCylinder(1.08, 2.82, -1.02, 0.058, 0.048, 0.18, 10, 'x');
+  // Heavy front steel winch bumper, brush guard bullbar & tow hooks
+  steel.addChamferBox(0, 0.74, -3.26, 2.38, 0.30, 0.26, 0.03);
+  steel.addChamferBox(0, 1.18, -3.28, 1.56, 0.42, 0.08, 0.015);
+  steel.addChamferBox(-0.56, 0.74, -3.40, 0.08, 0.08, 0.14, 0.01);
+  steel.addChamferBox(0.56, 0.74, -3.40, 0.08, 0.08, 0.14, 0.01);
+  // Rear mudflaps behind tandem rear wheels + rear bumper underride bar
+  steel.addChamferBox(-1.14, 0.62, 2.86, 0.42, 0.46, 0.04, 0.008);
+  steel.addChamferBox(1.14, 0.62, 2.86, 0.42, 0.46, 0.04, 0.008);
+  steel.addChamferBox(0, 0.68, 3.16, 2.34, 0.22, 0.18, 0.02);
+
+  // 2. Sculpted Forward Engine Hood, Louvered Grille, Flared Fenders & Dual Headlights
+  paint.addChamferBox(0, 1.38, -2.68, 1.76, 0.56, 1.04, 0.09);     // Armored engine hood
+  darkPaint.addChamferBox(0, 1.32, -3.20, 1.48, 0.44, 0.08, 0.02); // Radiator grille slats
+  for (const side of [-1, 1]) {
+    paint.addChamferBox(side * 1.10, 1.24, -2.38, 0.34, 0.18, 1.42, 0.04); // Front fenders
+    paint.addChamferBox(side * 1.12, 1.02, -3.02, 0.32, 0.24, 0.22, 0.03); // Headlight pods
+    steel.addChamferBox(side * 1.04, 0.68, -1.68, 0.22, 0.06, 0.64, 0.01); // Cab boarding stirrup step
+  }
+  // Dual Headlights & Roof Blackout Marker Lights
+  headlights.addCylinder(-0.98, 1.02, -3.14, 0.11, 0.11, 0.06, 14, 'z');
+  headlights.addCylinder(0.98, 1.02, -3.14, 0.11, 0.11, 0.06, 14, 'z');
+  // Red Taillights / Brake Lights mounted in rear bumper frame
+  taillights.addChamferBox(-0.98, 0.72, 3.22, 0.22, 0.12, 0.05, 0.01);
+  taillights.addChamferBox(0.98, 0.72, 3.22, 0.22, 0.12, 0.05, 0.01);
+
+  // 3. Detailed Military Crew Cab (Floor, Pillars, Roof, Interior Seats & Dashboard)
+  paint.addChamferBox(0, 1.02, -1.78, 2.26, 0.16, 1.32, 0.03);     // Cab floor pan
+  paint.addChamferBox(0, 2.46, -1.72, 2.24, 0.12, 1.34, 0.05);     // Cab armored roof + overhang
+  paint.addChamferBox(0, 2.48, -2.42, 2.18, 0.06, 0.22, 0.02, 0.24, 0, 0); // Sun visor brow
+  darkPaint.addChamferBox(0.28, 2.54, -1.64, 0.56, 0.08, 0.56, 0.02);      // Roof observation hatch
+  // Back wall + A/B pillars framing windshield & rear cab window
+  paint.addChamferBox(0, 1.56, -1.16, 2.24, 0.96, 0.12, 0.02);
+  paint.addChamferBox(-1.02, 2.08, -1.16, 0.22, 0.68, 0.12, 0.02);
+  paint.addChamferBox(1.02, 2.08, -1.16, 0.22, 0.68, 0.12, 0.02);
+  paint.addChamferBox(-1.08, 2.06, -2.14, 0.12, 0.74, 0.14, 0.02, 0.22, 0, 0); // Left A-pillar
+  paint.addChamferBox(1.08, 2.06, -2.14, 0.12, 0.74, 0.14, 0.02, 0.22, 0, 0);  // Right A-pillar
+  paint.addChamferBox(0, 2.06, -2.16, 0.08, 0.72, 0.12, 0.01, 0.22, 0, 0);     // Split-windshield center mullion
+
+  // Interior Cab Furniture: Dashboard, Steering Column & 2 Olive Vinyl Cab Seats
+  seat.addChamferBox(0, 1.52, -2.14, 1.98, 0.36, 0.34, 0.03);
+  steel.addCylinder(-0.56, 1.66, -2.12, 0.20, 0.20, 0.04, 14, 'z'); // Steering wheel
+  for (const sx of [-0.56, 0.56]) {
+    seat.addChamferBox(sx, 1.24, -1.78, 0.54, 0.16, 0.52, 0.03);
+    seat.addChamferBox(sx, 1.64, -1.52, 0.52, 0.64, 0.14, 0.03, -0.1, 0, 0);
+  }
+  // Separately targetable Glass meshes for Glass Damage & Shattering
+  windshieldGlass.addChamferBox(0, 2.08, -2.14, 1.98, 0.64, 0.04, 0.008, 0.22, 0, 0);
+  rearGlass.addChamferBox(0, 2.12, -1.16, 1.58, 0.44, 0.04, 0.008);
+
+  // 4. Rear Troop Transport Cargo Bed (Steel Walls, Ribbed Floor, Headboard & Wooden Troop Benches)
+  paint.addChamferBox(0, 0.98, 1.06, 2.46, 0.14, 4.18, 0.03);       // Heavy steel cargo floor
+  paint.addChamferBox(0, 1.56, -0.98, 2.44, 1.04, 0.12, 0.03);      // Forward cargo bulkhead
+  paint.addChamferBox(-1.18, 1.46, 1.06, 0.12, 0.92, 4.16, 0.03);   // Left cargo bed wall
+  paint.addChamferBox(1.18, 1.46, 1.06, 0.12, 0.92, 4.16, 0.03);    // Right cargo bed wall
+  // Vertical exterior stiffener ribs + side tie-down cleats
+  for (let rz = -0.7; rz <= 2.85; rz += 0.7) {
+    darkPaint.addChamferBox(-1.26, 1.46, rz, 0.06, 0.88, 0.12, 0.01);
+    darkPaint.addChamferBox(1.26, 1.46, rz, 0.06, 0.88, 0.12, 0.01);
+  }
+  // Dual longitudinal wooden/olive troop benches inside rear bed (seat capacity = 6 troops)
+  for (const bx of [-0.88, 0.88]) {
+    wood.addChamferBox(bx, 1.32, 1.04, 0.42, 0.08, 3.68, 0.02);
+    wood.addChamferBox(bx + (bx < 0 ? -0.18 : 0.18), 1.66, 1.04, 0.06, 0.24, 3.68, 0.015);
+    steel.addChamferBox(bx, 1.14, -0.32, 0.34, 0.28, 0.06, 0.01);
+    steel.addChamferBox(bx, 1.14, 1.04, 0.34, 0.28, 0.06, 0.01);
+    steel.addChamferBox(bx, 1.14, 2.42, 0.34, 0.28, 0.06, 0.01);
+  }
+  insignia.addChamferBox(0, 1.88, -1.04, 0.42, 0.16, 0.03, 0.008);  // Front bed tactical marking
+
+  // 5. Optional Canvas Canopy + Steel Support Bows (separately named `Truck_Canopy` node)
+  const canopyCanvas = new MeshPartBuilder();
+  const canopyHoops = new MeshPartBuilder();
+  for (const bz of [-0.90, 0.10, 1.10, 2.10, 3.06]) {
+    canopyHoops.addChamferBox(-1.17, 2.38, bz, 0.06, 0.96, 0.06, 0.01);
+    canopyHoops.addChamferBox(1.17, 2.38, bz, 0.06, 0.96, 0.06, 0.01);
+    canopyHoops.addChamferBox(0, 2.86, bz, 2.34, 0.06, 0.06, 0.01);
+  }
+  canopyCanvas.addChamferBox(0, 2.86, 1.08, 2.40, 0.12, 4.10, 0.06);    // Canvas roof crown
+  canopyCanvas.addChamferBox(-1.19, 2.34, 1.08, 0.07, 0.94, 4.08, 0.04); // Canvas left curtain
+  canopyCanvas.addChamferBox(1.19, 2.34, 1.08, 0.07, 0.94, 4.08, 0.04);  // Canvas right curtain
+  canopyCanvas.addChamferBox(0, 2.36, -0.94, 2.34, 0.92, 0.07, 0.04);    // Canvas front bulkhead flap
+  canopyCanvas.addChamferBox(0, 2.74, 3.12, 2.32, 0.22, 0.08, 0.02);     // Rolled-up rear entrance flap
+
+  const canopyNode = s.addNode(
+    'Truck_Canopy',
+    [
+      { part: canopyCanvas, material: canvasMat },
+      { part: canopyHoops, material: oliveDarkMat },
+    ],
+    { isRoot: false }
+  );
+
+  // 6. Hinged Rear Tailgate (pivots at y=0.98, z=+3.16 downward when opening)
+  const tailgatePaint = new MeshPartBuilder();
+  const tailgateTrim = new MeshPartBuilder();
+  const tailgateBadge = new MeshPartBuilder();
+  tailgatePaint.addChamferBox(0, 0.44, 0, 2.36, 0.88, 0.10, 0.025);
+  tailgateTrim.addChamferBox(-0.68, 0.44, 0.06, 0.08, 0.78, 0.04, 0.008);
+  tailgateTrim.addChamferBox(0.68, 0.44, 0.06, 0.08, 0.78, 0.04, 0.008);
+  tailgateBadge.addChamferBox(0, 0.50, 0.06, 0.48, 0.20, 0.02, 0.006);
+  const tailgateNode = s.addNode(
+    'Tailgate',
+    [
+      { part: tailgatePaint, material: oliveMat },
+      { part: tailgateTrim, material: steelMat },
+      { part: tailgateBadge, material: insigniaMat },
+    ],
+    { isRoot: false, translation: [0, 0.98, 3.16] }
+  );
+
+  // 7. Articulated Cab Doors (with Mirrors & Door Glass)
+  const doorFL = createMilitaryTruckDoorNode(
+    s,
+    'Door_FL',
+    'Glass_Door_FL',
+    -1.13,
+    1.56,
+    -2.20,
+    -1,
+    1.00,
+    oliveMat,
+    steelMat,
+    insigniaMat,
+    glassMat
+  );
+  const doorFR = createMilitaryTruckDoorNode(
+    s,
+    'Door_FR',
+    'Glass_Door_FR',
+    1.13,
+    1.56,
+    -2.20,
+    1,
+    1.00,
+    oliveMat,
+    steelMat,
+    insigniaMat,
+    glassMat
+  );
+
+  const windshieldNode = s.addNode('Glass_Windshield', [{ part: windshieldGlass, material: glassMat }], {
+    isRoot: false,
+  });
+  const rearGlassNode = s.addNode('Glass_RearCab', [{ part: rearGlass, material: glassMat }], {
+    isRoot: false,
+  });
+  const headlightNode = s.addNode('Truck_Headlights', [{ part: headlights, material: headlightMat }], {
+    isRoot: false,
+  });
+  const taillightNode = s.addNode('Truck_Taillights', [{ part: taillights, material: taillightMat }], {
+    isRoot: false,
+  });
+
+  const chassisNode = s.addNode(
+    'Truck_Chassis',
+    [
+      { part: paint, material: oliveMat },
+      { part: darkPaint, material: oliveDarkMat },
+      { part: steel, material: steelMat },
+      { part: seat, material: seatMat },
+      { part: wood, material: woodBenchMat },
+      { part: insignia, material: insigniaMat },
+    ],
+    {
+      isRoot: false,
+      children: [
+        doorFL,
+        doorFR,
+        tailgateNode,
+        canopyNode,
+        windshieldNode,
+        rearGlassNode,
+        headlightNode,
+        taillightNode,
+      ],
+    }
+  );
+
+  // 8. Articulated 6x6 Wheels & Front Steering Knuckles
+  const wheelFL = createMilitaryTruckWheelNode(s, 'Wheel_FL', -1, tireMat, oliveMat, steelMat);
+  const wheelFR = createMilitaryTruckWheelNode(s, 'Wheel_FR', 1, tireMat, oliveMat, steelMat);
+  const wheelML = createMilitaryTruckWheelNode(s, 'Wheel_ML', -1, tireMat, oliveMat, steelMat);
+  const wheelMR = createMilitaryTruckWheelNode(s, 'Wheel_MR', 1, tireMat, oliveMat, steelMat);
+  const wheelRL = createMilitaryTruckWheelNode(s, 'Wheel_RL', -1, tireMat, oliveMat, steelMat);
+  const wheelRR = createMilitaryTruckWheelNode(s, 'Wheel_RR', 1, tireMat, oliveMat, steelMat);
+
+  s.nodes[wheelML].translation = [-1.14, 0.54, 0.96];
+  s.nodes[wheelMR].translation = [1.14, 0.54, 0.96];
+  s.nodes[wheelRL].translation = [-1.14, 0.54, 2.18];
+  s.nodes[wheelRR].translation = [1.14, 0.54, 2.18];
+
+  const steerFL = s.addNode('Steer_FL', [], {
+    isRoot: false,
+    translation: [-1.14, 0.54, -2.18],
+    children: [wheelFL],
+  });
+  const steerFR = s.addNode('Steer_FR', [], {
+    isRoot: false,
+    translation: [1.14, 0.54, -2.18],
+    children: [wheelFR],
+  });
+
+  s.addNode('Truck_Root', [], {
+    children: [chassisNode, steerFL, steerFR, wheelML, wheelMR, wheelRL, wheelRR],
+  });
+  s.writeGlb(path.join(MODELS_DIR, 'military_truck.glb'));
+}
+
 function buildProps() {
   // 1. Corrugated Shipping Container (2.44m x 2.59m x 6.06m)
   {
@@ -2712,44 +3655,7 @@ function buildProps() {
     s.writeGlb(path.join(MODELS_DIR, 'sandbag_bunker.glb'));
   }
 
-  // 6. 6x6 Olive Military Troop Transport Truck (2.55m wide x 2.95m tall x 6.4m long)
-  {
-    const s = new GlbSceneBuilder();
-    const olive = s.addMaterial('TruckOlivePaint', [0.21, 0.27, 0.17, 1.0], 0.32, 0.62);
-    const canvas = s.addMaterial('TroopCanopyKhaki', [0.36, 0.33, 0.24, 1.0], 0.05, 0.88);
-    const steel = s.addMaterial('TruckChassisSteel', [0.11, 0.12, 0.13, 1.0], 0.78, 0.45);
-    const tire = s.addMaterial('TruckRubber', [0.07, 0.075, 0.08, 1.0], 0.05, 0.9);
-    const glass = s.addMaterial('Windshield', [0.15, 0.28, 0.34, 0.55], 0.2, 0.08, [0, 0, 0], true);
-
-    const pBody = new MeshPartBuilder();
-    const pCanopy = new MeshPartBuilder();
-    const pSteel = new MeshPartBuilder();
-    const pTire = new MeshPartBuilder();
-    const pGlass = new MeshPartBuilder();
-
-    pSteel.addChamferBox(0, 0.82, 0, 2.25, 0.36, 6.2, 0.04);             // Chassis frame
-    pBody.addChamferBox(0, 1.65, -2.05, 2.38, 1.45, 1.95, 0.1);          // Cab
-    pBody.addChamferBox(0, 1.25, -2.85, 2.28, 0.78, 0.85, 0.08);         // Engine hood
-    pGlass.addChamferBox(0, 1.95, -3.02, 2.05, 0.58, 0.06, 0.01, -0.18, 0, 0); // Windshield
-    pBody.addChamferBox(0, 1.32, 1.05, 2.48, 0.72, 3.95, 0.05);          // Rear troop bed sides
-    pCanopy.addChamferBox(0, 2.25, 1.05, 2.44, 1.28, 3.9, 0.28);         // Arched canvas canopy
-
-    for (const zOff of [-2.15, 0.85, 2.15]) {
-      for (const side of [-1, 1]) {
-        pTire.addCylinder(side * 1.18, 0.54, zOff, 0.54, 0.54, 0.38, 18, 'x');
-        pSteel.addCylinder(side * 1.21, 0.54, zOff, 0.26, 0.26, 0.41, 12, 'x');
-      }
-    }
-
-    s.addNode('MilitaryTruck', [
-      { part: pBody, material: olive },
-      { part: pCanopy, material: canvas },
-      { part: pSteel, material: steel },
-      { part: pTire, material: tire },
-      { part: pGlass, material: glass },
-    ]);
-    s.writeGlb(path.join(MODELS_DIR, 'military_truck.glb'));
-  }
+  // 6. 6x6 Olive Military Troop Transport Truck is built by buildMilitaryTruckVehicle() above.
 
   // 7. Realistic Multi-Limb Buttress-Rooted Dipterocarp Rainforest Tree & Arching Pinnate Coconut Palm
   {
@@ -2798,21 +3704,29 @@ function buildProps() {
       vines.addCylinder(bx * 1.45, by - 0.85, bz * 1.45, 0.022, 0.015, 2.1, 6, 'y');
     }
 
-    // Web-optimized lush multi-tiered rainforest canopy clusters (smooth normals, ~40% lighter vertex load)
-    cDeep.addEllipsoid(0, 5.35, 0, 2.95, 1.25, 2.85, 9, 12);
-    cDeep.addEllipsoid(-1.85, 4.92, 1.0, 1.95, 1.04, 1.85, 8, 11);
-    cDeep.addEllipsoid(1.88, 5.08, -0.92, 1.98, 1.08, 1.88, 8, 11);
-    cDeep.addEllipsoid(0.35, 5.05, 1.82, 1.72, 0.96, 1.65, 8, 10);
+    // Irregular layered foliage bough ellipsoids + angled crossed leaf sprays breaking up round crown contours
+    cDeep.addEllipsoid(0, 5.35, 0, 2.95, 1.18, 2.85, 9, 12);
+    cDeep.addEllipsoid(-1.85, 4.92, 1.0, 1.95, 1.02, 1.85, 8, 11);
+    cDeep.addEllipsoid(1.88, 5.08, -0.92, 1.98, 1.04, 1.88, 8, 11);
+    cDeep.addEllipsoid(0.35, 5.05, 1.82, 1.72, 0.92, 1.65, 8, 10);
 
-    cMid.addEllipsoid(-1.02, 5.95, -1.42, 2.15, 1.2, 2.02, 9, 12);
-    cMid.addEllipsoid(1.12, 5.88, 1.38, 2.08, 1.18, 1.96, 9, 12);
-    cMid.addEllipsoid(-1.68, 5.72, -0.18, 1.78, 1.08, 1.74, 8, 11);
-    cMid.addEllipsoid(1.62, 5.82, 0.25, 1.74, 1.05, 1.7, 8, 11);
+    cMid.addEllipsoid(-1.02, 5.95, -1.42, 2.15, 1.15, 2.02, 9, 12);
+    cMid.addEllipsoid(1.12, 5.88, 1.38, 2.08, 1.14, 1.96, 9, 12);
+    cMid.addEllipsoid(-1.68, 5.72, -0.18, 1.78, 1.04, 1.74, 8, 11);
+    cMid.addEllipsoid(1.62, 5.82, 0.25, 1.74, 1.02, 1.7, 8, 11);
 
-    cSun.addEllipsoid(0.15, 6.95, 0.1, 2.32, 1.26, 2.22, 9, 12);
-    cSun.addEllipsoid(-1.0, 6.58, 0.78, 1.68, 1.0, 1.6, 8, 11);
-    cSun.addEllipsoid(1.15, 6.64, -0.68, 1.72, 1.02, 1.64, 8, 11);
-    cSun.addEllipsoid(-0.22, 6.62, -1.15, 1.55, 0.94, 1.48, 8, 10);
+    cSun.addEllipsoid(0.15, 6.95, 0.1, 2.32, 1.22, 2.22, 9, 12);
+    cSun.addEllipsoid(-1.0, 6.58, 0.78, 1.68, 0.96, 1.6, 8, 11);
+    cSun.addEllipsoid(1.15, 6.64, -0.68, 1.72, 0.98, 1.64, 8, 11);
+    cSun.addEllipsoid(-0.22, 6.62, -1.15, 1.55, 0.9, 1.48, 8, 10);
+
+    for (let lf = 0; lf < 14; lf++) {
+      const a = (lf / 14) * Math.PI * 2;
+      const r = 2.4 + (lf % 3) * 0.45;
+      const ly = 5.4 + (lf % 4) * 0.45;
+      const target = lf % 3 === 0 ? cSun : cMid;
+      target.addChamferBox(Math.cos(a) * r, ly, Math.sin(a) * r, 1.35, 0.14, 0.95, 0.04, -0.25, a, 0.18);
+    }
 
     s.addNode('JungleTree', [
       { part: trunk, material: barkMat },
@@ -3236,28 +4150,68 @@ function buildProps() {
     s.writeGlb(path.join(MODELS_DIR, 'wooden_bridge.glb'));
   }
 
-  // 10. Military Camp Guard Watchtower (4.2m x 4.2m base, 8.2m tall) & Pitched Command Tent
+  // 10. Detailed Military Camp Guard Watchtower (diagonal X-bracing, climbing ladder, sandbag parapet & pitched corrugated roof)
   {
     const s = new GlbSceneBuilder();
-    const timber = s.addMaterial('TowerTimber', [0.31, 0.22, 0.14, 1.0], 0.05, 0.85);
-    const zinc = s.addMaterial('TowerZincRoof', [0.34, 0.37, 0.38, 1.0], 0.58, 0.45);
+    const timber = s.addMaterial('TowerTimber', [0.31, 0.22, 0.14, 1.0], 0.05, 0.86);
+    const zinc = s.addMaterial('TowerZincRoof', [0.34, 0.37, 0.38, 1.0], 0.56, 0.46);
+    const bags = s.addMaterial('TowerSandbags', [0.52, 0.45, 0.31, 1.0], 0.03, 0.92);
     const frame = new MeshPartBuilder();
     const roof = new MeshPartBuilder();
+    const sandbags = new MeshPartBuilder();
 
-    for (const sx of [-1.8, 1.8]) {
-      for (const sz of [-1.8, 1.8]) {
-        frame.addCylinder(sx, 3.8, sz, 0.15, 0.13, 7.6, 10, 'y');
+    const addTowerStrut = (p0, p1, thick) => {
+      const dx = p1[0] - p0[0], dy = p1[1] - p0[1], dz = p1[2] - p0[2];
+      const len = Math.hypot(dx, dy, dz);
+      const rotZ = Math.atan2(dy, Math.hypot(dx, dz));
+      const rotY = -Math.atan2(dz, dx);
+      frame.addChamferBox((p0[0] + p1[0]) * 0.5, (p0[1] + p1[1]) * 0.5, (p0[2] + p1[2]) * 0.5, len, thick, thick, 0.008, 0, rotY, rotZ);
+    };
+
+    for (const sx of [-1.82, 1.82]) {
+      for (const sz of [-1.82, 1.82]) {
+        frame.addCylinder(sx, 3.85, sz, 0.16, 0.13, 7.7, 10, 'y');
       }
     }
-    frame.addChamferBox(0, 4.6, 0, 4.1, 0.22, 4.1, 0.02); // Sniper deck at y=4.6m
-    frame.addChamferBox(0, 5.25, -1.95, 4.1, 1.1, 0.18, 0.02);
-    frame.addChamferBox(-1.95, 5.25, 0, 0.18, 1.1, 4.1, 0.02);
-    frame.addChamferBox(1.95, 5.25, 0, 0.18, 1.1, 4.1, 0.02);
-    roof.addChamferBox(0, 7.75, 0, 4.6, 0.2, 4.6, 0.03);
+    // Two tiers of structural horizontal girts & diagonal X-bracing
+    for (const tierY of [1.45, 3.05]) {
+      frame.addChamferBox(0, tierY, -1.82, 3.68, 0.12, 0.12, 0.01);
+      frame.addChamferBox(0, tierY, 1.82, 3.68, 0.12, 0.12, 0.01);
+      frame.addChamferBox(-1.82, tierY, 0, 0.12, 0.12, 3.68, 0.01);
+      frame.addChamferBox(1.82, tierY, 0, 0.12, 0.12, 3.68, 0.01);
+    }
+    addTowerStrut([-1.82, 0.25, -1.82], [1.82, 2.95, -1.82], 0.1);
+    addTowerStrut([1.82, 0.25, -1.82], [-1.82, 2.95, -1.82], 0.1);
+    addTowerStrut([-1.82, 0.25, 1.82], [1.82, 2.95, 1.82], 0.1);
+    addTowerStrut([1.82, 0.25, 1.82], [-1.82, 2.95, 1.82], 0.1);
+    // Rear climbing ladder up to platform hatch
+    frame.addCylinder(-0.34, 2.35, 1.94, 0.045, 0.045, 4.7, 8, 'y');
+    frame.addCylinder(0.34, 2.35, 1.94, 0.045, 0.045, 4.7, 8, 'y');
+    for (let r = 0.45; r <= 4.35; r += 0.44) {
+      frame.addCylinder(0, r, 1.94, 0.025, 0.025, 0.68, 6, 'x');
+    }
+
+    frame.addChamferBox(0, 4.6, 0, 4.2, 0.22, 4.2, 0.02); // Sniper deck at y=4.6m
+    frame.addChamferBox(0, 5.25, -1.96, 4.15, 1.12, 0.16, 0.02);
+    frame.addChamferBox(-1.96, 5.25, 0, 0.16, 1.12, 4.15, 0.02);
+    frame.addChamferBox(1.96, 5.25, 0, 0.16, 1.12, 4.15, 0.02);
+    frame.addChamferBox(0, 5.25, 1.96, 2.8, 1.05, 0.16, 0.02);
+    // Perimeter sandbag gun-rest parapet along forward 3 faces
+    for (let i = -3; i <= 3; i++) {
+      sandbags.addEllipsoid(i * 0.54, 5.88, -1.92, 0.28, 0.12, 0.19, 6, 9);
+      sandbags.addEllipsoid(-1.92, 5.88, i * 0.54, 0.19, 0.12, 0.28, 6, 9);
+      sandbags.addEllipsoid(1.92, 5.88, i * 0.54, 0.19, 0.12, 0.28, 6, 9);
+    }
+
+    // Overhanging pitched corrugated gable roof + standing seam ribs + ridge cap
+    roof.addChamferBox(-1.28, 7.62, 0, 2.85, 0.12, 4.85, 0.02, 0, 0, 0.34);
+    roof.addChamferBox(1.28, 7.62, 0, 2.85, 0.12, 4.85, 0.02, 0, 0, -0.34);
+    frame.addChamferBox(0, 8.12, 0, 0.24, 0.16, 4.95, 0.02);
 
     s.addNode('Watchtower', [
       { part: frame, material: timber },
       { part: roof, material: zinc },
+      { part: sandbags, material: bags },
     ]);
     s.writeGlb(path.join(MODELS_DIR, 'watchtower.glb'));
   }
@@ -3265,18 +4219,35 @@ function buildProps() {
   {
     const s = new GlbSceneBuilder();
     const canvas = s.addMaterial('MilitaryTentOlive', [0.22, 0.29, 0.19, 1.0], 0.04, 0.9);
-    const poleMat = s.addMaterial('TentPoles', [0.25, 0.22, 0.18, 1.0], 0.25, 0.7);
+    const canvasTrim = s.addMaterial('MilitaryTentTrim', [0.16, 0.21, 0.14, 1.0], 0.04, 0.92);
+    const poleMat = s.addMaterial('TentPoles', [0.28, 0.24, 0.18, 1.0], 0.22, 0.72);
     const tent = new MeshPartBuilder();
+    const trim = new MeshPartBuilder();
     const poles = new MeshPartBuilder();
 
-    tent.addChamferBox(0, 1.05, 0, 4.8, 2.1, 7.4, 0.04);
-    tent.addChamferBox(-1.3, 2.55, 0, 2.8, 0.16, 7.6, 0.02, 0, 0, 0.46);
-    tent.addChamferBox(1.3, 2.55, 0, 2.8, 0.16, 7.6, 0.02, 0, 0, -0.46);
-    poles.addCylinder(0, 1.55, -3.75, 0.06, 0.06, 3.1, 8, 'y');
-    poles.addCylinder(0, 1.55, 3.75, 0.06, 0.06, 3.1, 8, 'y');
+    // Main canvas walls + peaked gable ends + sloped pitched roof + seam tension ribs
+    tent.addChamferBox(0, 1.05, 0, 4.8, 2.1, 7.4, 0.05);
+    tent.addChamferBox(-1.32, 2.58, 0, 2.86, 0.15, 7.65, 0.03, 0, 0, 0.44);
+    tent.addChamferBox(1.32, 2.58, 0, 2.86, 0.15, 7.65, 0.03, 0, 0, -0.44);
+    tent.addChamferBox(0, 2.38, -3.65, 3.2, 0.62, 0.12, 0.02);
+    tent.addChamferBox(0, 2.75, -3.65, 1.6, 0.42, 0.12, 0.02);
+    tent.addChamferBox(0, 2.38, 3.65, 3.2, 0.62, 0.12, 0.02);
+    tent.addChamferBox(0, 2.75, 3.65, 1.6, 0.42, 0.12, 0.02);
+    // Exterior canvas roof seam ribs + rolled-up entrance flap accents
+    for (let z = -3.0; z <= 3.0; z += 1.5) {
+      trim.addChamferBox(-1.32, 2.66, z, 2.8, 0.06, 0.09, 0.01, 0, 0, 0.44);
+      trim.addChamferBox(1.32, 2.66, z, 2.8, 0.06, 0.09, 0.01, 0, 0, -0.44);
+    }
+    trim.addCylinder(-0.88, 1.85, 3.74, 0.11, 0.11, 1.9, 10, 'y'); // Rolled entryway flap L
+    trim.addCylinder(0.88, 1.85, 3.74, 0.11, 0.11, 1.9, 10, 'y');  // Rolled entryway flap R
+    poles.addCylinder(0, 1.62, -3.76, 0.055, 0.055, 3.24, 8, 'y');
+    poles.addCylinder(0, 1.62, 3.76, 0.055, 0.055, 3.24, 8, 'y');
+    poles.addCylinder(-2.42, 1.04, 3.68, 0.04, 0.04, 2.08, 8, 'y');
+    poles.addCylinder(2.42, 1.04, 3.68, 0.04, 0.04, 2.08, 8, 'y');
 
     s.addNode('MilitaryTent', [
       { part: tent, material: canvas },
+      { part: trim, material: canvasTrim },
       { part: poles, material: poleMat },
     ]);
     s.writeGlb(path.join(MODELS_DIR, 'military_tent.glb'));
@@ -3485,16 +4456,18 @@ function fbmTile(u, v, basePeriod, octaves, seed) {
   return sum / norm;
 }
 
-function generatePbrTextureSet(name, size, sampler, normalStrength = 2.6) {
+function generatePbrTextureSet(name, size, sampler, normalStrength = 2.6, aoStrength = 0.72) {
   const albedo = Buffer.alloc(size * size * 3);
   const rough = Buffer.alloc(size * size * 3);
+  const aoBuf = Buffer.alloc(size * size * 3);
   const heightMap = new Float32Array(size * size);
+  const explicitAo = new Float32Array(size * size);
 
   for (let y = 0; y < size; y++) {
     const v = y / size;
     for (let x = 0; x < size; x++) {
       const u = x / size;
-      const { r, g, b, roughness, height } = sampler(u, v);
+      const { r, g, b, roughness, height, ao } = sampler(u, v);
       const idx = (y * size + x) * 3;
       albedo[idx] = Math.max(0, Math.min(255, Math.round(r * 255)));
       albedo[idx + 1] = Math.max(0, Math.min(255, Math.round(g * 255)));
@@ -3504,12 +4477,17 @@ function generatePbrTextureSet(name, size, sampler, normalStrength = 2.6) {
       rough[idx + 1] = rv;
       rough[idx + 2] = rv;
       heightMap[y * size + x] = height;
+      explicitAo[y * size + x] = ao !== undefined ? ao : 1.0;
     }
   }
 
-  // Compute Tangent-Space Normal Map via Sobel filter on tileable heightMap
+  // Compute Tangent-Space Normal Map & Horizon Cavity AO Map on tileable heightMap
   const normal = Buffer.alloc(size * size * 3);
   const hAt = (x, y) => heightMap[((y + size) % size) * size + ((x + size) % size)];
+  const sampleOffsets = [
+    [-1, 0], [1, 0], [0, -1], [0, 1],
+    [-3, -3], [3, -3], [-3, 3], [3, 3],
+  ];
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
       const dx =
@@ -3527,16 +4505,32 @@ function generatePbrTextureSet(name, size, sampler, normalStrength = 2.6) {
       normal[idx] = Math.round((nx * 0.5 + 0.5) * 255);
       normal[idx + 1] = Math.round((ny * 0.5 + 0.5) * 255);
       normal[idx + 2] = Math.round((nz * 0.5 + 0.5) * 255);
+
+      const hCenter = hAt(x, y);
+      let occ = 0;
+      for (let i = 0; i < sampleOffsets.length; i++) {
+        const diff = hAt(x + sampleOffsets[i][0], y + sampleOffsets[i][1]) - hCenter;
+        if (diff > 0) occ += Math.min(0.32, diff * 1.45);
+      }
+      const aoVal = Math.max(
+        0.28,
+        Math.min(1.0, (1.0 - (occ / sampleOffsets.length) * aoStrength * 2.4) * explicitAo[y * size + x])
+      );
+      const aoByte = Math.round(aoVal * 255);
+      aoBuf[idx] = aoByte;
+      aoBuf[idx + 1] = aoByte;
+      aoBuf[idx + 2] = aoByte;
     }
   }
 
   writeRgbPng(path.join(TEXTURES_DIR, `${name}_albedo.png`), size, size, albedo);
   writeRgbPng(path.join(TEXTURES_DIR, `${name}_normal.png`), size, size, normal);
   writeRgbPng(path.join(TEXTURES_DIR, `${name}_roughness.png`), size, size, rough);
+  writeRgbPng(path.join(TEXTURES_DIR, `${name}_ao.png`), size, size, aoBuf);
 }
 
 function buildAllPbrTextures() {
-  const S = 256;
+  const S = 512;
   // 1. Smooth Realistic Wet Urban Asphalt (fine aggregate, subtle normal bump, zero lava-rock look!)
   generatePbrTextureSet('asphalt', S, (u, v) => {
     const grain = fbmTile(u, v, 64, 3, 101);
@@ -4040,19 +5034,25 @@ function buildRgbaBulletAndBlastDecals() {
   }
 }
 
-console.log('[AssetCompiler] Compiling 13 GLB weapons, 8 multi-joint human soldier roles & Myanmar forest props...');
+console.log('[AssetCompiler] Compiling 20 GLB weapons, 11 multi-joint human soldier roles & Myanmar forest props...');
 buildM4A1();
 buildMA1Carbine();
 buildAK47Kalashnikov();
+buildType81Rifle();
+buildSCARHBattleRifle();
 buildM249SAW();
 buildPKMMachineGun();
 buildMP7();
+buildVectorKrissSMG();
 buildAWMSniper();
 buildSVDMarksman();
 buildM1014Shotgun();
+buildSPAS12Shotgun();
 buildUSP45Pistol();
 buildGlock19Pistol();
+buildDesertEaglePistol();
 buildRPG7LauncherAndRocket();
+buildCarlGustafAT();
 buildM79GrenadeLauncher();
 buildTacticalBomberDroneAssets();
 
@@ -4072,6 +5072,8 @@ buildHumanSoldierRole('EAO', 'RIFLEMAN', 'eao_soldier.glb');
 
 buildFirstPersonHumanArms();
 buildAPCVehicle();
+buildFordRaptorVehicle();
+buildMilitaryTruckVehicle();
 buildProps();
 /**
  * Generates Crisp Woven-Ripstop Myanmar National Flag (Yellow-Green-Red + Centered 5-Pointed White Star)

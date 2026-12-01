@@ -98,7 +98,7 @@ describe('Phase 1: Shared Deterministic Core & PostgreSQL Schema/Repositories', 
     expect(teamSpawns.filter((s) => s.team === 'TATMADAW')).toHaveLength(6);
     expect(teamSpawns.filter((s) => s.team === 'EAO')).toHaveLength(6);
 
-    expect(ALL_SHARED_WEAPON_IDS).toHaveLength(14);
+    expect(ALL_SHARED_WEAPON_IDS).toHaveLength(20);
     for (const id of ALL_SHARED_WEAPON_IDS) {
       expect(SHARED_WEAPON_SPECS[id].id).toBe(id);
       expect(SHARED_WEAPON_SPECS[id].damage).toBeGreaterThan(0);

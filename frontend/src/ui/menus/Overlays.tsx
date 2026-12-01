@@ -96,8 +96,100 @@ export const GameOverlays: React.FC = () => {
         </Card>
       )}
 
-      {/* TACTICAL MISSION COMPLETE SCREEN */}
-      {hud.screen === 'MISSION_COMPLETE' && debrief && (
+      {/* TACTICAL MISSION COMPLETE SCREEN (CAMPAIGN & OPEN WORLD) */}
+      {hud.screen === 'MISSION_COMPLETE' && hud.mode === 'OPEN_WORLD' && hud.openWorldMission?.outcome && (
+        <Card variant="strong" size="lg" className="w-full max-w-2xl space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-surface-border pb-3">
+            <div>
+              <div className="font-mono text-xs text-success inline-flex items-center gap-1.5 font-myanmar">
+                <Award className="w-4 h-4" />{' '}
+                {tText('OPEN-WORLD OPERATION ACCOMPLISHED', 'နယ်မြေ စစ်ဆင်ရေး အောင်မြင်စွာ ပြီးမြောက်သည်', lang)}
+              </div>
+              <h2 className="font-display text-2xl sm:text-3xl uppercase tracking-wider text-text-primary mt-0.5 font-myanmar">
+                {hud.openWorldMission.outcome.codeName} //{' '}
+                {tText(hud.openWorldMission.outcome.title, hud.openWorldMission.outcome.titleMm, lang)}
+              </h2>
+            </div>
+            <Badge variant="success" size="sm">
+              COMPLETED
+            </Badge>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 p-3 rounded-sm bg-surface-muted border border-surface-border font-mono text-xs">
+            <div>
+              <div className="text-2xs text-text-muted">DURATION</div>
+              <div className="text-base text-text-primary font-bold">
+                {formatDuration(hud.openWorldMission.outcome.durationSec)}
+              </div>
+            </div>
+            <div>
+              <div className="text-2xs text-text-muted">HOSTILES DOWN</div>
+              <div className="text-base text-text-primary font-bold">
+                {hud.openWorldMission.outcome.kills} ({hud.openWorldMission.outcome.headshots} HS)
+              </div>
+            </div>
+            <div>
+              <div className="text-2xs text-text-muted">VEHICLES DESTROYED</div>
+              <div className="text-base text-ally font-bold">
+                {hud.openWorldMission.outcome.vehiclesDestroyed}
+              </div>
+            </div>
+            <div>
+              <div className="text-2xs text-text-muted">REWARDS EARNED</div>
+              <div className="text-base text-accent font-bold">
+                +{hud.openWorldMission.outcome.xpAwarded} XP • +{hud.openWorldMission.outcome.creditsAwarded} CR
+              </div>
+            </div>
+          </div>
+
+          {hud.openWorldMission.outcome.newlyUnlockedRegions.length > 0 && (
+            <div className="p-3 rounded-sm bg-ally-muted border border-ally flex items-center justify-between">
+              <div className="inline-flex items-center gap-2 font-mono text-xs text-ally">
+                <Star className="w-4 h-4" />
+                <span>
+                  NEW REGION UNLOCKED:{' '}
+                  <strong>{hud.openWorldMission.outcome.newlyUnlockedRegions.join(', ')}</strong>
+                </span>
+              </div>
+              <Badge variant="ally">UNLOCKED</Badge>
+            </div>
+          )}
+
+          <div className="flex flex-wrap justify-end gap-2.5 pt-2">
+            <Button
+              variant="secondary"
+              size="md"
+              onClick={() => gameEngineSingleton.returnToMainMenu()}
+            >
+              WORLD MAP / HQ
+            </Button>
+            <Button
+              variant="secondary"
+              size="md"
+              onClick={() => gameEngineSingleton.restartOpenWorldMission()}
+            >
+              <RotateCcw className="w-4 h-4" /> REPLAY
+            </Button>
+            {hud.openWorldMission.outcome.nextMissionId && (
+              <Button
+                variant="primary"
+                size="md"
+                onClick={() => {
+                  const nextId = hud.openWorldMission!.outcome!.nextMissionId!;
+                  gameEngineSingleton.startOpenWorldMission(
+                    nextId,
+                    hud.openWorldMission!.outcome!.difficulty
+                  );
+                }}
+              >
+                <Play className="w-4 h-4" /> DEPLOY NEXT MISSION
+              </Button>
+            )}
+          </div>
+        </Card>
+      )}
+
+      {hud.screen === 'MISSION_COMPLETE' && debrief && hud.mode !== 'OPEN_WORLD' && (
         <Card variant="strong" size="lg" className="w-full max-w-2xl space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-surface-border pb-3">
             <div>
@@ -296,7 +388,11 @@ export const GameOverlays: React.FC = () => {
             <Button
               variant="primary"
               size="md"
-              onClick={() => gameEngineSingleton.restartCampaignMission()}
+              onClick={() =>
+                hud.mode === 'OPEN_WORLD'
+                  ? gameEngineSingleton.restartOpenWorldMission()
+                  : gameEngineSingleton.restartCampaignMission()
+              }
             >
               <RotateCcw className="w-4 h-4" />{' '}
               {tText('RESTART MISSION', 'ပြန်လည်တိုက်ပွဲဝင်မည်', lang)}

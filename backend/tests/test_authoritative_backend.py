@@ -279,10 +279,16 @@ async def test_campaign_mission_progression_and_unlock_enforcement() -> None:
         token = str(auth["access_token"])
         headers = {"Authorization": f"Bearer {token}"}
 
-        # 1. Fresh operator ONLY has op_01_river_outpost unlocked
+        # 1. Fresh operator has op_01 plus Frontline Special Ops (op_07..op_10) unlocked, while op_02..op_06 stay locked
         p0 = await client.get("/api/v1/missions/progress", headers=headers)
         assert p0.status_code == 200
-        assert p0.json()["unlocked_missions"] == ["op_01_river_outpost"]
+        assert p0.json()["unlocked_missions"] == [
+            "op_01_river_outpost",
+            "op_07_valley_ambush",
+            "op_08_village_civilian_rescue",
+            "op_09_hilltop_assault",
+            "op_10_town_capture",
+        ]
         assert p0.json()["completed_missions"] == []
 
         # 2. Attempting to complete locked Mission 2 out-of-order MUST be rejected (403 Forbidden)
@@ -387,3 +393,52 @@ async def test_railway_server_config_and_healthcheck() -> None:
         non_api = await client.get("/health")
         assert "manifest-src 'self'" in non_api.headers.get("content-security-policy", "")
         assert "worker-src 'self'" in non_api.headers.get("content-security-policy", "")
+
+
+@pytest.mark.asyncio
+async def test_new_weapons_and_myanmar_conflict_missions_unlock() -> None:
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        auth = await _register(client, "frontline1")
+        token = str(auth["access_token"])
+        headers = {"Authorization": f"Bearer {token}"}
+
+        # Verify OP-07..OP-10 are immediately unlocked in campaign progress
+        prog = await client.get("/api/v1/missions/progress", headers=headers)
+        assert prog.status_code == 200
+        unlocked = prog.json()["unlocked_missions"]
+        for mid in (
+            "op_07_valley_ambush",
+            "op_08_village_civilian_rescue",
+            "op_09_hilltop_assault",
+            "op_10_town_capture",
+        ):
+            assert mid in unlocked
+
+        # Unlock FN SCAR-H (450 CR) out of 1200 CR starter balance -> 750 CR remaining
+        unlock_res = await client.post(
+            "/api/v1/progression/unlock-weapon",
+            json={"weapon_id": "scar_h_battle"},
+            headers={**headers, "Idempotency-Key": str(uuid.uuid4())},
+        )
+        assert unlock_res.status_code == 200
+        assert unlock_res.json()["credits"] == 750
+        assert "scar_h_battle" in unlock_res.json()["unlocked_weapons"]
+
+        # Complete OP-10 Town Capture Siege
+        c_res = await client.post(
+            "/api/v1/missions/complete",
+            json={
+                "mission_id": "op_10_town_capture",
+                "difficulty": "ELITE",
+                "duration_sec": 310.0,
+                "kills": 16,
+                "headshots": 5,
+                "optional_completed": True,
+                "squad_survived_ratio": 1.0,
+            },
+            headers={**headers, "Idempotency-Key": str(uuid.uuid4())},
+        )
+        assert c_res.status_code == 200
+        assert c_res.json()["rating"] == "S"
+        assert c_res.json()["credits_awarded"] > 900

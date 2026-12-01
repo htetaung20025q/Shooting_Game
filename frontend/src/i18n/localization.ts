@@ -52,6 +52,14 @@ export function formatMissionTypeLabel(type: MissionType, lang: LanguageMode): s
       return tText('CONVOY ESCORT', 'လုံခြုံရေး လိုက်ပါပို့ဆောင်မှု', lang);
     case 'SURVIVAL':
       return tText('LAST STAND SURVIVAL', 'နောက်ဆုံးခံစစ်', lang);
+    case 'CONVOY_AMBUSH':
+      return tText('VALLEY CONVOY AMBUSH', 'တောင်ကြား ချုံခိုတိုက်ပွဲ', lang);
+    case 'TOWN_CAPTURE':
+      return tText('TOWN LIBERATION SIEGE', 'မြို့သိမ်းတိုက်ပွဲ', lang);
+    case 'VIP_ASSASSINATION':
+      return tText('VIP MOTORCADE AMBUSH', 'VIP ယာဉ်တန်း ချုံခိုလုပ်ကြံမှု', lang);
+    case 'SNIPER_OVERWATCH':
+      return tText('SNIPER OVERWATCH', 'စနိုက်ပါ တာဝေးစစ်ဆင်ရေး', lang);
   }
 }
 

@@ -264,6 +264,7 @@ export const TacticalHud: React.FC = () => {
         {/* TOP-LEFT: Compact Mini-Map + Collapsible Mission & Allied Edge Clips */}
         <div className="flex flex-col items-start gap-1.5">
           <MinimapCanvas
+            mode={hud.mode}
             playerX={hud.playerX}
             playerZ={hud.playerZ}
             playerYaw={hud.playerYaw}
@@ -460,19 +461,38 @@ export const TacticalHud: React.FC = () => {
               </button>
 
               {alliedOpen && (
-                <div className="mt-1 w-60 bg-bg-primary/80 backdrop-blur-md border border-surface-border rounded-xs p-2 space-y-1.5 shadow-panel">
-                  <div className="flex flex-wrap gap-1 max-h-24 overflow-y-auto">
-                    {hud.squadRoles.map((m) => (
-                      <Badge key={m.id} variant={m.alive ? 'ally' : 'hostile'}>
-                        {shortRoleLabel(m.role)} {m.alive ? `${m.hpPct}%` : 'KIA'}
-                      </Badge>
-                    ))}
+                <div className="mt-1 w-64 bg-bg-primary/80 backdrop-blur-md border border-surface-border rounded-xs p-2 space-y-1.5 shadow-panel">
+                  <div className="flex flex-wrap gap-1 max-h-28 overflow-y-auto">
+                    {hud.squadRoles.map((m) => {
+                      const paxTag =
+                        m.passengerState === 'SEATED'
+                          ? 'IN VEH'
+                          : m.passengerState === 'BOARDING'
+                            ? 'BOARD'
+                            : m.passengerState === 'DISEMBARKING'
+                              ? 'EXIT'
+                              : `${m.hpPct}%`;
+                      return (
+                        <Badge
+                          key={m.id}
+                          variant={
+                            !m.alive
+                              ? 'hostile'
+                              : m.passengerState === 'BOARDING'
+                                ? 'accent'
+                                : 'ally'
+                          }
+                        >
+                          {shortRoleLabel(m.role)} {m.alive ? paxTag : 'KIA'}
+                        </Badge>
+                      );
+                    })}
                   </div>
-                  {mHud && (
+                  {(mHud || hud.mode === 'OPEN_WORLD') && (
                     <div className="pt-1 border-t border-surface-border font-mono text-[10px] text-text-secondary font-myanmar">
                       {tCompact(
-                        '[G] FOLLOW • [H] HOLD • [J] REGROUP',
-                        '[G] လိုက်ပါ • [H] နေရာယူ • [J] ပြန်စုဖွဲ့',
+                        '[G] FOLLOW • [H] HOLD • [J] REGROUP • [T] BOARD/EXIT',
+                        '[G] လိုက်ပါ • [H] နေရာယူ • [J] ပြန်စုဖွဲ့ • [T] ကားတက်/ဆင်း',
                         lang
                       )}
                     </div>
@@ -522,6 +542,22 @@ export const TacticalHud: React.FC = () => {
               <span className="inline-flex items-center gap-1.5 text-text-primary font-bold">
                 <span className={`w-2 h-2 rounded-full ${alertDotClass(mHud.alertState)}`} />
                 <span>{formatClock(mHud.remainingTimeSec)}</span>
+              </span>
+            ) : hud.openWorldMission ? (
+              <span className="inline-flex items-center gap-2 font-bold text-text-primary">
+                <span className="text-accent text-[10px]">{hud.openWorldMission.codeName}</span>
+                <span>ENM {hud.openWorldMission.enemiesAlive}</span>
+                {hud.openWorldMission.convoyTotal > 0 && (
+                  <span className="text-hostile">CONV {hud.openWorldMission.convoyAlive}</span>
+                )}
+                {hud.openWorldMission.needsCapture && (
+                  <span className="text-ally">CAP {hud.openWorldMission.captureProgressPct}%</span>
+                )}
+                {hud.openWorldMission.canRescueNow && (
+                  <span className="text-success animate-pulse">
+                    [E] RESCUE {hud.openWorldMission.rescueProgressPct}%
+                  </span>
+                )}
               </span>
             ) : hud.mode === 'PRACTICE_RANGE' ? (
               <span className="text-text-primary">
@@ -817,13 +853,93 @@ export const TacticalHud: React.FC = () => {
           </div>
         </div>
 
+        {hud.vehicleCover && hud.vehicleCover.status !== 'NONE' && !hud.activeVehicle && hud.screen === 'IN_GAME' && (
+          <div
+            className={`backdrop-blur-md border px-3 py-1.5 rounded-xs font-mono text-xs font-bold shadow-panel flex items-center gap-2 ${
+              hud.vehicleCover.status === 'SOLID'
+                ? 'bg-success/20 border-success text-success'
+                : hud.vehicleCover.status === 'PARTIAL'
+                  ? 'bg-accent-muted border-accent text-accent'
+                  : 'bg-ally-muted border-ally text-ally'
+            }`}
+          >
+            <Shield className="w-3.5 h-3.5 shrink-0" />
+            <span>
+              {hud.vehicleCover.status === 'SOLID'
+                ? `SOLID VEHICLE COVER (-${hud.vehicleCover.mitigationPct}% DMG)`
+                : hud.vehicleCover.status === 'PARTIAL'
+                  ? `PARTIAL VEHICLE COVER (-${hud.vehicleCover.mitigationPct}% DMG)`
+                  : `WINDSHIELD GLASS COVER (-${hud.vehicleCover.mitigationPct}% DMG)`}
+            </span>
+          </div>
+        )}
+
+        {hud.nearbyVehiclePrompt && !hud.activeVehicle && hud.screen === 'IN_GAME' && (
+          <div className="bg-accent-muted backdrop-blur-md border border-accent px-3 py-1.5 rounded-xs font-mono text-xs font-bold text-accent shadow-panel">
+            {hud.nearbyVehiclePrompt}
+          </div>
+        )}
+
         {!hud.pointerLocked && hud.screen === 'IN_GAME' && (
           <div className="bg-bg-primary/65 backdrop-blur-md border border-accent/45 px-3 py-1 rounded-xs font-mono text-[11px] text-accent">
             CLICK TO AIM • [O] MISSION • [U] ALLIED • [M] MAP
           </div>
         )}
 
-        {/* Sleek Compact Gun & Ammo Cluster */}
+        {hud.activeVehicle ? (
+          <div className="bg-bg-primary/75 backdrop-blur-md border border-accent/55 rounded-xs px-3 py-2.5 w-72 shadow-panel space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="font-display text-sm uppercase tracking-wider text-text-primary truncate leading-tight">
+                  {hud.activeVehicle.displayName}
+                </div>
+                <div className="text-[10px] font-mono text-text-muted leading-none mt-0.5 flex items-center gap-1.5">
+                  <span className="text-ally font-bold">{hud.activeVehicle.faction ?? 'UNIT'}</span>
+                  <span>• {hud.activeVehicle.surface} • {hud.activeVehicle.occupiedSeats}/{hud.activeVehicle.totalSeats} SEATS</span>
+                </div>
+                {(hud.activeVehicle.convoyCount ?? 1) > 1 && (
+                  <div className="text-[10px] font-mono text-success font-bold leading-none mt-1">
+                    CONVOY: {hud.activeVehicle.convoyCount} VEHICLES •{' '}
+                    {hud.activeVehicle.convoySeatedAllies ?? hud.activeVehicle.occupiedSeats}/
+                    {hud.activeVehicle.convoyTotalAllies ?? hud.activeVehicle.totalSeats} ALLIES
+                  </div>
+                )}
+              </div>
+              <Badge variant="accent" size="sm">
+                {hud.activeVehicle.gear}
+              </Badge>
+            </div>
+
+            <div className="flex items-baseline justify-between border-t border-surface-border pt-1.5">
+              <div className="font-mono leading-none">
+                <span className="text-3xl font-bold text-text-primary">
+                  {hud.activeVehicle.speedKmh}
+                </span>
+                <span className="text-xs text-text-muted ml-1">KM/H</span>
+              </div>
+              <div className="text-right font-mono text-[10px] text-text-muted">
+                <div>RPM {hud.activeVehicle.rpmPct}% • ARMOR {hud.activeVehicle.hp}/{hud.activeVehicle.maxHp}</div>
+                <div>
+                  TIRES {hud.activeVehicle.intactTires ?? 4}/{hud.activeVehicle.totalTires ?? 4} •{' '}
+                  {hud.activeVehicle.glassIntact === false ? 'GLASS SHATTERED' : 'GLASS OK'}
+                </div>
+              </div>
+            </div>
+
+            <ProgressBar
+              value={hud.activeVehicle.hp}
+              max={hud.activeVehicle.maxHp}
+              variant={hud.activeVehicle.hp < hud.activeVehicle.maxHp * 0.35 ? 'hostile' : 'success'}
+              size="sm"
+            />
+
+            <div className="flex items-center justify-between text-[10px] font-mono text-text-secondary pt-0.5">
+              <span>[V] CAM: {hud.activeVehicle.cameraMode} • [T] SQUAD</span>
+              <span>[SPACE] BRAKE • [E] EXIT</span>
+            </div>
+          </div>
+        ) : (
+        /* Sleek Compact Gun & Ammo Cluster */
         <div className="bg-bg-primary/65 backdrop-blur-md border border-surface-border rounded-xs px-3 py-2 w-64 shadow-panel">
           <div className="flex items-center justify-between gap-2 mb-1">
             <div className="min-w-0">
@@ -909,6 +1025,7 @@ export const TacticalHud: React.FC = () => {
             </div>
           )}
         </div>
+        )}
         </div>
       )}
 

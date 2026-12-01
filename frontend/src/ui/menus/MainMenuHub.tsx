@@ -17,6 +17,7 @@ import {
   Users,
 } from 'lucide-react';
 import { gameEngineSingleton } from '../../engine/GameEngine';
+import { QUALITY_PROFILES } from '../../engine/core/QualityManager';
 import { missionUiController } from '../../engine/mission/MissionUIController';
 import { ALL_WEAPON_IDS, WEAPON_REGISTRY } from '../../engine/weapons/WeaponRegistry';
 import { weaponStudioService } from '../../engine/renderer/WeaponStudioRenderer';
@@ -24,6 +25,7 @@ import { LANGUAGE_MODE_OPTIONS, tText } from '../../i18n/localization';
 import { usePwaInstall } from '../../services/usePwaInstall';
 import { lobbyStore, useHudTelemetry, useLobbyState } from '../../store/useGameStore';
 import { MissionBriefingPanel } from '../missions/MissionBriefingPanel';
+import { WorldMapPanel } from '../world/WorldMapPanel';
 import { PrivateMultiplayerPanel } from './PrivateMultiplayerPanel';
 import {
   Badge,
@@ -45,7 +47,14 @@ import type {
 } from '../../contracts/game.contracts';
 import type { LeaderboardEntryDto } from '../../services/apiClient';
 
-type MenuTab = 'CAMPAIGN' | 'DEPLOY' | 'ARMORY' | 'MULTIPLAYER' | 'LEADERBOARDS' | 'OPERATOR';
+type MenuTab =
+  | 'CAMPAIGN'
+  | 'WORLD_MAP'
+  | 'DEPLOY'
+  | 'ARMORY'
+  | 'MULTIPLAYER'
+  | 'LEADERBOARDS'
+  | 'OPERATOR';
 type ArmoryFilter =
   | 'ALL'
   | 'ASSAULT RIFLE'
@@ -104,10 +113,17 @@ const SOLO_MODES: ReadonlyArray<{ id: GameModeId; title: string; subtitle: strin
     badge: '20v20 PERMADEATH',
   },
   {
-    id: 'PRACTICE_RANGE',
-    title: 'JUNGLE LIVE-FIRE & 14-WEAPON / DRONE TEST RANGE',
+    id: 'OPEN_WORLD',
+    title: '7-REGION OPEN-WORLD RECON & DRIVE (FORD RAPTOR 4×4)',
     subtitle:
-      'Test all 14 weapons, Bomber Drone [X], RPG-7 & M79 vehicle explosions, and press [0] to cycle.',
+      'Explore all 7 interconnected Southeast Asian regions across 1080m × 1080m terrain driving the Ford F-150 Raptor 4×4 with [E] enter/exit and [V] camera toggle.',
+    badge: '1080M • 7 REGIONS • FORD RAPTOR',
+  },
+  {
+    id: 'PRACTICE_RANGE',
+    title: 'JUNGLE LIVE-FIRE & 20-WEAPON / DRONE TEST RANGE',
+    subtitle:
+      'Test all 20 weapons, Bomber Drone [X], RPG-7 & Carl Gustaf vehicle explosions, and press [0] to cycle.',
     badge: 'LIVE FIRE',
   },
 ];
@@ -300,6 +316,31 @@ export const SettingsModal: React.FC<{
                 {preset}
               </Button>
             ))}
+          </div>
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded border border-border bg-surface-elevated px-3 py-1.5 font-mono text-[11px] text-text-muted">
+            <span>
+              SPEC: {QUALITY_PROFILES[draft.graphicsPreset].shadowsEnabled ? `SHADOWS ${QUALITY_PROFILES[draft.graphicsPreset].shadowMapSize}px` : 'SHADOWS OFF'} | AO {QUALITY_PROFILES[draft.graphicsPreset].aoStrength > 0 ? 'ON' : 'LOW'} | VEG {Math.round(QUALITY_PROFILES[draft.graphicsPreset].vegetationDensityMultiplier * 100)}%
+            </span>
+            <div className="flex items-center gap-3 text-text-secondary">
+              <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={draft.ambientOcclusion !== false}
+                  onChange={(e) => apply({ ambientOcclusion: e.target.checked })}
+                  className="accent-accent"
+                />
+                AO
+              </label>
+              <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={draft.weatherEffects !== false}
+                  onChange={(e) => apply({ weatherEffects: e.target.checked })}
+                  className="accent-accent"
+                />
+                RAIN/MIST
+              </label>
+            </div>
           </div>
         </div>
 
@@ -632,6 +673,11 @@ export const MainMenuHub: React.FC = () => {
                 icon: Flag,
               },
               {
+                id: 'WORLD_MAP',
+                label: lang === 'MM' ? 'ကမ္ဘာ့မြေပုံ' : 'WORLD MAP',
+                icon: Globe,
+              },
+              {
                 id: 'DEPLOY',
                 label: lang === 'MM' ? 'တိုက်ပွဲ' : 'SKIRMISH',
                 icon: Swords,
@@ -749,6 +795,16 @@ export const MainMenuHub: React.FC = () => {
           />
         )}
 
+        {activeTab === 'WORLD_MAP' && (
+          <WorldMapPanel
+            selectedFaction={selectedFaction}
+            onStageJourney={() => {
+              gameEngineSingleton.setPlayerFaction(selectedFaction);
+              gameEngineSingleton.startSoloMatch('OPEN_WORLD');
+            }}
+          />
+        )}
+
         {activeTab === 'DEPLOY' && (
           <>
             <Card variant="strong" size="lg" className="lg:col-span-5 space-y-4">
@@ -844,7 +900,7 @@ export const MainMenuHub: React.FC = () => {
                   size="md"
                   onClick={() => setActiveTab('ARMORY')}
                 >
-                  INSPECT 14 WEAPONS
+                  INSPECT 20 WEAPONS
                 </Button>
               </div>
             </Card>
@@ -987,7 +1043,7 @@ export const MainMenuHub: React.FC = () => {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h2 className="font-display text-2xl uppercase">
-                    14-WEAPON & UAV PHOTOGRAPHIC ARMORY
+                    20-WEAPON & UAV PHOTOGRAPHIC ARMORY
                   </h2>
                   <p className="text-xs text-text-secondary">
                     Every firearm, heavy launcher & bomber drone is studio-rendered from its exact 3D PBR model. Click any card to inspect in 360°.
@@ -1001,7 +1057,7 @@ export const MainMenuHub: React.FC = () => {
               <div className="flex flex-wrap gap-1.5">
                 {(
                   [
-                    { id: 'ALL', label: 'ALL (14)' },
+                    { id: 'ALL', label: 'ALL (20)' },
                     { id: 'ASSAULT RIFLE', label: 'ASSAULT RIFLES' },
                     { id: 'LIGHT MACHINE GUN', label: 'MACHINE GUNS' },
                     { id: 'SNIPER RIFLE', label: 'SNIPER / DMR' },

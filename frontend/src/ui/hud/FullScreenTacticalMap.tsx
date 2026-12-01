@@ -17,6 +17,12 @@ import {
   sampleMainRoadZ,
   sampleRiverCenterX,
 } from '../../engine/map/TerrainHeightfield';
+import {
+  OPEN_WORLD_BRIDGES,
+  sampleOpenWorldRiverCenterX,
+} from '../../engine/world/OpenWorldHeightfield';
+import { WORLD_REGIONS } from '../../engine/world/RegionManager';
+import { OPEN_WORLD_HALF, OPEN_WORLD_ROADS } from '../../engine/world/WorldManager';
 import { useMissionUi } from '../../engine/mission/MissionUIController';
 import { tCompact, tText } from '../../i18n/localization';
 import { useHudTelemetry } from '../../store/useGameStore';
@@ -113,7 +119,9 @@ export const FullScreenTacticalMap: React.FC = () => {
 
       const w = canvas.width;
       const ht = canvas.height;
-      const scale = (Math.min(w, ht) / (TERRAIN_HALF * 2)) * zm;
+      const isOpenWorld = h.mode === 'OPEN_WORLD';
+      const worldHalf = isOpenWorld ? OPEN_WORLD_HALF : TERRAIN_HALF;
+      const scale = (Math.min(w, ht) / (worldHalf * 2)) * zm;
 
       const worldToPx = (wx: number, wz: number): [number, number] => [
         w * 0.5 + (wx - pan.x) * scale,
@@ -128,8 +136,9 @@ export const FullScreenTacticalMap: React.FC = () => {
       ctx.strokeStyle = colGrid;
       ctx.lineWidth = 1;
       const sectorCols = ['A', 'B', 'C', 'D', 'E', 'F'];
+      const gridStep = (worldHalf * 2) / 6;
       for (let i = 0; i <= 6; i++) {
-        const worldCoord = -TERRAIN_HALF + i * 60;
+        const worldCoord = -worldHalf + i * gridStep;
         const [gx] = worldToPx(worldCoord, 0);
         const [, gz] = worldToPx(0, worldCoord);
 
@@ -151,106 +160,174 @@ export const FullScreenTacticalMap: React.FC = () => {
         }
       }
 
-      // 2. Rainforest Elevation Contours & Settlement Zones
-      ctx.fillStyle = colForest;
-      for (const [cx, cz, rMeters] of [
-        [-74, -94, 48],
-        [68, -92, 50],
-        [82, 82, 46],
-        [LANDMARKS.VILLAGE_CENTER[0], LANDMARKS.VILLAGE_CENTER[1], 32],
-        [LANDMARKS.MILITARY_CAMP_CENTER[0], LANDMARKS.MILITARY_CAMP_CENTER[1], 34],
-        [LANDMARKS.RUINS_CENTER[0], LANDMARKS.RUINS_CENTER[1], 24],
-        [LANDMARKS.RANGE_CENTER[0], LANDMARKS.RANGE_CENTER[1], 24],
-      ] as const) {
-        const [px, pz] = worldToPx(cx, cz);
+      if (isOpenWorld) {
+        // 2. Open-World Region Zones
+        ctx.fillStyle = colForest;
+        for (const region of WORLD_REGIONS) {
+          const [rx, rz] = worldToPx(region.center[0], region.center[1]);
+          ctx.beginPath();
+          ctx.arc(rx, rz, region.radiusMeters * scale, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // 3. Interconnected Open-World Highways & Dirt Trails
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        for (const road of OPEN_WORLD_ROADS) {
+          ctx.strokeStyle = road.surface === 'ASPHALT' ? colText : colBorder;
+          ctx.lineWidth = Math.max(
+            road.surface === 'ASPHALT' ? 3.5 : 2,
+            road.widthMeters * scale * 0.72
+          );
+          ctx.globalAlpha = road.surface === 'ASPHALT' ? 0.45 : 0.7;
+          ctx.beginPath();
+          road.points.forEach(([px, pz], idx) => {
+            const [sx, sz] = worldToPx(px, pz);
+            if (idx === 0) ctx.moveTo(sx, sz);
+            else ctx.lineTo(sx, sz);
+          });
+          ctx.stroke();
+        }
+        ctx.globalAlpha = 1;
+
+        // 4. Open-World River
+        ctx.strokeStyle = colWater;
+        ctx.lineWidth = Math.max(6, 22 * scale);
+        ctx.lineCap = 'round';
         ctx.beginPath();
-        ctx.arc(px, pz, rMeters * scale, 0, Math.PI * 2);
-        ctx.fill();
-      }
+        for (let z = -OPEN_WORLD_HALF; z <= OPEN_WORLD_HALF; z += 18) {
+          const [rx, rz] = worldToPx(sampleOpenWorldRiverCenterX(z), z);
+          if (z === -OPEN_WORLD_HALF) ctx.moveTo(rx, rz);
+          else ctx.lineTo(rx, rz);
+        }
+        ctx.stroke();
 
-      // 3. Laterite Dirt Road Linking West Village -> South Bridge -> East Camp
-      ctx.strokeStyle = colBorder;
-      ctx.lineWidth = Math.max(3, 6.5 * scale);
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      for (let x = -90; x <= 90; x += 6) {
-        const [rx, rz] = worldToPx(x, sampleMainRoadZ(x));
-        if (x === -90) ctx.moveTo(rx, rz);
-        else ctx.lineTo(rx, rz);
-      }
-      ctx.stroke();
+        // 5. Open-World Bridges
+        for (const br of OPEN_WORLD_BRIDGES) {
+          const [bx, bz] = worldToPx(br.x, br.z);
+          const bw = Math.max(16, br.halfLength * 2 * scale);
+          const bh = Math.max(6, br.halfWidth * 2 * scale);
+          ctx.save();
+          ctx.translate(bx, bz);
+          ctx.rotate(-br.rotY);
+          ctx.fillStyle = colBridge;
+          ctx.fillRect(-bw * 0.5, -bh * 0.5, bw, bh);
+          ctx.strokeStyle = colSurface;
+          ctx.lineWidth = 1.2;
+          ctx.strokeRect(-bw * 0.5, -bh * 0.5, bw, bh);
+          ctx.restore();
+        }
 
-      // 4. Winding Bago Yoma Jungle River
-      ctx.strokeStyle = colWater;
-      ctx.lineWidth = Math.max(8, 16 * scale);
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      for (let z = -TERRAIN_HALF; z <= TERRAIN_HALF; z += 6) {
-        const [rx, rz] = worldToPx(sampleRiverCenterX(z), z);
-        if (z === -TERRAIN_HALF) ctx.moveTo(rx, rz);
-        else ctx.lineTo(rx, rz);
-      }
-      ctx.stroke();
-
-      // 5. Walkable Wooden Bridges (North Bridge & South Bridge)
-      for (const [bz, enName, mmName] of [
-        [LANDMARKS.NORTH_BRIDGE_Z, 'NORTH BRIDGE', 'မြောက်တံတား'],
-        [LANDMARKS.SOUTH_BRIDGE_Z, 'SOUTH BRIDGE', 'တောင်တံတား'],
-      ] as const) {
-        const bx = sampleRiverCenterX(bz);
-        const [px, pz] = worldToPx(bx, bz);
-        const bw = Math.max(18, 18 * scale);
-        const bh = Math.max(7, 5.5 * scale);
-        ctx.fillStyle = colBridge;
-        ctx.fillRect(px - bw * 0.5, pz - bh * 0.5, bw, bh);
-        ctx.strokeStyle = colSurface;
-        ctx.lineWidth = 1.2;
-        ctx.strokeRect(px - bw * 0.5, pz - bh * 0.5, bw, bh);
-
-        ctx.fillStyle = colBridge;
-        ctx.font = 'bold 11px sans-serif';
+        // 6. Named Open-World Regions
+        ctx.font = '600 11px sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText(tCompact(enName, mmName, lang), px, pz - bh * 0.5 - 5);
-      }
+        for (const region of WORLD_REGIONS) {
+          const [lx, lz] = worldToPx(region.center[0], region.center[1]);
+          ctx.fillStyle = colMuted;
+          ctx.fillText(tCompact(region.name, region.nameMm, lang), lx, lz - 8);
+        }
+      } else {
+        // 2. Rainforest Elevation Contours & Settlement Zones
+        ctx.fillStyle = colForest;
+        for (const [cx, cz, rMeters] of [
+          [-74, -94, 48],
+          [68, -92, 50],
+          [82, 82, 46],
+          [LANDMARKS.VILLAGE_CENTER[0], LANDMARKS.VILLAGE_CENTER[1], 32],
+          [LANDMARKS.MILITARY_CAMP_CENTER[0], LANDMARKS.MILITARY_CAMP_CENTER[1], 34],
+          [LANDMARKS.RUINS_CENTER[0], LANDMARKS.RUINS_CENTER[1], 24],
+          [LANDMARKS.RANGE_CENTER[0], LANDMARKS.RANGE_CENTER[1], 24],
+        ] as const) {
+          const [px, pz] = worldToPx(cx, cz);
+          ctx.beginPath();
+          ctx.arc(px, pz, rMeters * scale, 0, Math.PI * 2);
+          ctx.fill();
+        }
 
-      // 6. Named Valley Landmarks
-      const landmarks: ReadonlyArray<{
-        readonly x: number;
-        readonly z: number;
-        readonly en: string;
-        readonly mm: string;
-      }> = [
-        {
-          x: LANDMARKS.VILLAGE_CENTER[0],
-          z: LANDMARKS.VILLAGE_CENTER[1] - 24,
-          en: 'TEAK VILLAGE',
-          mm: 'ကျွန်းသစ်ရွာ',
-        },
-        {
-          x: LANDMARKS.MILITARY_CAMP_CENTER[0],
-          z: LANDMARKS.MILITARY_CAMP_CENTER[1] - 26,
-          en: 'FORWARD CAMP',
-          mm: 'ရှေ့တန်းစစ်စခန်း',
-        },
-        {
-          x: LANDMARKS.RUINS_CENTER[0],
-          z: LANDMARKS.RUINS_CENTER[1] + 24,
-          en: 'ANCIENT RUINS',
-          mm: 'ရှေးဟောင်းဘုရားပျက်',
-        },
-        {
-          x: LANDMARKS.RANGE_CENTER[0],
-          z: LANDMARKS.RANGE_CENTER[1] - 20,
-          en: 'FIRING RANGE',
-          mm: 'ပစ်ခတ်ကွင်း',
-        },
-      ];
-      ctx.font = '600 11px sans-serif';
-      ctx.textAlign = 'center';
-      for (const lm of landmarks) {
-        const [lx, lz] = worldToPx(lm.x, lm.z);
-        ctx.fillStyle = colMuted;
-        ctx.fillText(tCompact(lm.en, lm.mm, lang), lx, lz);
+        // 3. Laterite Dirt Road Linking West Village -> South Bridge -> East Camp
+        ctx.strokeStyle = colBorder;
+        ctx.lineWidth = Math.max(3, 6.5 * scale);
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        for (let x = -90; x <= 90; x += 6) {
+          const [rx, rz] = worldToPx(x, sampleMainRoadZ(x));
+          if (x === -90) ctx.moveTo(rx, rz);
+          else ctx.lineTo(rx, rz);
+        }
+        ctx.stroke();
+
+        // 4. Winding Bago Yoma Jungle River
+        ctx.strokeStyle = colWater;
+        ctx.lineWidth = Math.max(8, 16 * scale);
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        for (let z = -TERRAIN_HALF; z <= TERRAIN_HALF; z += 6) {
+          const [rx, rz] = worldToPx(sampleRiverCenterX(z), z);
+          if (z === -TERRAIN_HALF) ctx.moveTo(rx, rz);
+          else ctx.lineTo(rx, rz);
+        }
+        ctx.stroke();
+
+        // 5. Walkable Wooden Bridges (North Bridge & South Bridge)
+        for (const [bz, enName, mmName] of [
+          [LANDMARKS.NORTH_BRIDGE_Z, 'NORTH BRIDGE', 'မြောက်တံတား'],
+          [LANDMARKS.SOUTH_BRIDGE_Z, 'SOUTH BRIDGE', 'တောင်တံတား'],
+        ] as const) {
+          const bx = sampleRiverCenterX(bz);
+          const [px, pz] = worldToPx(bx, bz);
+          const bw = Math.max(18, 18 * scale);
+          const bh = Math.max(7, 5.5 * scale);
+          ctx.fillStyle = colBridge;
+          ctx.fillRect(px - bw * 0.5, pz - bh * 0.5, bw, bh);
+          ctx.strokeStyle = colSurface;
+          ctx.lineWidth = 1.2;
+          ctx.strokeRect(px - bw * 0.5, pz - bh * 0.5, bw, bh);
+
+          ctx.fillStyle = colBridge;
+          ctx.font = 'bold 11px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText(tCompact(enName, mmName, lang), px, pz - bh * 0.5 - 5);
+        }
+
+        // 6. Named Valley Landmarks
+        const landmarks: ReadonlyArray<{
+          readonly x: number;
+          readonly z: number;
+          readonly en: string;
+          readonly mm: string;
+        }> = [
+          {
+            x: LANDMARKS.VILLAGE_CENTER[0],
+            z: LANDMARKS.VILLAGE_CENTER[1] - 24,
+            en: 'TEAK VILLAGE',
+            mm: 'ကျွန်းသစ်ရွာ',
+          },
+          {
+            x: LANDMARKS.MILITARY_CAMP_CENTER[0],
+            z: LANDMARKS.MILITARY_CAMP_CENTER[1] - 26,
+            en: 'FORWARD CAMP',
+            mm: 'ရှေ့တန်းစစ်စခန်း',
+          },
+          {
+            x: LANDMARKS.RUINS_CENTER[0],
+            z: LANDMARKS.RUINS_CENTER[1] + 24,
+            en: 'ANCIENT RUINS',
+            mm: 'ရှေးဟောင်းဘုရားပျက်',
+          },
+          {
+            x: LANDMARKS.RANGE_CENTER[0],
+            z: LANDMARKS.RANGE_CENTER[1] - 20,
+            en: 'FIRING RANGE',
+            mm: 'ပစ်ခတ်ကွင်း',
+          },
+        ];
+        ctx.font = '600 11px sans-serif';
+        ctx.textAlign = 'center';
+        for (const lm of landmarks) {
+          const [lx, lz] = worldToPx(lm.x, lm.z);
+          ctx.fillStyle = colMuted;
+          ctx.fillText(tCompact(lm.en, lm.mm, lang), lx, lz);
+        }
       }
 
       // 7. Chained Upcoming Step-to-Step Preview Line (STEP 1 -> STEP 2 -> STEP 3)
@@ -406,6 +483,18 @@ export const FullScreenTacticalMap: React.FC = () => {
         } else if (ent.type === 'OBJECTIVE') {
           ctx.fillStyle = colAccent;
           ctx.fillRect(ex - 6, ez - 6, 12, 12);
+        } else if (ent.type === 'VEHICLE') {
+          ctx.fillStyle = colHostile;
+          ctx.fillRect(ex - 8, ez - 5, 16, 10);
+          ctx.strokeStyle = colAccent;
+          ctx.lineWidth = 1.6;
+          ctx.strokeRect(ex - 8, ez - 5, 16, 10);
+          if (ent.label) {
+            ctx.fillStyle = colAccent;
+            ctx.font = 'bold 10px monospace';
+            ctx.textAlign = 'center';
+            ctx.fillText(ent.label, ex, ez - 9);
+          }
         } else {
           ctx.fillStyle = ent.type === 'ALLY' ? colAlly : colHostile;
           ctx.beginPath();
@@ -481,12 +570,14 @@ export const FullScreenTacticalMap: React.FC = () => {
   const handleMouseMove = (e: React.MouseEvent<HTMLCanvasElement>): void => {
     if (!dragStateRef.current.dragging || !canvasRef.current) return;
     const canvas = canvasRef.current;
-    const scale = (Math.min(canvas.width, canvas.height) / (TERRAIN_HALF * 2)) * zoom;
+    const activeHalf = hud.mode === 'OPEN_WORLD' ? OPEN_WORLD_HALF : TERRAIN_HALF;
+    const maxPan = Math.round(activeHalf * 0.8);
+    const scale = (Math.min(canvas.width, canvas.height) / (activeHalf * 2)) * zoom;
     const dxWorld = (e.clientX - dragStateRef.current.startClientX) / scale;
     const dzWorld = (e.clientY - dragStateRef.current.startClientY) / scale;
     setPanWorld({
-      x: Math.max(-140, Math.min(140, dragStateRef.current.origPanX - dxWorld)),
-      z: Math.max(-140, Math.min(140, dragStateRef.current.origPanZ - dzWorld)),
+      x: Math.max(-maxPan, Math.min(maxPan, dragStateRef.current.origPanX - dxWorld)),
+      z: Math.max(-maxPan, Math.min(maxPan, dragStateRef.current.origPanZ - dzWorld)),
     });
   };
 
@@ -530,12 +621,14 @@ export const FullScreenTacticalMap: React.FC = () => {
     }
     if (e.touches.length === 1 && dragStateRef.current.dragging && canvasRef.current) {
       const canvas = canvasRef.current;
-      const scale = (Math.min(canvas.width, canvas.height) / (TERRAIN_HALF * 2)) * zoom;
+      const activeHalf = hud.mode === 'OPEN_WORLD' ? OPEN_WORLD_HALF : TERRAIN_HALF;
+      const maxPan = Math.round(activeHalf * 0.8);
+      const scale = (Math.min(canvas.width, canvas.height) / (activeHalf * 2)) * zoom;
       const dxWorld = (e.touches[0].clientX - dragStateRef.current.startClientX) / scale;
       const dzWorld = (e.touches[0].clientY - dragStateRef.current.startClientY) / scale;
       setPanWorld({
-        x: Math.max(-140, Math.min(140, dragStateRef.current.origPanX - dxWorld)),
-        z: Math.max(-140, Math.min(140, dragStateRef.current.origPanZ - dzWorld)),
+        x: Math.max(-maxPan, Math.min(maxPan, dragStateRef.current.origPanX - dxWorld)),
+        z: Math.max(-maxPan, Math.min(maxPan, dragStateRef.current.origPanZ - dzWorld)),
       });
     }
   };

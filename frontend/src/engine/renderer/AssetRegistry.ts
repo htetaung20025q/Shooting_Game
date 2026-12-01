@@ -43,16 +43,22 @@ export class AssetRegistry {
     const modelPaths: readonly string[] = [
       '/assets/models/ma1_carbine.glb',
       '/assets/models/ak47_kalashnikov.glb',
+      '/assets/models/type81_rifle.glb',
       '/assets/models/m4a1_tactical.glb',
+      '/assets/models/scar_h_battle.glb',
       '/assets/models/m249_saw.glb',
       '/assets/models/pkm_mg.glb',
       '/assets/models/mp7_pdw.glb',
+      '/assets/models/vector_kriss_smg.glb',
       '/assets/models/awm_sniper.glb',
       '/assets/models/svd_marksman.glb',
       '/assets/models/m1014_shotgun.glb',
+      '/assets/models/spas12_shotgun.glb',
       '/assets/models/usp45_pistol.glb',
       '/assets/models/glock19_pistol.glb',
+      '/assets/models/deagle_50_pistol.glb',
       '/assets/models/rpg7_launcher.glb',
+      '/assets/models/carl_gustaf_at.glb',
       '/assets/models/pg7_rocket.glb',
       '/assets/models/m79_launcher.glb',
       '/assets/models/m79_grenade.glb',
@@ -71,6 +77,7 @@ export class AssetRegistry {
       '/assets/models/eao_support.glb',
       '/assets/models/eao_airforce.glb',
       '/assets/models/fp_human_arms.glb',
+      '/assets/models/ford_raptor.glb',
       '/assets/models/apc_vehicle.glb',
       '/assets/models/military_truck.glb',
       '/assets/models/sandbag_bunker.glb',
@@ -127,24 +134,32 @@ export class AssetRegistry {
         this.models.set(p, gltf.scene);
       }),
       ...surfaces.map(async (surf) => {
-        const [albedo, normal, roughness] = await Promise.all([
+        const [albedo, normal, roughness, ao] = await Promise.all([
           this.texLoader.loadAsync(withAssetVersion(`/assets/textures/${surf}_albedo.png`)),
           this.texLoader.loadAsync(withAssetVersion(`/assets/textures/${surf}_normal.png`)),
           this.texLoader.loadAsync(withAssetVersion(`/assets/textures/${surf}_roughness.png`)),
+          this.texLoader
+            .loadAsync(withAssetVersion(`/assets/textures/${surf}_ao.png`))
+            .catch(() => null),
         ]);
         albedo.colorSpace = THREE.SRGBColorSpace;
-        for (const t of [albedo, normal, roughness]) {
+        for (const t of [albedo, normal, roughness, ...(ao ? [ao] : [])]) {
           t.wrapS = THREE.RepeatWrapping;
           t.wrapT = THREE.RepeatWrapping;
           t.anisotropy = anisotropy;
         }
-        const metalness = surf === 'gunmetal' ? 0.86 : surf === 'corrugated' ? 0.56 : 0.04;
+        if (ao) {
+          ao.channel = 0;
+        }
+        const metalness = surf === 'gunmetal' ? 0.86 : surf === 'corrugated' ? 0.52 : 0.03;
         const nScale = surf === 'asphalt' ? 0.36 : surf.endsWith('_camo') ? 0.65 : 1.05;
+        const aoIntensity = surf === 'human_warface' ? 0.38 : surf === 'gunmetal' ? 0.55 : 0.78;
         const mat = new THREE.MeshStandardMaterial({
           map: albedo,
           normalMap: normal,
           normalScale: new THREE.Vector2(nScale, nScale),
           roughnessMap: roughness,
+          ...(ao ? { aoMap: ao, aoMapIntensity: aoIntensity } : {}),
           metalness,
           roughness: 1.0,
         });
@@ -181,12 +196,14 @@ export class AssetRegistry {
     map: THREE.Texture | null;
     normalMap: THREE.Texture | null;
     roughnessMap: THREE.Texture | null;
+    aoMap: THREE.Texture | null;
   } {
     const mat = this.materials.get(faction === 'TATMADAW' ? 'tatmadaw_camo' : 'eao_camo');
     return {
       map: mat?.map ?? null,
       normalMap: mat?.normalMap ?? null,
       roughnessMap: mat?.roughnessMap ?? null,
+      aoMap: mat?.aoMap ?? null,
     };
   }
 
@@ -259,14 +276,17 @@ export class AssetRegistry {
           } else if (m.name === 'BridgeStoneAbutment' && conc) {
             m.normalMap = conc.normalMap;
             m.roughnessMap = conc.roughnessMap;
+            m.aoMap = conc.aoMap;
             m.normalScale = new THREE.Vector2(1.05, 1.05);
           } else if (m.name === 'BridgeIronHardware' && gunm) {
             m.normalMap = gunm.normalMap;
+            m.aoMap = gunm.aoMap;
             m.normalScale = new THREE.Vector2(0.55, 0.55);
-            m.envMapIntensity = 1.35;
+            m.envMapIntensity = 1.15;
           } else if (m.metalness < 0.25) {
             m.normalMap = timb.normalMap;
             m.roughnessMap = timb.roughnessMap;
+            m.aoMap = timb.aoMap;
             m.normalScale = new THREE.Vector2(1.05, 1.05);
           }
           obj.material = m;
@@ -287,17 +307,20 @@ export class AssetRegistry {
           } else if (m.name === 'StiltStoneBase' && conc) {
             m.normalMap = conc.normalMap;
             m.roughnessMap = conc.roughnessMap;
+            m.aoMap = conc.aoMap;
             m.normalScale = new THREE.Vector2(0.95, 0.95);
           } else if (m.name === 'ThatchZincRoof' && corr) {
             m.normalMap = corr.normalMap;
             m.roughnessMap = corr.roughnessMap;
+            m.aoMap = corr.aoMap;
             m.normalScale = new THREE.Vector2(1.05, 1.05);
           } else if (m.name === 'StiltWindowGlass') {
-            m.roughness = 0.18;
+            m.roughness = 0.16;
             m.metalness = 0.22;
           } else if (m.metalness < 0.25) {
             m.normalMap = timb.normalMap;
             m.roughnessMap = timb.roughnessMap;
+            m.aoMap = timb.aoMap;
             m.normalScale = new THREE.Vector2(0.92, 0.92);
           }
           obj.material = m;
@@ -352,31 +375,38 @@ export class AssetRegistry {
             m.map = camo.map;
             m.normalMap = camo.normalMap;
             m.roughnessMap = camo.roughnessMap;
+            m.aoMap = camo.aoMap;
+            m.aoMapIntensity = 0.65;
             m.normalScale = new THREE.Vector2(0.85, 0.85);
             m.roughness = 0.92;
             m.metalness = 0.02;
-            m.envMapIntensity = 0.58;
+            m.envMapIntensity = 0.52;
           } else if (warface?.map && m.name === 'HumanSkin') {
             m.color.setHex(0xffffff);
             m.map = warface.map;
             m.normalMap = warface.normalMap;
             m.roughnessMap = warface.roughnessMap;
-            m.normalScale = new THREE.Vector2(0.18, 0.18);
-            m.roughness = 0.66;
+            m.aoMap = warface.aoMap;
+            m.aoMapIntensity = 0.34;
+            m.normalScale = new THREE.Vector2(0.22, 0.22);
+            m.roughness = 0.68;
             m.metalness = 0.01;
-            m.envMapIntensity = 0.56;
+            m.envMapIntensity = 0.42;
           } else if (
             cordura?.normalMap &&
             (m.name.includes('Rig') || m.name.includes('Backpack') || m.name.includes('Gloves'))
           ) {
             m.normalMap = cordura.normalMap;
+            m.aoMap = cordura.aoMap;
+            m.aoMapIntensity = 0.55;
             m.normalScale = new THREE.Vector2(0.45, 0.45);
             m.roughness = 0.88;
-            m.envMapIntensity = 0.62;
+            m.envMapIntensity = 0.52;
           } else if (gunmetal?.normalMap && m.name === 'RifleSteel') {
             m.normalMap = gunmetal.normalMap;
+            m.aoMap = gunmetal.aoMap;
             m.normalScale = new THREE.Vector2(0.42, 0.42);
-            m.envMapIntensity = 1.35;
+            m.envMapIntensity = 1.2;
           } else if (m.name === 'BallisticLens' || m.name === 'FPVDroneVisor') {
             m.envMapIntensity = 1.55;
           } else {
@@ -401,19 +431,32 @@ export class AssetRegistry {
   public cloneWeaponModel(weaponId: WeaponId): THREE.Group {
     const cloned = this.cloneModel(`/assets/models/${weaponId}.glb`);
     const gunmetalBase = this.materials.get('gunmetal');
-    if (gunmetalBase?.normalMap && gunmetalBase?.roughnessMap) {
-      cloned.traverse((obj) => {
-        if (obj instanceof THREE.Mesh && obj.material instanceof THREE.MeshStandardMaterial) {
-          if (obj.material.metalness > 0.5) {
-            const m = obj.material.clone();
-            m.normalMap = gunmetalBase.normalMap;
-            m.normalScale = new THREE.Vector2(0.42, 0.42);
-            m.envMapIntensity = 1.35;
-            obj.material = m;
-          }
+    const concBase = this.materials.get('concrete');
+    cloned.traverse((obj) => {
+      if (obj instanceof THREE.Mesh && obj.material instanceof THREE.MeshStandardMaterial) {
+        const m = obj.material.clone();
+        if (m.metalness > 0.5 && gunmetalBase) {
+          m.normalMap = gunmetalBase.normalMap;
+          m.roughnessMap = m.roughnessMap ?? gunmetalBase.roughnessMap;
+          m.aoMap = gunmetalBase.aoMap;
+          m.aoMapIntensity = 0.6;
+          m.normalScale = new THREE.Vector2(0.45, 0.45);
+          m.envMapIntensity = 1.25;
+        } else if (m.name.toLowerCase().includes('optic') || m.name.toLowerCase().includes('lens')) {
+          m.roughness = 0.08;
+          m.metalness = 0.35;
+          m.envMapIntensity = 1.75;
+        } else if (concBase?.normalMap && m.metalness < 0.25) {
+          m.normalMap = m.normalMap ?? concBase.normalMap;
+          m.aoMap = concBase.aoMap;
+          m.aoMapIntensity = 0.5;
+          m.normalScale = new THREE.Vector2(0.32, 0.32);
+          m.envMapIntensity = 0.72;
         }
-      });
-    }
+        m.needsUpdate = true;
+        obj.material = m;
+      }
+    });
     return cloned;
   }
 
@@ -454,6 +497,12 @@ export class AssetRegistry {
         cloned.roughnessMap.repeat.set(repeatX, repeatY);
         cloned.roughnessMap.needsUpdate = true;
       }
+      if (base.aoMap) {
+        cloned.aoMap = base.aoMap.clone();
+        cloned.aoMap.channel = 0;
+        cloned.aoMap.repeat.set(repeatX, repeatY);
+        cloned.aoMap.needsUpdate = true;
+      }
     }
     if (tintHex !== undefined) {
       cloned.color.setHex(tintHex);
@@ -466,32 +515,36 @@ export class AssetRegistry {
     const pmrem = new THREE.PMREMGenerator(renderer);
     const envScene = new THREE.Scene();
     const sky = new THREE.Mesh(
-      new THREE.SphereGeometry(24, 20, 14),
-      new THREE.MeshBasicMaterial({ color: 0x6f8ba6, side: THREE.BackSide })
+      new THREE.SphereGeometry(28, 24, 16),
+      new THREE.MeshBasicMaterial({ color: 0x5d7d96, side: THREE.BackSide })
     );
+    const horizonRing = new THREE.Mesh(
+      new THREE.CylinderGeometry(24, 24, 9, 24, 1, true),
+      new THREE.MeshBasicMaterial({ color: 0x9ab0a5, side: THREE.BackSide })
+    );
+    horizonRing.position.y = 2;
     const sunCard = new THREE.Mesh(
-      new THREE.PlaneGeometry(10, 10),
-      new THREE.MeshBasicMaterial({ color: 0xffdf9e, side: THREE.DoubleSide })
+      new THREE.CircleGeometry(4.5, 20),
+      new THREE.MeshBasicMaterial({ color: 0xffe4b3, side: THREE.DoubleSide })
     );
-    sunCard.position.set(10, 8, -11);
+    sunCard.position.set(11, 11, -13);
     sunCard.lookAt(0, 0, 0);
 
     const canopyBounce = new THREE.Mesh(
-      new THREE.PlaneGeometry(26, 12),
-      new THREE.MeshBasicMaterial({ color: 0x2e4a29, side: THREE.DoubleSide })
+      new THREE.CylinderGeometry(20, 20, 7, 20, 1, true),
+      new THREE.MeshBasicMaterial({ color: 0x263d20, side: THREE.BackSide })
     );
-    canopyBounce.position.set(-12, 2, 0);
-    canopyBounce.lookAt(0, 0, 0);
+    canopyBounce.position.y = -2.2;
 
     const ground = new THREE.Mesh(
-      new THREE.PlaneGeometry(45, 45),
-      new THREE.MeshBasicMaterial({ color: 0x3b2c22 })
+      new THREE.PlaneGeometry(52, 52),
+      new THREE.MeshBasicMaterial({ color: 0x35291e })
     );
     ground.rotation.x = -Math.PI / 2;
-    ground.position.y = -3;
+    ground.position.y = -5;
 
-    envScene.add(sky, sunCard, canopyBounce, ground);
-    const rt = pmrem.fromScene(envScene, 0.035);
+    envScene.add(sky, horizonRing, sunCard, canopyBounce, ground);
+    const rt = pmrem.fromScene(envScene, 0.045);
     pmrem.dispose();
     return rt.texture;
   }

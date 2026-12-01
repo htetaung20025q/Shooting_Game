@@ -25,10 +25,22 @@ export const WEAPON_HAND_ANCHORS: Record<WeaponId, HandGripAnchors> = {
     leftForegripPos: new THREE.Vector3(-0.028, -0.012, -0.185),
     leftForegripRot: new THREE.Euler(0.04, -0.04, 0.06),
   },
+  type81_rifle: {
+    rightGripPos: new THREE.Vector3(0.022, -0.056, 0.082),
+    rightGripRot: new THREE.Euler(0.14, 0.0, 0.0),
+    leftForegripPos: new THREE.Vector3(-0.028, -0.012, -0.185),
+    leftForegripRot: new THREE.Euler(0.04, -0.04, 0.06),
+  },
   m4a1_tactical: {
     rightGripPos: new THREE.Vector3(0.022, -0.058, 0.072),
     rightGripRot: new THREE.Euler(0.12, 0.0, 0.0),
     leftForegripPos: new THREE.Vector3(-0.027, -0.014, -0.195),
+    leftForegripRot: new THREE.Euler(0.05, -0.04, 0.05),
+  },
+  scar_h_battle: {
+    rightGripPos: new THREE.Vector3(0.022, -0.058, 0.072),
+    rightGripRot: new THREE.Euler(0.12, 0.0, 0.0),
+    leftForegripPos: new THREE.Vector3(-0.028, -0.014, -0.195),
     leftForegripRot: new THREE.Euler(0.05, -0.04, 0.05),
   },
   m249_saw: {
@@ -49,6 +61,12 @@ export const WEAPON_HAND_ANCHORS: Record<WeaponId, HandGripAnchors> = {
     leftForegripPos: new THREE.Vector3(-0.024, -0.038, -0.128),
     leftForegripRot: new THREE.Euler(0.08, -0.04, 0.02),
   },
+  vector_kriss_smg: {
+    rightGripPos: new THREE.Vector3(0.02, -0.052, 0.045),
+    rightGripRot: new THREE.Euler(0.11, 0.0, 0.0),
+    leftForegripPos: new THREE.Vector3(-0.025, -0.034, -0.115),
+    leftForegripRot: new THREE.Euler(0.08, -0.04, 0.03),
+  },
   awm_sniper: {
     rightGripPos: new THREE.Vector3(0.023, -0.058, 0.092),
     rightGripRot: new THREE.Euler(0.1, 0.0, 0.0),
@@ -67,6 +85,12 @@ export const WEAPON_HAND_ANCHORS: Record<WeaponId, HandGripAnchors> = {
     leftForegripPos: new THREE.Vector3(-0.028, -0.01, -0.204),
     leftForegripRot: new THREE.Euler(0.05, -0.04, 0.06),
   },
+  spas12_shotgun: {
+    rightGripPos: new THREE.Vector3(0.022, -0.056, 0.084),
+    rightGripRot: new THREE.Euler(0.12, 0.0, 0.0),
+    leftForegripPos: new THREE.Vector3(-0.028, -0.012, -0.215),
+    leftForegripRot: new THREE.Euler(0.05, -0.04, 0.06),
+  },
   usp45_pistol: {
     rightGripPos: new THREE.Vector3(0.02, -0.048, 0.038),
     rightGripRot: new THREE.Euler(0.14, 0.0, 0.0),
@@ -79,10 +103,22 @@ export const WEAPON_HAND_ANCHORS: Record<WeaponId, HandGripAnchors> = {
     leftForegripPos: new THREE.Vector3(-0.023, -0.046, 0.022),
     leftForegripRot: new THREE.Euler(0.14, -0.08, 0.06),
   },
+  deagle_50_pistol: {
+    rightGripPos: new THREE.Vector3(0.021, -0.05, 0.036),
+    rightGripRot: new THREE.Euler(0.14, 0.0, 0.0),
+    leftForegripPos: new THREE.Vector3(-0.025, -0.05, 0.022),
+    leftForegripRot: new THREE.Euler(0.14, -0.08, 0.06),
+  },
   rpg7_launcher: {
     rightGripPos: new THREE.Vector3(0.022, -0.052, -0.132),
     rightGripRot: new THREE.Euler(0.1, 0.0, 0.0),
     leftForegripPos: new THREE.Vector3(-0.024, -0.048, 0.044),
+    leftForegripRot: new THREE.Euler(0.1, -0.05, 0.04),
+  },
+  carl_gustaf_at: {
+    rightGripPos: new THREE.Vector3(0.022, -0.052, -0.132),
+    rightGripRot: new THREE.Euler(0.1, 0.0, 0.0),
+    leftForegripPos: new THREE.Vector3(-0.024, -0.05, -0.26),
     leftForegripRot: new THREE.Euler(0.1, -0.05, 0.04),
   },
   m79_launcher: {

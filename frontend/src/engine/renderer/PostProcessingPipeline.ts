@@ -25,9 +25,11 @@ export class PostProcessingPipeline {
       uniforms: {
         tDiffuse: { value: null },
         uTexelSize: { value: new THREE.Vector2(1 / 1920, 1 / 1080) },
-        uBloomStrength: { value: 0.28 },
-        uSharpness: { value: 0.46 },
+        uBloomStrength: { value: 0.22 },
+        uSharpness: { value: 0.42 },
         uCombatStress: { value: 0.0 },
+        uExposure: { value: 0.98 },
+        uAoStrength: { value: 0.28 },
       },
       vertexShader: /* glsl */ `
         varying vec2 vUv;
@@ -43,10 +45,13 @@ export class PostProcessingPipeline {
         uniform float uBloomStrength;
         uniform float uSharpness;
         uniform float uCombatStress;
+        uniform float uExposure;
+        uniform float uAoStrength;
 
         vec3 brightPass(vec3 c) {
           float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
-          float knee = smoothstep(0.95, 1.8, lum);
+          // High threshold keeps daylight foliage/ground crisp and stops leaves blooming white
+          float knee = smoothstep(1.18, 2.15, lum);
           return c * knee;
         }
 
@@ -74,13 +79,19 @@ export class PostProcessingPipeline {
             centerCol = texture2D(tDiffuse, vUv).rgb;
           }
 
-          // Unified 5-tap Contrast-Adaptive Sharpening (CAS) + Soft HDR Bloom (60% less GPU texture bandwidth!)
+          // Unified 5-tap Contrast-Adaptive Sharpening (CAS) + Soft HDR Bloom + Local Contact Crevice AO
           vec3 n = texture2D(tDiffuse, vUv + vec2(0.0, uTexelSize.y)).rgb;
           vec3 s = texture2D(tDiffuse, vUv - vec2(0.0, uTexelSize.y)).rgb;
           vec3 e = texture2D(tDiffuse, vUv + vec2(uTexelSize.x, 0.0)).rgb;
           vec3 w = texture2D(tDiffuse, vUv - vec2(uTexelSize.x, 0.0)).rgb;
           vec3 avgNeighbors = (n + s + e + w) * 0.25;
+
+          float cLum = dot(centerCol, vec3(0.2126, 0.7152, 0.0722));
+          float avgLum = dot(avgNeighbors, vec3(0.2126, 0.7152, 0.0722));
+          float cavity = clamp((avgLum - cLum) * 1.8, 0.0, 0.45) * uAoStrength;
+
           vec3 sharpened = max(vec3(0.0), centerCol + (centerCol - avgNeighbors) * uSharpness);
+          sharpened *= (1.0 - cavity);
 
           vec2 bStep = uTexelSize * 4.5;
           vec3 bloom = brightPass(centerCol) * 0.30
@@ -90,14 +101,16 @@ export class PostProcessingPipeline {
 
           vec3 hdrCombined = sharpened + bloom * uBloomStrength;
 
-          // ACES Filmic + Natural Rainforest Contrast & Subtle Saturation Lift
-          vec3 mapped = acesFilm(hdrCombined * 1.05);
+          // Calibrated ACES Filmic + Natural Rainforest Contrast (restrained saturation prevents neon grass!)
+          vec3 mapped = acesFilm(hdrCombined * uExposure);
           float luma = dot(mapped, vec3(0.299, 0.587, 0.114));
-          mapped = mix(vec3(luma), mapped, 1.12);
+          mapped = mix(vec3(luma), mapped, 1.04);
+          // Warm shadows slightly away from sterile black crush
+          mapped = mix(mapped, smoothstep(0.0, 1.0, mapped), 0.08);
           mapped = pow(clamp(mapped, 0.0, 1.0), vec3(1.0 / 2.2));
 
-          float vignette = smoothstep(0.98, 0.36, radial * (1.0 + uCombatStress * 0.35));
-          mapped *= mix(0.78, 1.0, vignette);
+          float vignette = smoothstep(1.02, 0.38, radial * (1.0 + uCombatStress * 0.35));
+          mapped *= mix(0.84, 1.0, vignette);
 
           gl_FragColor = vec4(mapped, 1.0);
         }
@@ -114,7 +127,8 @@ export class PostProcessingPipeline {
     scene: THREE.Scene,
     camera: THREE.Camera,
     msaaSamples: number,
-    combatStress: number
+    combatStress: number,
+    aoStrength = 0.28
   ): void {
     if (this.fboUnsupported) {
       renderer.setRenderTarget(null);
@@ -171,6 +185,7 @@ export class PostProcessingPipeline {
     renderer.setRenderTarget(null);
     this.compositeMat.uniforms.tDiffuse.value = this.target.texture;
     this.compositeMat.uniforms.uCombatStress.value = combatStress;
+    this.compositeMat.uniforms.uAoStrength.value = aoStrength;
     renderer.render(this.quadScene, this.quadCamera);
     renderer.toneMapping = prevToneMapping;
   }

@@ -167,6 +167,67 @@ SERVER_WEAPON_SPECS: dict[
         "max_range": 280.0,
         "splash_radius": 8.5,
     },
+    "type81_rifle": {
+        "damage": 44,
+        "hs_mult": 2.75,
+        "limb_mult": 0.80,
+        "min_interval": 60.0 / 640.0,
+        "mag_size": 30,
+        "reserve": 150,
+        "eff_range": 68.0,
+        "max_range": 190.0,
+    },
+    "scar_h_battle": {
+        "damage": 48,
+        "hs_mult": 2.6,
+        "limb_mult": 0.82,
+        "min_interval": 60.0 / 580.0,
+        "mag_size": 20,
+        "reserve": 120,
+        "eff_range": 78.0,
+        "max_range": 215.0,
+    },
+    "vector_kriss_smg": {
+        "damage": 26,
+        "hs_mult": 2.35,
+        "limb_mult": 0.78,
+        "min_interval": 60.0 / 1050.0,
+        "mag_size": 25,
+        "reserve": 175,
+        "eff_range": 38.0,
+        "max_range": 115.0,
+    },
+    "spas12_shotgun": {
+        "damage": 23,
+        "hs_mult": 1.85,
+        "limb_mult": 0.85,
+        "min_interval": 0.0,
+        "mag_size": 8,
+        "reserve": 48,
+        "eff_range": 24.0,
+        "max_range": 64.0,
+    },
+    "deagle_50_pistol": {
+        "damage": 58,
+        "hs_mult": 2.5,
+        "limb_mult": 0.84,
+        "min_interval": 60.0 / 270.0,
+        "mag_size": 7,
+        "reserve": 49,
+        "eff_range": 44.0,
+        "max_range": 125.0,
+    },
+    "carl_gustaf_at": {
+        "damage": 245,
+        "hs_mult": 1.0,
+        "limb_mult": 1.0,
+        "min_interval": 2.6,
+        "mag_size": 1,
+        "reserve": 4,
+        "eff_range": 150.0,
+        "max_range": 300.0,
+        "splash_radius": 10.5,
+    },
 }
 
 
@@ -350,7 +411,7 @@ class MatchInstanceActor:
         now_s = time.monotonic()
         if now_s - attacker.last_fire_ts < float(spec["min_interval"]) * 0.72:
             return
-        if fire.weapon_id != "m1014_shotgun":
+        if fire.weapon_id not in ("m1014_shotgun", "spas12_shotgun"):
             if attacker.ammo_mag <= 0:
                 return
             attacker.ammo_mag -= 1
@@ -372,8 +433,8 @@ class MatchInstanceActor:
         dx, dy, dz = fire.dir[0] / dir_len, fire.dir[1] / dir_len, fire.dir[2] / dir_len
         max_range = float(spec["max_range"])
 
-        # Server-Authoritative RPG-7, M79 & Bomber Drone Splash Detonation Validation
-        if fire.weapon_id in ("rpg7_launcher", "m79_launcher", "drone_bomber"):
+        # Server-Authoritative RPG-7, Carl Gustaf AT, M79 & Bomber Drone Splash Detonation Validation
+        if fire.weapon_id in ("rpg7_launcher", "carl_gustaf_at", "m79_launcher", "drone_bomber"):
             splash_r = float(spec.get("splash_radius", 9.5))
             # Intersect ground plane y=0 or max range along ray
             t_ground = (

@@ -114,8 +114,8 @@ describe('Tactical Mission-Based FPS Gameplay System — 10 Acceptance Tests', (
     memoryStore.clear();
   });
 
-  it('defines all 6 campaign mission types (Outpost Capture, Base Defense, Area Security, Rescue, Escort, Survival)', () => {
-    expect(CAMPAIGN_MISSIONS).toHaveLength(6);
+  it('defines all 12 campaign missions including Valley Convoy Ambush, Sniper Overwatch & Motorcade Assassination', () => {
+    expect(CAMPAIGN_MISSIONS).toHaveLength(12);
     expect(CAMPAIGN_MISSIONS.map((m) => m.type)).toEqual([
       'OUTPOST_CAPTURE',
       'BASE_DEFENSE',
@@ -123,6 +123,12 @@ describe('Tactical Mission-Based FPS Gameplay System — 10 Acceptance Tests', (
       'RESCUE',
       'ESCORT',
       'SURVIVAL',
+      'CONVOY_AMBUSH',
+      'RESCUE',
+      'OUTPOST_CAPTURE',
+      'TOWN_CAPTURE',
+      'SNIPER_OVERWATCH',
+      'VIP_ASSASSINATION',
     ]);
   });
 
@@ -611,5 +617,45 @@ describe('Tactical Mission-Based FPS Gameplay System — 10 Acceptance Tests', (
     expect(vip.isExtracted).toBe(true);
     expect(completedEscort).toBe(true);
     expect(manager.status).toBe('COMPLETED');
+  });
+
+  it('completes OP-07 Valley Road Convoy Ambush with moving enemy vehicles and OP-08 Village Civilian Rescue', () => {
+    const { mapDef, physics, mapRenderer, audio, tracker, manager } = createMissionTestHarness();
+
+    // 1. OP-07 Valley Road Convoy Ambush must be unlocked right away
+    expect(tracker.isMissionUnlocked('op_07_valley_ambush')).toBe(true);
+    const op07 = manager.startMission('op_07_valley_ambush', 'VETERAN', 'EAO');
+    expect(manager.convoy.vehicles).toHaveLength(3);
+
+    const startVehicleX = manager.convoy.vehicles[0].pos.x;
+    const ridgePos = new THREE.Vector3(-12, sampleWalkableSurfaceHeight(-12, 6), 6);
+    const ridgeEye = ridgePos.clone().add(new THREE.Vector3(0, 1.65, 0));
+
+    // Step 10 seconds: reach ambush ridge overlook & verify convoy moves along valley road
+    for (let i = 0; i < 100; i++) {
+      manager.update(0.1, ridgePos, ridgeEye, 0, false, true, false, mapDef, physics, audio, mapRenderer, () => {}, () => {}, () => {});
+    }
+    expect(manager.convoy.vehicles[0].pos.x).toBeLessThan(startVehicleX);
+    expect(manager.convoy.getMinimapEntities().some((e) => e.type === 'VEHICLE')).toBe(true);
+    expect(manager.objectives.states[0].status).toBe('COMPLETED');
+
+    // Destroy all 3 convoy vehicles & clear escort guards -> Mission Complete
+    for (const v of manager.convoy.vehicles) {
+      const res = manager.convoy.applyDamage(v, 500);
+      expect(res.justDestroyed).toBe(true);
+    }
+    for (const u of manager.enemyAI.units) {
+      manager.enemyAI.applyDamage(u, 9999, 'HEAD', ridgePos, mapDef, physics);
+    }
+    const endRes = manager.update(0.1, ridgePos, ridgeEye, 0, false, true, false, mapDef, physics, audio, mapRenderer, () => {}, () => {}, () => {});
+    expect(endRes.justCompleted).toBe(true);
+    expect(manager.status).toBe('COMPLETED');
+    expect(op07.type).toBe('CONVOY_AMBUSH');
+
+    // 2. OP-08 Village Civilian Rescue & OP-10 Town Capture must also be unlocked immediately
+    expect(tracker.isMissionUnlocked('op_08_village_civilian_rescue')).toBe(true);
+    expect(tracker.isMissionUnlocked('op_10_town_capture')).toBe(true);
+    manager.startMission('op_08_village_civilian_rescue', 'VETERAN', 'EAO');
+    expect(manager.npc.vip?.spec.callsign).toBe('VILLAGERS-GROUP');
   });
 });

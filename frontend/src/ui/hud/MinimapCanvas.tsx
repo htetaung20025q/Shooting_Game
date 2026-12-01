@@ -1,15 +1,23 @@
 import React, { useEffect, useRef } from 'react';
 import { Maximize2 } from 'lucide-react';
 import type {
+  GameModeId,
   LanguageMode,
   MinimapEntity,
   ObjectiveMarker,
   TacticalNavigationState,
 } from '../../contracts/game.contracts';
 import { LANDMARKS, sampleRiverCenterX } from '../../engine/map/TerrainHeightfield';
+import {
+  OPEN_WORLD_BRIDGES,
+  sampleOpenWorldRiverCenterX,
+} from '../../engine/world/OpenWorldHeightfield';
+import { WORLD_REGIONS } from '../../engine/world/RegionManager';
+import { OPEN_WORLD_ROADS } from '../../engine/world/WorldManager';
 import { tCompact } from '../../i18n/localization';
 
 interface MinimapCanvasProps {
+  readonly mode?: GameModeId;
   readonly playerX: number;
   readonly playerZ: number;
   readonly playerYaw: number;
@@ -44,6 +52,7 @@ function drawChevronHead(
 }
 
 export const MinimapCanvas: React.FC<MinimapCanvasProps> = ({
+  mode,
   playerX,
   playerZ,
   playerYaw,
@@ -56,6 +65,7 @@ export const MinimapCanvas: React.FC<MinimapCanvasProps> = ({
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const propsRef = useRef({
+    mode,
     playerX,
     playerZ,
     playerYaw,
@@ -64,7 +74,16 @@ export const MinimapCanvas: React.FC<MinimapCanvasProps> = ({
     navigation,
     compact,
   });
-  propsRef.current = { playerX, playerZ, playerYaw, entities, objectives, navigation, compact };
+  propsRef.current = {
+    mode,
+    playerX,
+    playerZ,
+    playerYaw,
+    entities,
+    objectives,
+    navigation,
+    compact,
+  };
 
   useEffect(() => {
     let rafId = 0;
@@ -95,6 +114,7 @@ export const MinimapCanvas: React.FC<MinimapCanvasProps> = ({
       if (!ctx) return;
 
       const {
+        mode: currentMode,
         playerX: px,
         playerZ: pz,
         playerYaw: pyaw,
@@ -106,7 +126,14 @@ export const MinimapCanvas: React.FC<MinimapCanvasProps> = ({
 
       const size = canvas.width;
       const half = size * 0.5;
-      const metersToPx = isCompact ? 0.58 : 1.05;
+      const metersToPx =
+        currentMode === 'OPEN_WORLD'
+          ? isCompact
+            ? 0.34
+            : 0.62
+          : isCompact
+            ? 0.58
+            : 1.05;
 
       ctx.clearRect(0, 0, size, size);
       ctx.fillStyle = colBg;
@@ -125,53 +152,104 @@ export const MinimapCanvas: React.FC<MinimapCanvasProps> = ({
         (wz - pz) * metersToPx,
       ];
 
-      // 1. Forest Sector Contours
-      ctx.fillStyle = colForest;
-      for (const [cx, cz, rad] of [
-        [LANDMARKS.VILLAGE_CENTER[0], LANDMARKS.VILLAGE_CENTER[1], 24],
-        [LANDMARKS.MILITARY_CAMP_CENTER[0], LANDMARKS.MILITARY_CAMP_CENTER[1], 26],
-        [LANDMARKS.RUINS_CENTER[0], LANDMARKS.RUINS_CENTER[1], 16],
-      ] as const) {
-        const [rx, rz] = toRadar(cx, cz);
+      if (currentMode === 'OPEN_WORLD') {
+        // 1. Open-World Region Contours
+        ctx.fillStyle = colForest;
+        for (const region of WORLD_REGIONS) {
+          const [rx, rz] = toRadar(region.center[0], region.center[1]);
+          ctx.beginPath();
+          ctx.arc(rx, rz, region.radiusMeters * metersToPx, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // 2. Interconnected Highways & Dirt Trails
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        for (const road of OPEN_WORLD_ROADS) {
+          ctx.strokeStyle = colBorder;
+          ctx.lineWidth = Math.max(2, road.widthMeters * metersToPx * 0.72);
+          ctx.beginPath();
+          road.points.forEach(([wx, wz], idx) => {
+            const [rx, rz] = toRadar(wx, wz);
+            if (idx === 0) ctx.moveTo(rx, rz);
+            else ctx.lineTo(rx, rz);
+          });
+          ctx.stroke();
+        }
+
+        // 3. Winding Open-World River
+        ctx.strokeStyle = colWater;
+        ctx.lineWidth = Math.max(5, 22 * metersToPx);
+        ctx.lineCap = 'round';
         ctx.beginPath();
-        ctx.arc(rx, rz, rad * metersToPx, 0, Math.PI * 2);
-        ctx.fill();
+        for (let z = -520; z <= 520; z += 20) {
+          const [rx, rz] = toRadar(sampleOpenWorldRiverCenterX(z), z);
+          if (z === -520) ctx.moveTo(rx, rz);
+          else ctx.lineTo(rx, rz);
+        }
+        ctx.stroke();
+
+        // 4. Open-World River & Stream Bridges
+        ctx.fillStyle = colBridge;
+        for (const br of OPEN_WORLD_BRIDGES) {
+          const [bx, bz] = toRadar(br.x, br.z);
+          ctx.save();
+          ctx.translate(bx, bz);
+          ctx.rotate(-br.rotY);
+          const bw = Math.max(8, br.halfLength * 2 * metersToPx);
+          const bh = Math.max(3, br.halfWidth * 2 * metersToPx);
+          ctx.fillRect(-bw * 0.5, -bh * 0.5, bw, bh);
+          ctx.restore();
+        }
+      } else {
+        // 1. Forest Sector Contours
+        ctx.fillStyle = colForest;
+        for (const [cx, cz, rad] of [
+          [LANDMARKS.VILLAGE_CENTER[0], LANDMARKS.VILLAGE_CENTER[1], 24],
+          [LANDMARKS.MILITARY_CAMP_CENTER[0], LANDMARKS.MILITARY_CAMP_CENTER[1], 26],
+          [LANDMARKS.RUINS_CENTER[0], LANDMARKS.RUINS_CENTER[1], 16],
+        ] as const) {
+          const [rx, rz] = toRadar(cx, cz);
+          ctx.beginPath();
+          ctx.arc(rx, rz, rad * metersToPx, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // 2. Winding River
+        ctx.strokeStyle = colWater;
+        ctx.lineWidth = 15 * metersToPx;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        for (let z = -150; z <= 170; z += 10) {
+          const [rx, rz] = toRadar(sampleRiverCenterX(z), z);
+          if (z === -150) ctx.moveTo(rx, rz);
+          else ctx.lineTo(rx, rz);
+        }
+        ctx.stroke();
+
+        // 3. Two Walkable Wooden River Bridges
+        ctx.fillStyle = colBridge;
+        for (const bz of [LANDMARKS.NORTH_BRIDGE_Z, LANDMARKS.SOUTH_BRIDGE_Z]) {
+          const bx = sampleRiverCenterX(bz);
+          const [rx, rz] = toRadar(bx - 8, bz - 2.4);
+          ctx.fillRect(rx, rz, 16 * metersToPx, 4.8 * metersToPx);
+        }
+
+        // 4. Settlement Footprints
+        ctx.strokeStyle = colBorder;
+        ctx.lineWidth = 1;
+        const [vilX, vilZ] = toRadar(
+          LANDMARKS.VILLAGE_CENTER[0] - 14,
+          LANDMARKS.VILLAGE_CENTER[1] - 14
+        );
+        ctx.strokeRect(vilX, vilZ, 28 * metersToPx, 28 * metersToPx);
+
+        const [cmpX, cmpZ] = toRadar(
+          LANDMARKS.MILITARY_CAMP_CENTER[0] - 16,
+          LANDMARKS.MILITARY_CAMP_CENTER[1] - 16
+        );
+        ctx.strokeRect(cmpX, cmpZ, 32 * metersToPx, 32 * metersToPx);
       }
-
-      // 2. Winding River
-      ctx.strokeStyle = colWater;
-      ctx.lineWidth = 15 * metersToPx;
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      for (let z = -150; z <= 170; z += 10) {
-        const [rx, rz] = toRadar(sampleRiverCenterX(z), z);
-        if (z === -150) ctx.moveTo(rx, rz);
-        else ctx.lineTo(rx, rz);
-      }
-      ctx.stroke();
-
-      // 3. Two Walkable Wooden River Bridges
-      ctx.fillStyle = colBridge;
-      for (const bz of [LANDMARKS.NORTH_BRIDGE_Z, LANDMARKS.SOUTH_BRIDGE_Z]) {
-        const bx = sampleRiverCenterX(bz);
-        const [rx, rz] = toRadar(bx - 8, bz - 2.4);
-        ctx.fillRect(rx, rz, 16 * metersToPx, 4.8 * metersToPx);
-      }
-
-      // 4. Settlement Footprints
-      ctx.strokeStyle = colBorder;
-      ctx.lineWidth = 1;
-      const [vilX, vilZ] = toRadar(
-        LANDMARKS.VILLAGE_CENTER[0] - 14,
-        LANDMARKS.VILLAGE_CENTER[1] - 14
-      );
-      ctx.strokeRect(vilX, vilZ, 28 * metersToPx, 28 * metersToPx);
-
-      const [cmpX, cmpZ] = toRadar(
-        LANDMARKS.MILITARY_CAMP_CENTER[0] - 16,
-        LANDMARKS.MILITARY_CAMP_CENTER[1] - 16
-      );
-      ctx.strokeRect(cmpX, cmpZ, 32 * metersToPx, 32 * metersToPx);
 
       // 5. Step-by-Step Animated Navigation Route & Marching Arrowheads
       if (nav && nav.activePathPoints.length >= 2) {
@@ -285,6 +363,12 @@ export const MinimapCanvas: React.FC<MinimapCanvasProps> = ({
         } else if (ent.type === 'OBJECTIVE') {
           ctx.fillStyle = colAccent;
           ctx.fillRect(ex - 4, ez - 4, 8, 8);
+        } else if (ent.type === 'VEHICLE') {
+          ctx.fillStyle = colHostile;
+          ctx.fillRect(ex - 5, ez - 3.5, 10, 7);
+          ctx.strokeStyle = colAccent;
+          ctx.lineWidth = 1.2;
+          ctx.strokeRect(ex - 5, ez - 3.5, 10, 7);
         } else {
           ctx.fillStyle = ent.type === 'ALLY' ? colAlly : colHostile;
           ctx.beginPath();

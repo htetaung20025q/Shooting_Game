@@ -40,13 +40,17 @@ from app.schemas.dto import (
 STARTER_WEAPONS: list[WeaponIdLiteral] = [
     "ma1_carbine",
     "ak47_kalashnikov",
+    "type81_rifle",
     "m4a1_tactical",
     "pkm_mg",
     "mp7_pdw",
+    "vector_kriss_smg",
     "svd_marksman",
     "usp45_pistol",
     "glock19_pistol",
+    "deagle_50_pistol",
     "rpg7_launcher",
+    "carl_gustaf_at",
     "m79_launcher",
     "drone_bomber",
 ]
@@ -55,18 +59,24 @@ WEAPON_CATALOG: dict[WeaponIdLiteral, tuple[int, int]] = {
     # weapon_id -> (required_level, unlock_cost_credits)
     "ma1_carbine": (1, 0),
     "ak47_kalashnikov": (1, 0),
+    "type81_rifle": (1, 0),
     "m4a1_tactical": (1, 0),
+    "scar_h_battle": (1, 450),
     "m249_saw": (1, 600),
     "pkm_mg": (1, 0),
     "mp7_pdw": (1, 0),
+    "vector_kriss_smg": (1, 0),
     "usp45_pistol": (1, 0),
     "glock19_pistol": (1, 0),
+    "deagle_50_pistol": (1, 0),
     "rpg7_launcher": (1, 0),
+    "carl_gustaf_at": (1, 0),
     "m79_launcher": (1, 0),
     "drone_bomber": (1, 0),
     "awm_sniper": (1, 500),
     "svd_marksman": (1, 0),
     "m1014_shotgun": (1, 750),
+    "spas12_shotgun": (1, 550),
 }
 
 
@@ -373,6 +383,12 @@ CAMPAIGN_MISSION_ORDER: list[MissionIdLiteral] = [
     "op_04_village_rescue",
     "op_05_convoy_escort",
     "op_06_ruins_survival",
+    "op_07_valley_ambush",
+    "op_08_village_civilian_rescue",
+    "op_09_hilltop_assault",
+    "op_10_town_capture",
+    "op_11_ridge_sniper_overwatch",
+    "op_12_motorcade_assassination",
 ]
 
 CAMPAIGN_MISSION_SPECS: dict[
@@ -384,6 +400,12 @@ CAMPAIGN_MISSION_SPECS: dict[
     "op_04_village_rescue": ("op_03_valley_sweep", 650, 500, 225, 270),
     "op_05_convoy_escort": ("op_04_village_rescue", 720, 560, 250, 280),
     "op_06_ruins_survival": ("op_05_convoy_escort", 850, 680, 300, 180),
+    "op_07_valley_ambush": (None, 760, 620, 260, 260),
+    "op_08_village_civilian_rescue": (None, 800, 660, 280, 280),
+    "op_09_hilltop_assault": (None, 880, 720, 320, 300),
+    "op_10_town_capture": (None, 1050, 900, 400, 360),
+    "op_11_ridge_sniper_overwatch": ("op_07_valley_ambush", 920, 780, 340, 260),
+    "op_12_motorcade_assassination": ("op_09_hilltop_assault", 1020, 880, 380, 270),
 }
 
 DIFFICULTY_REWARD_MULT: dict[MissionDifficultyLiteral, float] = {

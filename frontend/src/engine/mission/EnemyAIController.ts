@@ -14,6 +14,10 @@ import type { SpatialAudioEngine, SoundId } from '../audio/SpatialAudioEngine';
 import type { MapRenderer } from '../renderer/MapRenderer';
 import { OperatorRigVisual } from '../combat/OperatorRigVisual';
 import {
+  evaluateVehicleCoverForTarget,
+  type CoverVehicleTarget,
+} from '../vehicle/VehicleCoverSystem';
+import {
   LANDMARKS,
   sampleRiverCenterX,
   sampleWalkableSurfaceHeight,
@@ -27,6 +31,8 @@ export interface MissionEnemyUnit {
   readonly callsign: string;
   readonly faction: FactionId;
   readonly role: SoldierRole;
+  readonly isHvt: boolean;
+  readonly isSniper: boolean;
   readonly sectorTag?: string;
   readonly rig: OperatorRigVisual;
   readonly fsm: AIStateMachine;
@@ -48,6 +54,7 @@ export interface MissionEnemyUnit {
   rocketCooldown: number;
   burstRemaining: number;
   reloadTimer: number;
+  lastVisibleTargetId?: string | null;
 }
 
 export interface CombatTargetCandidate {
@@ -55,6 +62,7 @@ export interface CombatTargetCandidate {
   readonly kind: 'PLAYER' | 'ALLY_SQUAD' | 'VIP_NPC' | 'DEFENSE_CACHE';
   readonly eyePos: THREE.Vector3;
   readonly feetPos: THREE.Vector3;
+  readonly crouched?: boolean;
 }
 
 const SQUAD_RADIO_RADIUS_METERS = 42.0;
@@ -68,7 +76,21 @@ export class EnemyAIController {
   public readonly units: MissionEnemyUnit[] = [];
   private unitSeq = 0;
   private difficulty: MissionDifficulty = 'VETERAN';
+  private sampleWalkableY: (x: number, z: number) => number = sampleWalkableSurfaceHeight;
+  private sampleRiverX: (z: number) => number = sampleRiverCenterX;
+  private bridgeZs: readonly number[] = [LANDMARKS.NORTH_BRIDGE_Z, LANDMARKS.SOUTH_BRIDGE_Z];
+  private frameTick = 0;
   private readonly unsubFns: Array<() => void> = [];
+
+  public setTerrainSamplers(
+    sampleWalkableY: (x: number, z: number) => number = sampleWalkableSurfaceHeight,
+    sampleRiverX: (z: number) => number = sampleRiverCenterX,
+    bridgeZs: readonly number[] = [LANDMARKS.NORTH_BRIDGE_Z, LANDMARKS.SOUTH_BRIDGE_Z]
+  ): void {
+    this.sampleWalkableY = sampleWalkableY;
+    this.sampleRiverX = sampleRiverX;
+    this.bridgeZs = bridgeZs;
+  }
 
   public constructor(
     private readonly assets: AssetRegistry,
@@ -174,7 +196,7 @@ export class EnemyAIController {
       const rig = new OperatorRigVisual(this.assets, enemyFaction, false, role);
       this.sceneRoot.add(rig.root);
 
-      const y = sampleWalkableSurfaceHeight(spec.x, spec.z);
+      const y = this.sampleWalkableY(spec.x, spec.z);
       const startPos = new THREE.Vector3(spec.x, y, spec.z);
       rig.root.position.copy(startPos);
       rig.root.rotation.y = spec.yaw;
@@ -184,23 +206,32 @@ export class EnemyAIController {
         startPos.clone(),
         new THREE.Vector3(
           spec.x + r,
-          sampleWalkableSurfaceHeight(spec.x + r, spec.z),
+          this.sampleWalkableY(spec.x + r, spec.z),
           spec.z
         ),
         new THREE.Vector3(
           spec.x + r * 0.4,
-          sampleWalkableSurfaceHeight(spec.x + r * 0.4, spec.z + r * 0.85),
+          this.sampleWalkableY(spec.x + r * 0.4, spec.z + r * 0.85),
           spec.z + r * 0.85
         ),
         new THREE.Vector3(
           spec.x - r * 0.75,
-          sampleWalkableSurfaceHeight(spec.x - r * 0.75, spec.z - r * 0.5),
+          this.sampleWalkableY(spec.x - r * 0.75, spec.z - r * 0.5),
           spec.z - r * 0.5
         ),
       ];
 
-      const baseHp = role === 'HEAVY' ? 115 : role === 'SUPPORT' || role === 'AIR_FORCE' ? 105 : 100;
-      const maxHp = Math.round(baseHp * hpMult);
+      const isHvt = Boolean(spec.isHvt);
+      const isSniper = Boolean(spec.isSniper);
+      const baseHp =
+        role === 'HEAVY'
+          ? 115
+          : role === 'SUPPORT' || role === 'AIR_FORCE'
+            ? 105
+            : isHvt
+              ? 165
+              : 100;
+      const maxHp = Math.round(baseHp * hpMult * (spec.hpMultiplier ?? 1.0));
       const magCap = role === 'SUPPORT' ? 60 : 30;
       const fireSound: SoundId =
         role === 'SUPPORT'
@@ -213,7 +244,7 @@ export class EnemyAIController {
 
       const fsm = new AIStateMachine({
         ...DEFAULT_AI_FSM_CONFIG,
-        sightRangeMeters: sightRange,
+        sightRangeMeters: isSniper ? sightRange * 1.65 : sightRange,
       });
 
       if (startInObjectiveAssaultPos) {
@@ -221,11 +252,16 @@ export class EnemyAIController {
       }
 
       const prefix = enemyFaction === 'TATMADAW' ? 'MM' : 'EAO';
+      const defaultCallsign = isHvt
+        ? `HVT-COMMANDER-${String(idx).padStart(2, '0')}`
+        : `${prefix}-${role.slice(0, 3)}-${String(idx).padStart(2, '0')}`;
       const unit: MissionEnemyUnit = {
         id: `msn_enm_${idx}`,
-        callsign: `${prefix}-${role.slice(0, 3)}-${String(idx).padStart(2, '0')}`,
+        callsign: spec.customCallsign ?? defaultCallsign,
         faction: enemyFaction,
         role,
+        isHvt,
+        isSniper,
         sectorTag: spec.sectorTag,
         rig,
         fsm,
@@ -282,6 +318,17 @@ export class EnemyAIController {
       else alive++;
     }
     return { alive, defeated, total: alive + defeated };
+  }
+
+  public getHvtCounts(): { alive: number; killed: number; total: number } {
+    let alive = 0;
+    let killed = 0;
+    for (const u of this.units) {
+      if (!u.isHvt) continue;
+      if (u.fsm.state === 'DEFEATED') killed++;
+      else alive++;
+    }
+    return { alive, killed, total: alive + killed };
   }
 
   public raycastEnemies(
@@ -426,14 +473,17 @@ export class EnemyAIController {
       faction: FactionId,
       callsign: string,
       weaponId?: 'rpg7_launcher' | 'm79_launcher'
-    ) => void
+    ) => void,
+    vehicleCoverTargets?: ReadonlyArray<CoverVehicleTarget>
   ): void {
+    this.frameTick = (this.frameTick + 1) & 3;
     const accMult =
       this.difficulty === 'RECRUIT' ? 0.72 : this.difficulty === 'ELITE' ? 1.22 : 1.0;
     const dmgMult =
       this.difficulty === 'RECRUIT' ? 0.75 : this.difficulty === 'ELITE' ? 1.2 : 1.0;
 
-    for (const u of this.units) {
+    for (let uIdx = 0; uIdx < this.units.length; uIdx++) {
+      const u = this.units[uIdx];
       if (u.fsm.state === 'DEFEATED') {
         u.rig.updateAnimation(dt, u.pos, u.yaw, 0, false, true, false, false);
         continue;
@@ -442,7 +492,7 @@ export class EnemyAIController {
       u.fireCooldown = Math.max(0, u.fireCooldown - dt);
       u.rocketCooldown = Math.max(0, u.rocketCooldown - dt);
 
-      // Evaluate closest visible opposing candidate
+      // Evaluate closest visible opposing candidate (staggered 4-frame raycast cache when > 8 units)
       const uEye = new THREE.Vector3(u.pos.x, u.pos.y + (u.crouched ? 1.15 : 1.62), u.pos.z);
       const uFwd = new THREE.Vector3(-Math.sin(u.yaw), 0, -Math.cos(u.yaw));
 
@@ -452,20 +502,56 @@ export class EnemyAIController {
         fwdDot: number;
       } | null = null;
 
-      for (const cand of targets) {
-        // In NEUTRAL state, enemies only visually detect human operators (never inanimate supply boxes!)
-        if (u.fsm.state === 'NEUTRAL' && cand.kind === 'DEFENSE_CACHE') continue;
+      const runFullScan =
+        this.units.length <= 8 ||
+        (uIdx + this.frameTick) % 4 === 0 ||
+        !u.lastVisibleTargetId;
 
-        const toC = cand.eyePos.clone().sub(uEye);
-        const dist = toC.length();
-        if (dist > 90 || (bestVisible && dist >= bestVisible.dist)) continue;
-        const dir = toC.divideScalar(Math.max(dist, 0.001));
-        const horiz = new THREE.Vector3(dir.x, 0, dir.z).normalize();
-        const fwdDot = uFwd.dot(horiz);
-
-        if (physics.castWorldRay(uEye, dir, dist - 0.55) === null) {
-          bestVisible = { cand, dist, fwdDot };
+      if (!runFullScan && u.lastVisibleTargetId) {
+        const cached = targets.find((t) => t.id === u.lastVisibleTargetId);
+        if (cached) {
+          const toC = cached.eyePos.clone().sub(uEye);
+          const dist = toC.length();
+          if (dist <= 92) {
+            const horiz = new THREE.Vector3(toC.x, 0, toC.z).normalize();
+            bestVisible = { cand: cached, dist, fwdDot: uFwd.dot(horiz) };
+          } else {
+            u.lastVisibleTargetId = null;
+          }
+        } else {
+          u.lastVisibleTargetId = null;
         }
+      }
+
+      if (runFullScan) {
+        for (const cand of targets) {
+          // In NEUTRAL state, enemies only visually detect human operators (never inanimate supply boxes!)
+          if (u.fsm.state === 'NEUTRAL' && cand.kind === 'DEFENSE_CACHE') continue;
+
+          const toC = cand.eyePos.clone().sub(uEye);
+          const dist = toC.length();
+          if (dist > 90 || (bestVisible && dist >= bestVisible.dist)) continue;
+          const dir = toC.divideScalar(Math.max(dist, 0.001));
+          const horiz = new THREE.Vector3(dir.x, 0, dir.z).normalize();
+          const fwdDot = uFwd.dot(horiz);
+
+          if (physics.castWorldRay(uEye, dir, dist - 0.55) === null) {
+            // Solid vehicle armor/bed blocks stealth detection when patrolling calmly (NEUTRAL)
+            if (u.fsm.state === 'NEUTRAL' && vehicleCoverTargets && vehicleCoverTargets.length > 0) {
+              const cover = evaluateVehicleCoverForTarget(
+                uEye,
+                cand.feetPos,
+                cand.crouched ?? false,
+                vehicleCoverTargets
+              );
+              if (cover.status === 'SOLID') {
+                continue;
+              }
+            }
+            bestVisible = { cand, dist, fwdDot };
+          }
+        }
+        u.lastVisibleTargetId = bestVisible ? bestVisible.cand.id : null;
       }
 
       const stepRes = u.fsm.step({
@@ -610,7 +696,8 @@ export class EnemyAIController {
                 audio,
                 mapRenderer,
                 onHitTarget,
-                onLaunchRocket
+                onLaunchRocket,
+                vehicleCoverTargets
               );
             }
           } else if (u.fsm.lastKnownTargetPos) {
@@ -659,7 +746,8 @@ export class EnemyAIController {
       faction: FactionId,
       callsign: string,
       weaponId?: 'rpg7_launcher' | 'm79_launcher'
-    ) => void
+    ) => void,
+    vehicleCoverTargets?: ReadonlyArray<CoverVehicleTarget>
   ): void {
     if (u.ammoInMag <= 0) {
       u.reloadTimer = 2.0;
@@ -717,7 +805,19 @@ export class EnemyAIController {
       Math.max(0.14, 0.56 * (1 - distance / 88)) * accMult
     );
     if (Math.random() < hitProb) {
-      mapRenderer.spawnTracer(muzzlePos, target.eyePos);
+      let tracerEnd = target.eyePos;
+      if (vehicleCoverTargets && vehicleCoverTargets.length > 0) {
+        const cov = evaluateVehicleCoverForTarget(
+          muzzlePos,
+          target.feetPos,
+          target.crouched ?? false,
+          vehicleCoverTargets
+        );
+        if (cov.blockingHit && cov.status === 'SOLID') {
+          tracerEnd = cov.blockingHit.point;
+        }
+      }
+      mapRenderer.spawnTracer(muzzlePos, tracerEnd);
       const rawDmg = (u.role === 'SUPPORT' ? 10 : 12) * dmgMult;
       onHitTarget(target, Math.max(4, Math.round(rawDmg)), u);
     } else {
@@ -743,14 +843,20 @@ export class EnemyAIController {
   ): number {
     let goalX = goal.x;
     let goalZ = goal.z;
-    // Route across North/South wooden river bridges instead of wading through deep water
-    const riverAtUnit = sampleRiverCenterX(u.pos.z);
-    const riverAtGoal = sampleRiverCenterX(goalZ);
-    if ((u.pos.x - riverAtUnit) * (goalX - riverAtGoal) < -12) {
-      const northDist = Math.abs(u.pos.z - LANDMARKS.NORTH_BRIDGE_Z);
-      const southDist = Math.abs(u.pos.z - LANDMARKS.SOUTH_BRIDGE_Z);
-      const bridgeZ = northDist < southDist ? LANDMARKS.NORTH_BRIDGE_Z : LANDMARKS.SOUTH_BRIDGE_Z;
-      const bridgeX = sampleRiverCenterX(bridgeZ);
+    // Route across river bridges instead of wading through deep water
+    const riverAtUnit = this.sampleRiverX(u.pos.z);
+    const riverAtGoal = this.sampleRiverX(goalZ);
+    if ((u.pos.x - riverAtUnit) * (goalX - riverAtGoal) < -12 && this.bridgeZs.length > 0) {
+      let bridgeZ = this.bridgeZs[0];
+      let bestDist = Math.abs(u.pos.z - bridgeZ);
+      for (const bz of this.bridgeZs) {
+        const d = Math.abs(u.pos.z - bz);
+        if (d < bestDist) {
+          bestDist = d;
+          bridgeZ = bz;
+        }
+      }
+      const bridgeX = this.sampleRiverX(bridgeZ);
       if (Math.abs(u.pos.z - bridgeZ) > 2.2 || Math.abs(u.pos.x - bridgeX) > 9.0) {
         goalX = bridgeX;
         goalZ = bridgeZ;
@@ -775,7 +881,7 @@ export class EnemyAIController {
       u.pos.z += sideZ * speed * 0.75 * dt;
       u.pos.y = THREE.MathUtils.damp(
         u.pos.y,
-        sampleWalkableSurfaceHeight(u.pos.x, u.pos.z),
+        this.sampleWalkableY(u.pos.x, u.pos.z),
         14,
         dt
       );
@@ -786,7 +892,7 @@ export class EnemyAIController {
     u.pos.z += dirZ * speed * dt;
     u.pos.y = THREE.MathUtils.damp(
       u.pos.y,
-      sampleWalkableSurfaceHeight(u.pos.x, u.pos.z),
+      this.sampleWalkableY(u.pos.x, u.pos.z),
       14,
       dt
     );

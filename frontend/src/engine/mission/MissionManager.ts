@@ -17,6 +17,7 @@ import type { PhysicsWorld } from '../physics/PhysicsWorld';
 import type { SpatialAudioEngine } from '../audio/SpatialAudioEngine';
 import type { MapRenderer } from '../renderer/MapRenderer';
 import { CaptureZoneManager, type CaptureZoneState } from './CaptureZoneManager';
+import { ConvoyController } from './ConvoyController';
 import {
   EnemyAIController,
   type CombatTargetCandidate,
@@ -68,6 +69,7 @@ export class MissionManager {
   public readonly events = new MissionEventSystem();
   public readonly enemyAI: EnemyAIController;
   public readonly captureZones: CaptureZoneManager;
+  public readonly convoy: ConvoyController;
   public readonly objectives = new ObjectiveManager();
   public readonly squad: SquadManager;
   public readonly npc: NPCController;
@@ -108,6 +110,7 @@ export class MissionManager {
   ) {
     this.enemyAI = new EnemyAIController(assets, sceneRoot, this.events);
     this.captureZones = new CaptureZoneManager(sceneRoot, this.events);
+    this.convoy = new ConvoyController(assets, sceneRoot, this.events);
     this.squad = new SquadManager(assets, sceneRoot, this.events);
     this.npc = new NPCController(assets, sceneRoot, this.events);
 
@@ -123,12 +126,15 @@ export class MissionManager {
     this.events.on('PROP_DESTROYED', ({ modelPath }) => {
       if (
         modelPath.includes('apc_vehicle') ||
-        modelPath.includes('military_truck')
+        modelPath.includes('military_truck') ||
+        modelPath.includes('ford_raptor')
       ) {
         this.vehiclesDestroyedCount += 1;
         this.events.emit('MISSION_NOTIFICATION', {
-          title: 'ENEMY ARMORED VEHICLE DESTROYED',
-          subtitle: 'OPTIONAL BONUS OBJECTIVE CREDITED',
+          title: modelPath.includes('ford_raptor')
+            ? 'VIP COMMAND MOTORCADE VEHICLE NEUTRALIZED'
+            : 'ENEMY ARMORED VEHICLE DESTROYED',
+          subtitle: 'OBJECTIVE PROGRESS UPDATED',
           tone: 'success',
         });
       }
@@ -217,6 +223,9 @@ export class MissionManager {
     if (def.defenseTarget) {
       this.npc.spawnDefenseTarget(def.defenseTarget);
     }
+    if (def.convoyVehicles && def.convoyVehicles.length > 0) {
+      this.convoy.spawnConvoy(def.convoyVehicles);
+    }
 
     this.events.emit('MISSION_NOTIFICATION', {
       title: `${def.codeName} // ${def.title}`,
@@ -231,6 +240,7 @@ export class MissionManager {
   public clearRuntimeEntities(): void {
     this.enemyAI.clearAll();
     this.captureZones.clearZones();
+    this.convoy.clearAll();
     this.squad.clearSquad();
     this.npc.clearAll();
     this.status = 'IDLE';
@@ -417,8 +427,9 @@ export class MissionManager {
       return { justCompleted: false, justFailed: true };
     }
 
-    // 2. Step Wave Spawner (Base Defense & Survival)
+    // 2. Step Wave Spawner & Moving Enemy Convoy Vehicles
     this.stepEncounterWaves(dt, playerFeetPos);
+    this.convoy.update(dt, this.elapsedSec);
 
     // 3. Assemble Combat Targets for Enemy AI (allied squadmates placed alongside player so enemies fight the whole squad!)
     const targets: CombatTargetCandidate[] = [];
@@ -553,6 +564,7 @@ export class MissionManager {
 
     // 8. Evaluate Mission Objectives
     const counts = this.enemyAI.getCounts();
+    const hvtCounts = this.enemyAI.getHvtCounts();
     const vipHpPct = this.npc.vip
       ? Math.round((this.npc.vip.hp / this.npc.vip.maxHp) * 100)
       : 100;
@@ -563,6 +575,8 @@ export class MissionManager {
     const evalRes = this.objectives.evaluate({
       playerPos: [playerFeetPos.x, playerFeetPos.y, playerFeetPos.z],
       totalEnemiesDefeated: counts.defeated,
+      hvtKilled: hvtCounts.killed,
+      headshots: this.headshotsCount,
       vehiclesDestroyed: this.vehiclesDestroyedCount,
       wavesCleared: this.wavesCleared,
       totalWaves: this.activeMission.waves.length,
@@ -683,6 +697,7 @@ export class MissionManager {
       ...this.enemyAI.getMinimapEntities(),
       ...this.squad.getMinimapEntities(),
       ...this.npc.getMinimapEntities(),
+      ...this.convoy.getMinimapEntities(),
     ];
   }
 
@@ -700,6 +715,7 @@ export class MissionManager {
       enemies: this.enemyAI.units,
       vip: this.npc.vip,
       defenseTarget: this.npc.defenseTarget,
+      convoyVehicles: this.convoy.vehicles,
     });
   }
 

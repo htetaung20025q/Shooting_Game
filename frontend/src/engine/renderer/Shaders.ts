@@ -97,13 +97,15 @@ export function createVolumetricSmokeMaterial(): THREE.ShaderMaterial {
   });
 }
 
-export function createAtmosphericSkyDome(): THREE.Mesh {
-  const geo = new THREE.SphereGeometry(520, 40, 24);
+export function createAtmosphericSkyDome(radius = 520): THREE.Mesh {
+  const geo = new THREE.SphereGeometry(radius, 48, 28);
   const mat = new THREE.ShaderMaterial({
     side: THREE.BackSide,
     depthWrite: false,
     uniforms: {
-      uSunDir: { value: new THREE.Vector3(0.48, 0.54, -0.69).normalize() },
+      uSunDir: { value: new THREE.Vector3(0.48, 0.56, -0.68).normalize() },
+      uZenithColor: { value: new THREE.Color(0.14, 0.30, 0.52) },
+      uHorizonColor: { value: new THREE.Color(0.68, 0.76, 0.74) },
     },
     vertexShader: /* glsl */ `
       varying vec3 vWorldDir;
@@ -115,33 +117,71 @@ export function createAtmosphericSkyDome(): THREE.Mesh {
     fragmentShader: /* glsl */ `
       varying vec3 vWorldDir;
       uniform vec3 uSunDir;
+      uniform vec3 uZenithColor;
+      uniform vec3 uHorizonColor;
+
+      float skyHash(vec2 p) {
+        return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+      }
+
+      float skyNoise(vec2 p) {
+        vec2 i = floor(p);
+        vec2 f = fract(p);
+        vec2 u = f * f * (3.0 - 2.0 * f);
+        return mix(
+          mix(skyHash(i), skyHash(i + vec2(1.0, 0.0)), u.x),
+          mix(skyHash(i + vec2(0.0, 1.0)), skyHash(i + vec2(1.0, 1.0)), u.x),
+          u.y
+        );
+      }
+
+      float cloudFbm(vec2 p) {
+        float v = 0.0;
+        v += skyNoise(p) * 0.54;
+        v += skyNoise(p * 2.13 + vec2(3.1, -1.7)) * 0.28;
+        v += skyNoise(p * 4.41 + vec2(-2.4, 5.2)) * 0.14;
+        return v;
+      }
 
       void main() {
         vec3 d = normalize(vWorldDir);
         float horizon = clamp(d.y, 0.0, 1.0);
-        // Natural Daylight Myanmar Highland Rainforest Sky
-        vec3 zenithCol = vec3(0.14, 0.32, 0.56);
-        vec3 midSkyCol = vec3(0.42, 0.59, 0.72);
-        vec3 horizonMist = vec3(0.74, 0.81, 0.78);
-        vec3 sky = mix(horizonMist, midSkyCol, smoothstep(0.0, 0.26, horizon));
-        sky = mix(sky, zenithCol, smoothstep(0.24, 0.88, horizon));
+        // Natural Daylight & Dynamic Time-of-Day Myanmar Highland Sky (prevents overexposed white skies)
+        vec3 midSkyCol = mix(uHorizonColor, uZenithColor, 0.48);
+        vec3 sky = mix(uHorizonColor * 0.92, midSkyCol, smoothstep(0.0, 0.24, horizon));
+        sky = mix(sky, uZenithColor, smoothstep(0.22, 0.86, horizon));
 
-        // Layered Distant Shan / Kachin Forested Mountain Ranges
-        float farRange = 0.065 + 0.028 * sin(d.x * 7.0 + 0.8) + 0.018 * cos(d.z * 11.0);
+        // Soft Monsoon Cirrus & Tropical Trade-Wind Cloud Layer (tinted smoothly by time-of-day)
+        if (d.y > 0.02) {
+          vec2 cloudUv = d.xz / (d.y + 0.19);
+          float c1 = cloudFbm(cloudUv * 1.15 + vec2(0.35, -0.22));
+          float c2 = cloudFbm(cloudUv * 2.65 + vec2(-1.4, 0.8));
+          float cloudMask = smoothstep(0.47, 0.78, c1 * 0.72 + c2 * 0.28) * smoothstep(0.02, 0.18, d.y);
+          float cloudShadow = smoothstep(0.38, 0.74, c2);
+          float sunAlign = max(dot(d, uSunDir), 0.0);
+          vec3 cloudLit = mix(uHorizonColor * 1.08, vec3(0.96, 0.94, 0.88), 0.35 + pow(sunAlign, 4.0) * 0.35);
+          vec3 cloudBase = mix(uZenithColor * 1.15, uHorizonColor * 0.82, 0.58);
+          vec3 cloudCol = mix(cloudBase, cloudLit, 1.0 - cloudShadow * 0.45);
+          sky = mix(sky, cloudCol, cloudMask * 0.62);
+        }
+
+        // Layered Distant Shan / Kachin Forested Mountain Ranges with Aerial Perspective Mist
+        float farRange = 0.068 + 0.028 * sin(d.x * 7.0 + 0.8) + 0.018 * cos(d.z * 11.0);
         float nearRange = 0.038 + 0.022 * sin(d.x * 13.0 + 2.4) + 0.014 * sin(d.z * 9.0);
         if (d.y < farRange && d.y > -0.15) {
-          vec3 farMount = vec3(0.32, 0.44, 0.42);
+          vec3 farMount = mix(vec3(0.24, 0.34, 0.35), uHorizonColor * 0.72, 0.45);
           sky = mix(farMount, sky, smoothstep(farRange - 0.01, farRange + 0.008, d.y));
         }
         if (d.y < nearRange && d.y > -0.18) {
-          vec3 nearMount = vec3(0.16, 0.28, 0.21);
+          vec3 nearMount = mix(vec3(0.14, 0.23, 0.18), uHorizonColor * 0.46, 0.25);
           sky = mix(nearMount, sky, smoothstep(nearRange - 0.008, nearRange + 0.006, d.y));
         }
 
+        // Controlled Mie Sun Halo & Clamped Disc (never blows out into whitewash)
         float sunDot = max(dot(d, uSunDir), 0.0);
-        sky += vec3(1.0, 0.88, 0.64) * pow(sunDot, 12.0) * 0.42;
-        sky += vec3(1.0, 0.98, 0.9) * smoothstep(0.998, 0.9997, sunDot) * 3.2;
-        gl_FragColor = vec4(sky, 1.0);
+        sky += mix(uHorizonColor, vec3(1.0, 0.86, 0.62), 0.65) * pow(sunDot, 10.0) * 0.26;
+        sky += vec3(1.0, 0.94, 0.82) * smoothstep(0.9985, 0.9998, sunDot) * 1.35;
+        gl_FragColor = vec4(min(sky, vec3(1.85)), 1.0);
       }
     `,
   });
@@ -298,11 +338,11 @@ export function createLushGrassMaterial(
     shader.fragmentShader = shader.fragmentShader.replace(
       '#include <dithering_fragment>',
       /* glsl */ `
-      // Subsurface sunlit blade translucency when looking toward tropical sun
+      // Subsurface sunlit blade translucency when looking toward tropical sun (natural olive-gold, never neon)
       vec3 gViewDir = normalize(cameraPosition - vGrassWorldPos);
-      float backLight = pow(max(dot(gViewDir, -uSunDir), 0.0), 3.0);
+      float backLight = pow(max(dot(gViewDir, -uSunDir), 0.0), 3.2);
       float skySheen = smoothstep(0.35, 1.0, vTipMask);
-      gl_FragColor.rgb += vec3(0.34, 0.44, 0.11) * (backLight * 0.48 + 0.05) * skySheen;
+      gl_FragColor.rgb += vec3(0.18, 0.24, 0.06) * (backLight * 0.42 + 0.03) * skySheen;
       #include <dithering_fragment>
       `
     );
@@ -323,8 +363,10 @@ export function createCanopyFoliageMaterial(
 ): THREE.MeshStandardMaterial {
   const mat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
-    roughness: 0.84,
+    roughness: 0.88,
     metalness: 0.0,
+    envMapIntensity: 0.42,
+    side: THREE.DoubleSide,
     vertexColors: true,
   });
   mat.onBeforeCompile = (shader) => {
@@ -399,13 +441,13 @@ export function createCanopyFoliageMaterial(
       /* glsl */ `
       #include <color_fragment>
       // Multi-scale 3D leaf-cluster dappling & canopy branch-pocket shading
-      float leafCluster = cNoise3(vCanopyWorldPos * 1.65);
-      float leafFine = cNoise3(vCanopyWorldPos * 4.8);
-      float cavity = smoothstep(0.24, 0.78, leafCluster * 0.65 + leafFine * 0.35);
-      float sunTop = smoothstep(-0.2, 0.85, vCanopyLocalNormal.y);
-      vec3 deepShade = vec3(0.28, 0.42, 0.24);
-      vec3 sunlitLeaf = vec3(1.18, 1.24, 0.88);
-      diffuseColor.rgb *= mix(deepShade, sunlitLeaf, cavity * (0.45 + 0.55 * sunTop));
+      float leafCluster = cNoise3(vCanopyWorldPos * 1.9);
+      float leafFine = cNoise3(vCanopyWorldPos * 5.6);
+      float cavity = smoothstep(0.2, 0.82, leafCluster * 0.6 + leafFine * 0.4);
+      float sunTop = smoothstep(-0.25, 0.85, vCanopyLocalNormal.y);
+      vec3 deepShade = vec3(0.24, 0.36, 0.21);
+      vec3 sunlitLeaf = vec3(0.94, 1.0, 0.72);
+      diffuseColor.rgb *= mix(deepShade, sunlitLeaf, cavity * (0.42 + 0.58 * sunTop));
       `
     );
   };
@@ -782,6 +824,7 @@ export function createSunShaftMaterial(): THREE.ShaderMaterial {
     uniforms: {
       uTime: { value: 0.0 },
       uColor: { value: new THREE.Color(1.0, 0.93, 0.74) },
+      uOpacity: { value: 0.085 },
     },
     vertexShader: /* glsl */ `
       varying vec2 vUv;
@@ -794,11 +837,12 @@ export function createSunShaftMaterial(): THREE.ShaderMaterial {
       varying vec2 vUv;
       uniform float uTime;
       uniform vec3 uColor;
+      uniform float uOpacity;
       void main() {
         float horiz = 1.0 - abs(vUv.x - 0.5) * 2.0;
         float vert = smoothstep(0.0, 0.35, vUv.y) * smoothstep(1.0, 0.25, vUv.y);
         float shimmer = 0.84 + 0.16 * sin(uTime * 0.95 + vUv.x * 6.2831);
-        float alpha = pow(max(horiz, 0.0), 2.2) * vert * 0.085 * shimmer;
+        float alpha = pow(max(horiz, 0.0), 2.2) * vert * uOpacity * shimmer;
         gl_FragColor = vec4(uColor, alpha);
       }
     `,

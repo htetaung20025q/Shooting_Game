@@ -16,8 +16,11 @@ import {
   sampleRiverCenterX,
   sampleWalkableSurfaceHeight,
 } from '../map/TerrainHeightfield';
+import type { TacticalMapDefinition } from '../map/MapTypes';
+import type { PassengerSystem } from '../vehicle/PassengerSystem';
 import type { MissionEnemyUnit } from './EnemyAIController';
 import type { MissionEventSystem } from './MissionEventSystem';
+import { type NavBridgeNode, SquadNavigation } from './SquadNavigation';
 
 export interface AlliedSquadMember {
   readonly id: string;
@@ -39,6 +42,7 @@ export interface AlliedSquadMember {
   fireCooldown: number;
   rocketCooldown: number;
   fireSound: SoundId;
+  lastVisibleEnemyId?: string | null;
 }
 
 // Strictly NO AIR_FORCE in Myanmar Army (TATMADAW)
@@ -84,8 +88,31 @@ const COMBAT_SKIRMISH_OFFSETS: ReadonlyArray<readonly [number, number]> = [
   [4.8, 1.4],
 ];
 
+function computeFormationOffset(index: number): readonly [number, number] {
+  if (index < FORMATION_OFFSETS.length) {
+    return FORMATION_OFFSETS[index];
+  }
+  const tier = Math.floor((index - FORMATION_OFFSETS.length) / 6) + 1;
+  const col = (index - FORMATION_OFFSETS.length) % 6;
+  const side = col % 2 === 0 ? -1 : 1;
+  const lane = Math.floor(col / 2) + 1;
+  return [side * (lane * 2.9 + (tier % 2) * 0.8), 9.0 + tier * 2.8];
+}
+
+function computeSkirmishOffset(index: number): readonly [number, number] {
+  if (index < COMBAT_SKIRMISH_OFFSETS.length) {
+    return COMBAT_SKIRMISH_OFFSETS[index];
+  }
+  const tier = Math.floor((index - COMBAT_SKIRMISH_OFFSETS.length) / 8) + 1;
+  const col = (index - COMBAT_SKIRMISH_OFFSETS.length) % 8;
+  const side = col % 2 === 0 ? -1 : 1;
+  const lane = Math.floor(col / 2) + 1;
+  return [side * (lane * 3.1 + 1.4), -3.8 + tier * 2.6];
+}
+
 /**
  * Allied 3D Human Squad System:
+ * - Supports 1..29 AI allies (up to 30v30 with player) with staggered LOS optimization.
  * - Uses full 11-bone articulated 3D human character models (OperatorRigVisual).
  * - Supports FOLLOW [G], HOLD POSITION [H], and REGROUP [J] commands.
  * - Obeys strict Stealth Rules of Engagement: allies NEVER fire at NEUTRAL enemies,
@@ -93,9 +120,12 @@ const COMBAT_SKIRMISH_OFFSETS: ReadonlyArray<readonly [number, number]> = [
  */
 export class SquadManager {
   public readonly members: AlliedSquadMember[] = [];
+  public readonly navigation = new SquadNavigation();
+  public passengerSystem: PassengerSystem | null = null;
   public activeCommand: SquadCommand = 'FOLLOW';
   public readonly holdAnchor = new THREE.Vector3();
   public casualtiesCount = 0;
+  private frameTick = 0;
 
   public constructor(
     private readonly assets: AssetRegistry,
@@ -103,17 +133,23 @@ export class SquadManager {
     private readonly events: MissionEventSystem
   ) {}
 
+  public setPassengerSystem(ps: PassengerSystem | null): void {
+    this.passengerSystem = ps;
+  }
+
   public spawnSquad(
     count: number,
     faction: FactionId,
-    playerSpawn: { readonly x: number; readonly z: number; readonly yaw: number }
+    playerSpawn: { readonly x: number; readonly z: number; readonly yaw: number },
+    walkableHeightSampler: (x: number, z: number) => number = sampleWalkableSurfaceHeight,
+    positionOverride?: (index: number) => { readonly x: number; readonly z: number }
   ): void {
     this.clearSquad();
     this.activeCommand = 'FOLLOW';
     this.casualtiesCount = 0;
     this.holdAnchor.set(
       playerSpawn.x,
-      sampleWalkableSurfaceHeight(playerSpawn.x, playerSpawn.z),
+      walkableHeightSampler(playerSpawn.x, playerSpawn.z),
       playerSpawn.z
     );
 
@@ -122,13 +158,14 @@ export class SquadManager {
 
     for (let i = 0; i < count; i++) {
       const role = roster[i % roster.length];
-      const offset = FORMATION_OFFSETS[i % FORMATION_OFFSETS.length];
+      const offset = computeFormationOffset(i);
       const rig = new OperatorRigVisual(this.assets, faction, true, role);
       this.sceneRoot.add(rig.root);
 
-      const wx = playerSpawn.x + offset[0];
-      const wz = playerSpawn.z + offset[1];
-      const wy = sampleWalkableSurfaceHeight(wx, wz);
+      const overridePt = positionOverride ? positionOverride(i) : null;
+      const wx = overridePt ? overridePt.x : playerSpawn.x + offset[0];
+      const wz = overridePt ? overridePt.z : playerSpawn.z + offset[1];
+      const wy = walkableHeightSampler(wx, wz);
       const startPos = new THREE.Vector3(wx, wy, wz);
       rig.root.position.copy(startPos);
       rig.root.rotation.y = playerSpawn.yaw;
@@ -244,13 +281,27 @@ export class SquadManager {
       faction: FactionId,
       callsign: string,
       weaponId?: 'rpg7_launcher' | 'm79_launcher'
-    ) => void
+    ) => void,
+    navOptions?: {
+      readonly sampleWalkableHeight?: (x: number, z: number) => number;
+      readonly sampleRiverCenterX?: (z: number) => number;
+      readonly bridges?: readonly NavBridgeNode[];
+      readonly mapDef?: TacticalMapDefinition;
+    }
   ): void {
     const cosY = Math.cos(playerYaw);
     const sinY = Math.sin(playerYaw);
     let allRegrouped = this.activeCommand === 'REGROUP';
 
+    const sampleWalk = navOptions?.sampleWalkableHeight ?? sampleWalkableSurfaceHeight;
+    const sampleRiverX = navOptions?.sampleRiverCenterX ?? sampleRiverCenterX;
+    const bridges: readonly NavBridgeNode[] = navOptions?.bridges ?? [
+      { x: sampleRiverCenterX(LANDMARKS.NORTH_BRIDGE_Z), z: LANDMARKS.NORTH_BRIDGE_Z },
+      { x: sampleRiverCenterX(LANDMARKS.SOUTH_BRIDGE_Z), z: LANDMARKS.SOUTH_BRIDGE_Z },
+    ];
+
     // Stealth check: allies stay silent while all enemies are NEUTRAL, then switch to aggressive assault once alerted/combat!
+    this.frameTick = (this.frameTick + 1) & 3;
     const combatEngaged = enemies.some(
       (e) => e.fsm.state === 'COMBAT' || e.fsm.state === 'ALERT'
     );
@@ -261,6 +312,15 @@ export class SquadManager {
         m.rig.updateAnimation(dt, m.pos, m.yaw, 0, false, true, false, false);
         continue;
       }
+
+      // Yield transform & animation control to PassengerSystem when riding, boarding, or disembarking
+      const pState = this.passengerSystem?.getStatus(m.id).state ?? 'ON_FOOT';
+      if (pState !== 'ON_FOOT') {
+        allRegrouped = false;
+        continue;
+      }
+      // Restore upright ground orientation cleanly once back ON_FOOT
+      m.rig.root.rotation.set(0, m.yaw, 0);
 
       m.fireCooldown = Math.max(0, m.fireCooldown - dt);
       m.rocketCooldown = Math.max(0, m.rocketCooldown - dt);
@@ -274,28 +334,53 @@ export class SquadManager {
         }
       }
 
-      // Evaluate both visible AND nearby alerted/combat enemies so squadmates maneuver into clear firing lanes!
+      // Staggered 4-frame LOS raycast caching for smooth 60 FPS in 30v30 firefights
       const mEye = new THREE.Vector3(m.pos.x, m.pos.y + 1.55, m.pos.z);
       let bestVisibleEnemy: { unit: MissionEnemyUnit; dist: number } | null = null;
       let nearestActiveHostile: { unit: MissionEnemyUnit; dist: number } | null = null;
 
       if (combatEngaged) {
-        for (const e of enemies) {
-          if (e.fsm.state !== 'COMBAT' && e.fsm.state !== 'ALERT' && e.fsm.state !== 'SEARCHING') {
-            continue;
-          }
-          const eEye = new THREE.Vector3(e.pos.x, e.pos.y + 1.45, e.pos.z);
-          const toE = eEye.clone().sub(mEye);
-          const dist = toE.length();
-          if (dist < 110 && (!nearestActiveHostile || dist < nearestActiveHostile.dist)) {
-            nearestActiveHostile = { unit: e, dist };
-          }
-          if (dist > 96 || (bestVisibleEnemy && dist >= bestVisibleEnemy.dist)) continue;
-          toE.divideScalar(Math.max(dist, 0.001));
-          if (physics.castWorldRay(mEye, toE, dist - 0.5) === null) {
-            bestVisibleEnemy = { unit: e, dist };
+        const runFullRayScan =
+          this.members.length <= 8 || (idx + this.frameTick) % 4 === 0 || !m.lastVisibleEnemyId;
+
+        if (!runFullRayScan && m.lastVisibleEnemyId) {
+          const cached = enemies.find(
+            (e) => e.id === m.lastVisibleEnemyId && e.fsm.state !== 'DEFEATED' && e.hp > 0
+          );
+          if (cached) {
+            const d = cached.pos.distanceTo(m.pos);
+            if (d <= 98) {
+              bestVisibleEnemy = { unit: cached, dist: d };
+              nearestActiveHostile = { unit: cached, dist: d };
+            } else {
+              m.lastVisibleEnemyId = null;
+            }
+          } else {
+            m.lastVisibleEnemyId = null;
           }
         }
+
+        if (runFullRayScan) {
+          for (const e of enemies) {
+            if (e.fsm.state !== 'COMBAT' && e.fsm.state !== 'ALERT' && e.fsm.state !== 'SEARCHING') {
+              continue;
+            }
+            const eEye = new THREE.Vector3(e.pos.x, e.pos.y + 1.45, e.pos.z);
+            const toE = eEye.clone().sub(mEye);
+            const dist = toE.length();
+            if (dist < 110 && (!nearestActiveHostile || dist < nearestActiveHostile.dist)) {
+              nearestActiveHostile = { unit: e, dist };
+            }
+            if (dist > 96 || (bestVisibleEnemy && dist >= bestVisibleEnemy.dist)) continue;
+            toE.divideScalar(Math.max(dist, 0.001));
+            if (physics.castWorldRay(mEye, toE, dist - 0.5) === null) {
+              bestVisibleEnemy = { unit: e, dist };
+            }
+          }
+          m.lastVisibleEnemyId = bestVisibleEnemy ? bestVisibleEnemy.unit.id : null;
+        }
+      } else {
+        m.lastVisibleEnemyId = null;
       }
 
       // Compute tactical destination according to active command & live combat posture
@@ -315,7 +400,7 @@ export class SquadManager {
         goalZ = playerFeetPos.z - tightX * sinY + tightZ * cosY;
         moveSpeedCap = 5.8;
       } else if (combatEngaged) {
-        const skirmishOffset = COMBAT_SKIRMISH_OFFSETS[idx % COMBAT_SKIRMISH_OFFSETS.length];
+        const skirmishOffset = computeSkirmishOffset(idx);
         if (!bestVisibleEnemy && nearestActiveHostile && nearestActiveHostile.dist < 85) {
           // Advance aggressively onto flanking firing lane toward the obstructed hostile!
           const toHx = nearestActiveHostile.unit.pos.x - playerFeetPos.x;
@@ -341,21 +426,17 @@ export class SquadManager {
         moveSpeedCap = 4.65;
       }
 
-      // Route across North/South wooden river bridges instead of wading waist-deep through the river
-      const riverAtMember = sampleRiverCenterX(m.pos.z);
-      const riverAtGoal = sampleRiverCenterX(goalZ);
-      const memberSide = m.pos.x - riverAtMember;
-      const goalSide = goalX - riverAtGoal;
-      if (memberSide * goalSide < -12) {
-        const northDist = Math.abs(m.pos.z - LANDMARKS.NORTH_BRIDGE_Z);
-        const southDist = Math.abs(m.pos.z - LANDMARKS.SOUTH_BRIDGE_Z);
-        const bridgeZ = northDist < southDist ? LANDMARKS.NORTH_BRIDGE_Z : LANDMARKS.SOUTH_BRIDGE_Z;
-        const bridgeX = sampleRiverCenterX(bridgeZ);
-        if (Math.abs(m.pos.z - bridgeZ) > 2.2 || Math.abs(m.pos.x - bridgeX) > 9.0) {
-          goalX = bridgeX;
-          goalZ = bridgeZ;
-        }
-      }
+      // Route cleanly across river bridges instead of wading waist-deep through river channels
+      const [routedX, routedZ] = this.navigation.resolveRiverBridgeWaypoint(
+        m.pos.x,
+        m.pos.z,
+        goalX,
+        goalZ,
+        bridges,
+        sampleRiverX
+      );
+      goalX = routedX;
+      goalZ = routedZ;
 
       const dx = goalX - m.pos.x;
       const dz = goalZ - m.pos.z;
@@ -367,8 +448,21 @@ export class SquadManager {
       let moveSpeed = 0;
       if (distToGoal > 1.35) {
         const stepSpeed = distToGoal > 7.0 ? moveSpeedCap : moveSpeedCap * 0.82;
-        const dirX = dx / distToGoal;
-        const dirZ = dz / distToGoal;
+        let dirX = dx / distToGoal;
+        let dirZ = dz / distToGoal;
+        if (navOptions?.mapDef) {
+          const [sx, sz] = this.navigation.computeAvoidanceSteering(
+            m.pos.x,
+            m.pos.z,
+            dirX,
+            dirZ,
+            navOptions.mapDef,
+            this.members,
+            m.id
+          );
+          dirX = sx;
+          dirZ = sz;
+        }
         if (!bestVisibleEnemy) {
           m.yaw = this.dampAngle(m.yaw, Math.atan2(-dirX, -dirZ), 9.5, dt);
         }
@@ -385,7 +479,7 @@ export class SquadManager {
         }
         m.pos.y = THREE.MathUtils.damp(
           m.pos.y,
-          sampleWalkableSurfaceHeight(m.pos.x, m.pos.z),
+          sampleWalk(m.pos.x, m.pos.z),
           14,
           dt
         );
@@ -509,13 +603,18 @@ export class SquadManager {
   }
 
   public getSquadStatuses(): SquadRoleMemberStatus[] {
-    return this.members.map((m) => ({
-      id: m.id,
-      callsign: m.callsign,
-      role: m.role,
-      alive: m.alive,
-      hpPct: Math.round((m.hp / m.maxHp) * 100),
-    }));
+    return this.members.map((m) => {
+      const p = this.passengerSystem?.getStatus(m.id);
+      return {
+        id: m.id,
+        callsign: m.callsign,
+        role: m.role,
+        alive: m.alive,
+        hpPct: Math.round((m.hp / m.maxHp) * 100),
+        passengerState: p?.state ?? 'ON_FOOT',
+        seatRole: p?.seatRole ?? null,
+      };
+    });
   }
 
   public getSurvivalRatio(): { alive: number; total: number; ratio: number } {
