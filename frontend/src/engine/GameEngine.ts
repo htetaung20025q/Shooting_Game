@@ -270,6 +270,8 @@ export class GameEngine {
   private mpSteppedPhysicsDt = 0;
   private mpCapturedJump = false;
   private hudPublishAccumulator = 0;
+  private indoorProbeTimer = 0;
+  private cachedIsIndoors = false;
   private fpsFrames = 0;
   private fpsTimer = 0;
   private shadowFrameCounter = 0;
@@ -413,7 +415,12 @@ export class GameEngine {
         this.audio.prefetchRawAudio(),
       ]);
 
-      scene.environment = this.assets.buildEnvironmentMap(renderer);
+      const initDpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
+      renderer.setPixelRatio(Math.max(0.65, Math.min(initDpr, profile.dprMax) * profile.renderScale));
+      scene.environment = profile.fastShaders ? null : this.assets.buildEnvironmentMap(renderer);
+      scene.environmentIntensity = profile.envMapIntensity;
+      camera.far = Math.min(1200, profile.cameraFarMeters);
+      camera.updateProjectionMatrix();
       weaponStudioService.ensureAllWeaponPhotographs(this.assets);
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
       renderer.toneMappingExposure = 0.98;
@@ -1521,12 +1528,26 @@ export class GameEngine {
     const profile = QUALITY_PROFILES[validated.graphicsPreset];
     if (this.renderer) {
       const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
-      this.renderer.setPixelRatio(Math.min(dpr, profile.dprMax));
+      this.renderer.setPixelRatio(
+        Math.max(0.65, Math.min(dpr, profile.dprMax) * profile.renderScale)
+      );
       this.renderer.shadowMap.enabled = profile.shadowsEnabled;
       this.renderer.shadowMap.needsUpdate = true;
     }
-    if (this.scene) {
+    if (this.scene && this.renderer) {
+      this.scene.environment = profile.fastShaders
+        ? null
+        : this.assets.buildEnvironmentMap(this.renderer);
       this.scene.environmentIntensity = profile.envMapIntensity;
+    }
+    if (this.camera) {
+      const baseFar = this.isOpenWorldActive
+        ? 1250
+        : this.activeArenaMapId !== 'sector_zero'
+          ? 1050
+          : 900;
+      this.camera.far = Math.min(baseFar, profile.cameraFarMeters);
+      this.camera.updateProjectionMatrix();
     }
     if (this.mapRenderer) {
       this.mapRenderer.applyQuality(profile);
@@ -1576,7 +1597,8 @@ export class GameEngine {
     this.mapRenderer.setWeatherRainEnabled(this.settings.weatherEffects !== false);
     if (this.camera) {
       this.camera.near = useOpenWorld ? 0.14 : 0.08;
-      this.camera.far = useOpenWorld ? 1250 : arenaMapId !== 'sector_zero' ? 1050 : 900;
+      const baseFar = useOpenWorld ? 1250 : arenaMapId !== 'sector_zero' ? 1050 : 900;
+      this.camera.far = Math.min(baseFar, profile.cameraFarMeters);
       this.camera.updateProjectionMatrix();
     }
     this.isOpenWorldActive = useOpenWorld;
@@ -2838,7 +2860,12 @@ export class GameEngine {
       this.stepAutonomousSkyDrones(dt);
     }
 
-    this.audio.updateListener(this.camera, this.physics.isPositionIndoors(this.player.feetPos));
+    this.indoorProbeTimer += dt;
+    if (this.indoorProbeTimer >= 0.25) {
+      this.indoorProbeTimer = 0;
+      this.cachedIsIndoors = this.physics.isPositionIndoors(this.player.feetPos);
+    }
+    this.audio.updateListener(this.camera, this.cachedIsIndoors);
 
     if (this.isPrivateColyseusMp) {
       this.colyseusMp.updateRemoteRendering(dt, this.camera.position);
@@ -2872,7 +2899,8 @@ export class GameEngine {
     this.mapRenderer.update(dt, this.elapsedSec, this.camera);
 
     this.hudPublishAccumulator += dt;
-    if (this.hudPublishAccumulator >= 1 / 20) {
+    const hudIntervalSec = 1 / QUALITY_PROFILES[this.settings.graphicsPreset].hudHz;
+    if (this.hudPublishAccumulator >= hudIntervalSec) {
       this.hudPublishAccumulator = 0;
       this.emitSnapshot();
     }

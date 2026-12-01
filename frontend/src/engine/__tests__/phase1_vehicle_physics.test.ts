@@ -215,5 +215,23 @@ describe('Phase 1: Vehicle Forward Axis Bug Fix & 4-Wheel VehiclePhysics', () =>
     vm.updateCamera(1 / 60, cam, 0, 0, 0.002, 75, () => 0, false);
     expect(tank.root.visible).toBe(true);
     expect(vm.getHudState(false)?.isOpticZoom).toBe(false);
+
+    // Helicopter gunner optic hides self-fuselage so downward aiming is never blocked by black cabin
+    const heli = vm.spawnVehicle({
+      id: 'test_heli',
+      typeId: 'helicopter',
+      faction: 'EAO',
+      pos: [0, 30, 0],
+      yaw: 0,
+    });
+    vm.mountPlayer(heli.id, 'PLAYER', 0);
+    vm.updateCamera(1 / 60, cam, 0, 260, 0.002, 75, () => 0, true);
+    expect(heli.root.visible).toBe(false);
+    expect(vm.getHudState(true)?.isOpticZoom).toBe(true);
+    expect(vm.getNetworkTurretAim().pitch).toBeLessThan(-0.3);
+
+    vm.updateCamera(1 / 60, cam, 0, 0, 0.002, 75, () => 0, false);
+    expect(heli.root.visible).toBe(true);
+    expect(vm.getHudState(false)?.isOpticZoom).toBe(false);
   });
 });

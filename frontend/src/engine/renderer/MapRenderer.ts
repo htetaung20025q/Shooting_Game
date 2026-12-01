@@ -148,6 +148,8 @@ export class MapRenderer {
   public readonly zoneRings = new Map<string, THREE.Mesh>();
   public readonly flagMeshes = new Map<'TATMADAW' | 'EAO', THREE.Group>();
   private dustMotes: THREE.Points | null = null;
+  private sunShaftGroup: THREE.Group | null = null;
+  private readonly terrainFastModeUniform = { value: 0.0 };
   private rainLines: THREE.LineSegments | null = null;
   private readonly rainUniforms = {
     uTime: { value: 0 },
@@ -327,7 +329,11 @@ export class MapRenderer {
     );
 
     // 2. Physically-Accurate Tropical Sunlight + Emerald Canopy Sky/Ground Bounce
-    this.hemiLight = new THREE.HemisphereLight(0xc4dce8, 0x2a3b22, 1.06);
+    this.hemiLight = new THREE.HemisphereLight(
+      0xc4dce8,
+      0x2a3b22,
+      this.quality.fastShaders ? 1.38 : 1.06
+    );
     this.root.add(this.hemiLight);
 
     this.sunLight = new THREE.DirectionalLight(0xffeed0, 2.85);
@@ -362,7 +368,8 @@ export class MapRenderer {
     terrainMat.roughness = 0.9;
     terrainMat.metalness = 0.02;
     terrainMat.normalScale.set(1.45, 1.45);
-    enhanceRealisticTerrainMaterial(terrainMat, RIVER_WATER_Y);
+    this.terrainFastModeUniform.value = this.quality.fastShaders ? 1.0 : 0.0;
+    enhanceRealisticTerrainMaterial(terrainMat, RIVER_WATER_Y, this.terrainFastModeUniform);
     const terrainMesh = new THREE.Mesh(compiledTerrain.geometry, terrainMat);
     terrainMesh.receiveShadow = true;
     terrainMesh.castShadow = false;
@@ -403,6 +410,7 @@ export class MapRenderer {
       depthWrite: false,
     });
     this.dustMotes = new THREE.Points(moteGeo, moteMat);
+    this.dustMotes.visible = !this.quality.fastShaders;
     this.root.add(this.dustMotes);
 
     // 6B. Single-Draw-Call GPU Tropical Monsoon Rain Streaks (active in wet jungle/river/border biomes)
@@ -490,6 +498,22 @@ export class MapRenderer {
       if (!prop.modelPath.includes('wooden_bridge')) {
         const lowGroup = buildPropSilhouetteLod(prop);
         lod.addLevel(lowGroup, this.quality.lodFarMeters);
+        const isSmallClutter =
+          prop.modelPath.includes('barrel') ||
+          prop.modelPath.includes('crate') ||
+          prop.modelPath.includes('sandbag') ||
+          prop.modelPath.includes('barrier') ||
+          prop.modelPath.includes('wire') ||
+          prop.modelPath.includes('well');
+        if (isSmallClutter) {
+          const culledEmpty = new THREE.Group();
+          lod.addLevel(
+            culledEmpty,
+            this.quality.fastShaders
+              ? this.quality.lodFarMeters * 2.2
+              : this.quality.lodFarMeters * 3.5
+          );
+        }
       }
 
       lod.position.set(prop.pos[0], prop.pos[1], prop.pos[2]);
@@ -1248,6 +1272,8 @@ export class MapRenderer {
   }
 
   private buildCanopySunShafts(): void {
+    const group = new THREE.Group();
+    group.visible = !this.quality.fastShaders;
     const shaftGeo = new THREE.PlaneGeometry(7.5, 28.0);
     const shaftLocations: ReadonlyArray<readonly [number, number, number]> = [
       [sampleRiverCenterX(-18), 11.5, -18],
@@ -1263,9 +1289,11 @@ export class MapRenderer {
         const beam = new THREE.Mesh(shaftGeo, this.sunShaftMaterial);
         beam.position.set(sx, sy, sz);
         beam.rotation.set(0.24, rotY, -0.32);
-        this.root.add(beam);
+        group.add(beam);
       }
     }
+    this.sunShaftGroup = group;
+    this.root.add(group);
   }
 
   private disposeFoliageGroup(): void {
@@ -1737,7 +1765,11 @@ export class MapRenderer {
     if (crownInst.instanceColor) crownInst.instanceColor.needsUpdate = true;
     group.add(trunkInst, crownInst);
 
-    const grassCount = Math.round((mapId === 'city_district' ? 1400 : 2600) * density);
+    const grassScale = this.quality.fastShaders ? 0.25 : 1.0;
+    const grassCount = Math.max(
+      40,
+      Math.round((mapId === 'city_district' ? 1400 : 2600) * density * grassScale)
+    );
     const grassGeo = buildLushGrassClumpGeometry(7, 0.54, 0.38, 0.028);
     const grassMat = createLushGrassMaterial(0xffffff, 0.55, 0.18, this.windTimeUniform);
     const grassInst = new THREE.InstancedMesh(grassGeo, grassMat, grassCount);
@@ -2233,6 +2265,16 @@ export class MapRenderer {
   public applyQuality(profile: QualityProfile): void {
     const prevDensity = this.quality.vegetationDensityMultiplier;
     this.quality = profile;
+    this.terrainFastModeUniform.value = profile.fastShaders ? 1.0 : 0.0;
+    if (this.hemiLight) {
+      this.hemiLight.intensity = profile.fastShaders ? 1.38 : 1.06;
+    }
+    if (this.dustMotes) {
+      this.dustMotes.visible = !profile.fastShaders;
+    }
+    if (this.sunShaftGroup) {
+      this.sunShaftGroup.visible = !profile.fastShaders;
+    }
     if (this.sunLight) {
       this.sunLight.castShadow = profile.shadowsEnabled;
       this.sunLight.shadow.mapSize.set(profile.shadowMapSize, profile.shadowMapSize);
@@ -2250,6 +2292,11 @@ export class MapRenderer {
     for (const obj of this.propVisuals.values()) {
       if (obj instanceof THREE.LOD && obj.levels.length >= 2) {
         obj.levels[1].distance = profile.lodFarMeters;
+        if (obj.levels.length >= 3) {
+          obj.levels[2].distance = profile.fastShaders
+            ? profile.lodFarMeters * 2.2
+            : profile.lodFarMeters * 3.5;
+        }
       }
     }
     if (Math.abs(prevDensity - profile.vegetationDensityMultiplier) > 0.05 && this.foliageGroup) {
@@ -2667,7 +2714,7 @@ export class MapRenderer {
     if (this.waterfallMaterial.uniforms.uTime) {
       this.waterfallMaterial.uniforms.uTime.value = elapsedSec;
     }
-    if (this.sunShaftMaterial.uniforms.uTime) {
+    if (this.sunShaftGroup?.visible && this.sunShaftMaterial.uniforms.uTime) {
       this.sunShaftMaterial.uniforms.uTime.value = elapsedSec;
     }
     this.windTimeUniform.value = elapsedSec;
@@ -2679,7 +2726,7 @@ export class MapRenderer {
     for (const p of this.smokePlanes) {
       p.quaternion.copy(camera.quaternion);
     }
-    if (this.dustMotes) {
+    if (this.dustMotes && this.dustMotes.visible) {
       this.dustMotes.rotation.y = elapsedSec * 0.014;
       this.dustMotes.position.y = Math.sin(elapsedSec * 0.45) * 0.25;
     }
