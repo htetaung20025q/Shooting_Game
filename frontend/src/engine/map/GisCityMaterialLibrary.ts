@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import type { AssetRegistry } from '../renderer/AssetRegistry';
-import { createJungleRiverMaterial } from '../renderer/Shaders';
 
 interface FacadeTextureBundle {
   readonly albedo: THREE.CanvasTexture;
@@ -8,9 +7,130 @@ interface FacadeTextureBundle {
   readonly roughness: THREE.CanvasTexture;
 }
 
+/**
+ * Dedicated Eastern Bago Tropical Water Shader (Rivers, Historic Moat & Lakes).
+ * Unlike the dense-jungle shader, this shader has ZERO custom vertex-attribute dependencies
+ * (works on streamed GLB river meshes AND triangulated 3D lake polygons), uses Bago's
+ * daylight fog density (0.00048), dual animated wave ripples, Schlick Fresnel sky reflection,
+ * sunlit specular sparkle, and subtle shoreline foam shimmer.
+ */
+export function createBagoWaterShaderMaterial(): THREE.ShaderMaterial {
+  const mat = new THREE.ShaderMaterial({
+    uniforms: {
+      uTime: { value: 0 },
+      uSunDir: { value: new THREE.Vector3(0.45, 0.78, 0.42).normalize() },
+      uDeepColor: { value: new THREE.Color(0x0b4c5e) },
+      uShallowColor: { value: new THREE.Color(0x1f8791) },
+      uSkyColor: { value: new THREE.Color(0xaed8f2) },
+      uFoamColor: { value: new THREE.Color(0xdcf5f8) },
+      uFogColor: { value: new THREE.Color(0xc2d5df) },
+      uFogDensity: { value: 0.00048 },
+    },
+    vertexShader: /* glsl */ `
+      uniform float uTime;
+      varying vec3 vWorldPos;
+      varying float vWaveHeight;
+
+      void main() {
+        vec4 worldPos = modelMatrix * vec4(position, 1.0);
+        // Subtle animated vertical swell so rivers & lakes visibly breathe
+        float swell =
+          sin(worldPos.x * 0.22 + uTime * 1.45) * 0.045 +
+          cos(worldPos.z * 0.26 - uTime * 1.15) * 0.038 +
+          sin((worldPos.x + worldPos.z) * 0.45 + uTime * 2.1) * 0.018;
+        worldPos.y += swell;
+        vWorldPos = worldPos.xyz;
+        vWaveHeight = swell;
+        gl_Position = projectionMatrix * viewMatrix * worldPos;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uTime;
+      uniform vec3 uSunDir;
+      uniform vec3 uDeepColor;
+      uniform vec3 uShallowColor;
+      uniform vec3 uSkyColor;
+      uniform vec3 uFoamColor;
+      uniform vec3 uFogColor;
+      uniform float uFogDensity;
+
+      varying vec3 vWorldPos;
+      varying float vWaveHeight;
+
+      float waveNoise(vec2 p) {
+        return sin(p.x) * cos(p.y);
+      }
+
+      void main() {
+        vec2 p = vWorldPos.xz;
+
+        // Multi-directional capillary ripples (cross-propagating lake & river waves)
+        float w1 = sin(p.x * 0.34 + uTime * 1.75) * cos(p.y * 0.29 - uTime * 1.35);
+        float w2 = sin((p.x * 0.62 - p.y * 0.48) + uTime * 2.4) * 0.55;
+        float w3 = cos((p.x * 1.25 + p.y * 1.15) - uTime * 3.1) * 0.28;
+        float w4 = waveNoise(p * 0.18 + vec2(uTime * 0.4, -uTime * 0.35)) * 0.4;
+
+        // Analytical surface normal perturbation
+        vec3 n = normalize(vec3(
+          (w1 * 0.18 + w2 * 0.14 + w3 * 0.09),
+          1.0,
+          (w2 * 0.16 - w1 * 0.14 + w4 * 0.12)
+        ));
+
+        vec3 viewDir = normalize(cameraPosition - vWorldPos);
+        float ndotv = clamp(dot(n, viewDir), 0.0, 1.0);
+
+        // Schlick Fresnel sky reflection
+        float fresnel = 0.06 + 0.94 * pow(1.0 - ndotv, 3.6);
+
+        // Tropical emerald-teal depth variation across the basin
+        float basinVar = clamp(0.5 + 0.35 * sin(p.x * 0.045) * cos(p.y * 0.045) + vWaveHeight * 4.5, 0.0, 1.0);
+        vec3 waterBody = mix(uDeepColor, uShallowColor, basinVar);
+
+        // Diffuse sunlight wrap + bright reflected sky
+        float ndotl = clamp(dot(n, uSunDir), 0.2, 1.0);
+        vec3 col = mix(waterBody * (0.72 + 0.38 * ndotl), uSkyColor, fresnel * 0.68);
+
+        // Crisp sunlit specular glints dancing on ripples
+        vec3 halfVec = normalize(uSunDir + viewDir);
+        float specTight = pow(max(dot(n, halfVec), 0.0), 140.0) * 1.15;
+        float specBroad = pow(max(dot(n, halfVec), 0.0), 22.0) * 0.22;
+        col += vec3(1.0, 0.96, 0.86) * (specTight + specBroad);
+
+        // Subtle sunlit foam crests on ripple peaks
+        float foamMask = smoothstep(0.62, 0.95, (w1 + w2) * 0.55 + 0.32);
+        col = mix(col, uFoamColor, foamMask * 0.22);
+
+        // Exponential squared atmospheric fog matched to Eastern Bago sky (0.00048)
+        float dist = length(cameraPosition - vWorldPos);
+        float fogFactor = 1.0 - exp(-pow(dist * uFogDensity, 2.0));
+        col = mix(col, uFogColor, clamp(fogFactor, 0.0, 1.0));
+
+        gl_FragColor = vec4(col, 0.91);
+      }
+    `,
+    transparent: true,
+    depthWrite: true,
+    side: THREE.DoubleSide,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
+  });
+  mat.name = 'BagoRiverWater';
+  mat.userData.sharedCached = true;
+  return mat;
+}
+
+/**
+ * Generates 1024×1024 HD PBR Myanmar Architecture Facade Maps:
+ * - Stucco trowel grain + tropical monsoon weathering + floor cornice moldings + pilasters
+ * - Burmese teak shuttered windows with reflective sky-glinting glass & wrought-iron security bars
+ * - Concrete tropical sun-breaker rain hoods + ornamental balconies
+ * - Split-AC condenser units + ground-floor striped shophouse awning accent
+ */
 function createMyanmarFacadeTextures(): FacadeTextureBundle | null {
   if (typeof document === 'undefined') return null;
-  const size = 512;
+  const size = 1024;
 
   const albCanvas = document.createElement('canvas');
   albCanvas.width = size;
@@ -29,130 +149,238 @@ function createMyanmarFacadeTextures(): FacadeTextureBundle | null {
 
   if (!aCtx || !bCtx || !rCtx) return null;
 
-  // 1. Neutral bright stucco base (multiplied by per-building vertex color for rich Myanmar variety!)
-  aCtx.fillStyle = '#e8e4dc';
+  // 1. Bright neutral lime-stucco base (multiplied cleanly by per-building vertex color)
+  aCtx.fillStyle = '#ece8df';
   aCtx.fillRect(0, 0, size, size);
   bCtx.fillStyle = '#808080';
   bCtx.fillRect(0, 0, size, size);
-  rCtx.fillStyle = '#dcdcdc'; // matte plaster (roughness ~0.86)
+  rCtx.fillStyle = '#dcdcdc'; // matte lime stucco (~0.86 roughness)
   rCtx.fillRect(0, 0, size, size);
 
-  // Subtle plaster trowel grain + tropical monsoon weathering streaks
+  // Fine plaster trowel texture + subtle tropical damp/monsoon grain
   let seed = 1337;
   const rand = (): number => {
     seed = (seed * 1664525 + 1013904223) >>> 0;
     return seed / 4294967296;
   };
-  for (let i = 0; i < 4200; i++) {
+  for (let i = 0; i < 12000; i++) {
     const x = Math.floor(rand() * size);
     const y = Math.floor(rand() * size);
-    const v = 212 + Math.floor(rand() * 34);
+    const v = 216 + Math.floor(rand() * 34);
     aCtx.fillStyle = `rgb(${v},${v - 2},${v - 5})`;
-    aCtx.fillRect(x, y, 3, 3);
-    const bv = 116 + Math.floor(rand() * 24);
+    aCtx.fillRect(x, y, 4, 4);
+    const bv = 114 + Math.floor(rand() * 28);
     bCtx.fillStyle = `rgb(${bv},${bv},${bv})`;
-    bCtx.fillRect(x, y, 2, 2);
+    bCtx.fillRect(x, y, 3, 3);
   }
 
-  // Horizontal floor slab molding / cornice trim at top & bottom of each story
-  aCtx.fillStyle = '#cfc7ba';
-  aCtx.fillRect(0, 0, size, 20);
-  aCtx.fillRect(0, size - 24, size, 24);
-  aCtx.fillStyle = '#b4aa9a';
-  aCtx.fillRect(0, 20, size, 6);
-  bCtx.fillStyle = '#b8b8b8';
-  bCtx.fillRect(0, 0, size, 22);
-  bCtx.fillRect(0, size - 24, size, 24);
-
-  // Vertical architectural corner/bay pilasters
-  for (const px of [0, 248, 502]) {
-    aCtx.fillStyle = '#dad4c8';
-    aCtx.fillRect(px, 0, 12, size);
-    bCtx.fillStyle = '#a0a0a0';
-    bCtx.fillRect(px, 0, 12, size);
+  // Subtle horizontal masonry plaster joint courses
+  aCtx.fillStyle = 'rgba(95, 86, 74, 0.07)';
+  bCtx.fillStyle = '#727272';
+  for (let y = 64; y < size - 64; y += 64) {
+    aCtx.fillRect(0, y, size, 2);
+    bCtx.fillRect(0, y, size, 2);
   }
 
-  // 2. Two Authentic Myanmar Shuttered Windows per tile (with lintel rain-hood, teak frame, glass mullions & sill)
-  const windowCenters = [128, 384];
-  for (const cx of windowCenters) {
-    const wx = cx - 64;
-    const wy = 104;
-    const ww = 128;
-    const wh = 196;
+  // Molded horizontal floor-slab cornice & frieze trim at top & bottom of each story
+  aCtx.fillStyle = '#d6cfc2';
+  aCtx.fillRect(0, 0, size, 40);
+  aCtx.fillStyle = '#bfb6a5';
+  aCtx.fillRect(0, 40, size, 12);
+  aCtx.fillStyle = 'rgba(42, 36, 30, 0.24)';
+  aCtx.fillRect(0, 52, size, 10);
 
-    // Subtle rain-stain weathering below sill
-    const grad = aCtx.createLinearGradient(0, wy + wh, 0, wy + wh + 74);
-    grad.addColorStop(0, 'rgba(72, 64, 52, 0.24)');
-    grad.addColorStop(1, 'rgba(72, 64, 52, 0.0)');
-    aCtx.fillStyle = grad;
-    aCtx.fillRect(wx - 6, wy + wh, ww + 12, 74);
+  aCtx.fillStyle = '#cec6b8';
+  aCtx.fillRect(0, size - 48, size, 48);
+  aCtx.fillStyle = '#b4ab9c';
+  aCtx.fillRect(0, size - 56, size, 8);
 
-    // Concrete tropical sun-breaker / rain hood above window
-    aCtx.fillStyle = '#c4bdb0';
-    aCtx.fillRect(wx - 16, wy - 20, ww + 32, 18);
-    aCtx.fillStyle = '#8b8377';
-    aCtx.fillRect(wx - 16, wy - 4, ww + 32, 6);
-    bCtx.fillStyle = '#e0e0e0';
-    bCtx.fillRect(wx - 16, wy - 20, ww + 32, 18);
+  bCtx.fillStyle = '#c8c8c8';
+  bCtx.fillRect(0, 0, size, 46);
+  bCtx.fillRect(0, size - 52, size, 52);
 
-    // Outer recessed shadow box
-    aCtx.fillStyle = '#3d342c';
-    aCtx.fillRect(wx - 6, wy - 2, ww + 12, wh + 8);
-    bCtx.fillStyle = '#363636';
+  // Architectural vertical corner & center-bay fluted pilasters
+  for (const px of [0, 496, 996]) {
+    const pw = 28;
+    aCtx.fillStyle = '#dfd9cc';
+    aCtx.fillRect(px, 0, pw, size);
+    aCtx.fillStyle = '#c7bfb0';
+    aCtx.fillRect(px + 6, 48, 4, size - 104);
+    aCtx.fillRect(px + 18, 48, 4, size - 104);
+    bCtx.fillStyle = '#b4b4b4';
+    bCtx.fillRect(px, 0, pw, size);
+  }
+
+  // 2. Two Detailed Myanmar Shuttered Windows + Balconies per Story Tile
+  const windowCenters = [256, 768];
+  for (let wIdx = 0; wIdx < windowCenters.length; wIdx++) {
+    const cx = windowCenters[wIdx];
+    const wx = cx - 126;
+    const wy = 204;
+    const ww = 252;
+    const wh = 384;
+
+    // Monsoon rain-stain weathering beneath sill
+    const rainGrad = aCtx.createLinearGradient(0, wy + wh + 24, 0, wy + wh + 180);
+    rainGrad.addColorStop(0, 'rgba(62, 55, 44, 0.26)');
+    rainGrad.addColorStop(1, 'rgba(62, 55, 44, 0.0)');
+    aCtx.fillStyle = rainGrad;
+    aCtx.fillRect(wx - 14, wy + wh + 24, ww + 28, 156);
+
+    // Concrete tropical sun-breaker / sloped rain hood above window
+    aCtx.fillStyle = '#cdc6b8';
+    aCtx.fillRect(wx - 34, wy - 44, ww + 68, 34);
+    aCtx.fillStyle = '#9b9385';
+    aCtx.fillRect(wx - 34, wy - 10, ww + 68, 14);
+    aCtx.fillStyle = 'rgba(28, 24, 20, 0.32)';
+    aCtx.fillRect(wx - 30, wy + 4, ww + 60, 14);
+    bCtx.fillStyle = '#eeeeee';
+    bCtx.fillRect(wx - 34, wy - 44, ww + 68, 36);
+
+    // Deep recessed outer masonry reveal
+    aCtx.fillStyle = '#3b322a';
+    aCtx.fillRect(wx - 12, wy - 4, ww + 24, wh + 14);
+    bCtx.fillStyle = '#2e2e2e';
     bCtx.fillRect(wx, wy, ww, wh);
 
-    // Burmese teak wood outer window frame
-    aCtx.fillStyle = '#5c3c24';
+    // Rich carved Burmese teak outer frame
+    aCtx.fillStyle = '#5f3d23';
     aCtx.fillRect(wx, wy, ww, wh);
+    aCtx.strokeStyle = '#7c5332';
+    aCtx.lineWidth = 4;
+    aCtx.strokeRect(wx + 4, wy + 4, ww - 8, wh - 8);
 
-    // Recessed reflective window glass panes (sky-tinted dark interior glass)
-    const gGrad = aCtx.createLinearGradient(wx, wy, wx, wy + wh);
-    gGrad.addColorStop(0, '#2a4152');
-    gGrad.addColorStop(0.55, '#192a36');
-    gGrad.addColorStop(1, '#101b24');
+    // Sky-reflecting recessed glass panes (glossy roughness 0.14 for realistic sunlight glint)
+    const gGrad = aCtx.createLinearGradient(wx, wy, wx + ww * 0.25, wy + wh);
+    gGrad.addColorStop(0, '#36586e');
+    gGrad.addColorStop(0.45, '#1e3545');
+    gGrad.addColorStop(1, '#101d28');
     aCtx.fillStyle = gGrad;
-    aCtx.fillRect(wx + 12, wy + 12, ww - 24, wh - 24);
-    // Low roughness on glass panes so sunlight glints crisply!
-    rCtx.fillStyle = '#303030';
-    rCtx.fillRect(wx + 12, wy + 12, ww - 24, wh - 24);
+    aCtx.fillRect(wx + 22, wy + 22, ww - 44, wh - 44);
 
-    // Subtle glass reflection highlight diagonal
-    aCtx.fillStyle = 'rgba(180, 215, 235, 0.16)';
+    // Subtle warm interior curtains / warm indoor depth hint in lower third
+    aCtx.fillStyle = 'rgba(235, 190, 128, 0.08)';
+    aCtx.fillRect(wx + 24, wy + wh * 0.56, ww - 48, wh * 0.36);
+
+    rCtx.fillStyle = '#242424'; // glossy glass panes
+    rCtx.fillRect(wx + 22, wy + 22, ww - 44, wh - 44);
+
+    // Crisp diagonal sky glare reflection across glass panes
+    aCtx.fillStyle = 'rgba(196, 228, 248, 0.20)';
     aCtx.beginPath();
-    aCtx.moveTo(wx + 14, wy + 14);
-    aCtx.lineTo(wx + 76, wy + 14);
-    aCtx.lineTo(wx + 14, wy + 96);
+    aCtx.moveTo(wx + 26, wy + 26);
+    aCtx.lineTo(wx + 158, wy + 26);
+    aCtx.lineTo(wx + 26, wy + 194);
     aCtx.closePath();
     aCtx.fill();
 
-    // Teak wooden mullions & decorative iron security bars
-    aCtx.fillStyle = '#6c492c';
-    aCtx.fillRect(cx - 4, wy + 10, 8, wh - 20);
-    aCtx.fillRect(wx + 10, wy + 72, ww - 20, 7);
-    aCtx.fillRect(wx + 10, wy + 132, ww - 20, 7);
+    aCtx.fillStyle = 'rgba(210, 236, 250, 0.10)';
+    aCtx.beginPath();
+    aCtx.moveTo(wx + 188, wy + 26);
+    aCtx.lineTo(wx + 226, wy + 26);
+    aCtx.lineTo(wx + 26, wy + 278);
+    aCtx.lineTo(wx + 26, wy + 236);
+    aCtx.closePath();
+    aCtx.fill();
 
-    // Open louvered side shutters (Burmese teak/olive timber)
-    for (const sx of [wx - 28, wx + ww + 4]) {
-      aCtx.fillStyle = '#4e3c2c';
-      aCtx.fillRect(sx, wy + 2, 24, wh - 4);
-      bCtx.fillStyle = '#a8a8a8';
-      bCtx.fillRect(sx, wy + 2, 24, wh - 4);
-      aCtx.fillStyle = '#35281d';
-      for (let ly = wy + 12; ly < wy + wh - 10; ly += 14) {
-        aCtx.fillRect(sx + 3, ly, 18, 4);
+    // Decorative wrought-iron Burmese security grille bars inside window
+    aCtx.fillStyle = 'rgba(22, 26, 30, 0.65)';
+    for (let gx = wx + 56; gx < wx + ww - 40; gx += 34) {
+      aCtx.fillRect(gx, wy + 22, 4, wh - 44);
+    }
+
+    // Carved Burmese teak mullions & transom bars
+    aCtx.fillStyle = '#6f4a2b';
+    aCtx.fillRect(cx - 8, wy + 18, 16, wh - 36);
+    aCtx.fillRect(wx + 18, wy + 118, ww - 36, 13);
+    aCtx.fillRect(wx + 18, wy + 248, ww - 36, 13);
+    bCtx.fillStyle = '#9c9c9c';
+    bCtx.fillRect(cx - 8, wy + 18, 16, wh - 36);
+    bCtx.fillRect(wx + 18, wy + 118, ww - 36, 13);
+    bCtx.fillRect(wx + 18, wy + 248, ww - 36, 13);
+
+    // Open louvered Burmese teak side shutters with individual slats
+    for (const sx of [wx - 58, wx + ww + 8]) {
+      aCtx.fillStyle = '#4f3a29';
+      aCtx.fillRect(sx, wy + 4, 50, wh - 8);
+      aCtx.strokeStyle = '#6b4f39';
+      aCtx.lineWidth = 3;
+      aCtx.strokeRect(sx + 2, wy + 6, 46, wh - 12);
+      bCtx.fillStyle = '#b4b4b4';
+      bCtx.fillRect(sx, wy + 4, 50, wh - 8);
+      for (let ly = wy + 18; ly < wy + wh - 18; ly += 18) {
+        aCtx.fillStyle = '#332418';
+        aCtx.fillRect(sx + 7, ly, 36, 6);
+        aCtx.fillStyle = '#684e38';
+        aCtx.fillRect(sx + 7, ly + 6, 36, 3);
+        bCtx.fillStyle = '#666666';
+        bCtx.fillRect(sx + 7, ly, 36, 6);
       }
     }
 
-    // Concrete window sill & decorative balcony rail below
-    aCtx.fillStyle = '#c8c1b4';
-    aCtx.fillRect(wx - 12, wy + wh, ww + 24, 14);
-    bCtx.fillStyle = '#d4d4d4';
-    bCtx.fillRect(wx - 12, wy + wh, ww + 24, 14);
+    // Molded concrete sill
+    aCtx.fillStyle = '#d0c8ba';
+    aCtx.fillRect(wx - 24, wy + wh, ww + 48, 24);
+    aCtx.fillStyle = '#a59d8f';
+    aCtx.fillRect(wx - 24, wy + wh + 20, ww + 48, 6);
+    bCtx.fillStyle = '#e2e2e2';
+    bCtx.fillRect(wx - 24, wy + wh, ww + 48, 24);
+
+    // Decorative wrought-iron Myanmar balcony railing beneath window
+    const balY = wy + wh + 26;
+    const balH = 98;
+    aCtx.fillStyle = '#2b3238';
+    aCtx.fillRect(wx - 22, balY, ww + 44, 8);
+    aCtx.fillRect(wx - 22, balY + balH - 8, ww + 44, 8);
+    for (let bx = wx - 16; bx <= wx + ww + 16; bx += 22) {
+      aCtx.fillRect(bx, balY + 8, 5, balH - 16);
+    }
+    bCtx.fillStyle = '#c0c0c0';
+    bCtx.fillRect(wx - 22, balY, ww + 44, 8);
+    bCtx.fillRect(wx - 22, balY + balH - 8, ww + 44, 8);
+    rCtx.fillStyle = '#505050';
+    rCtx.fillRect(wx - 22, balY, ww + 44, 8);
+
+    // Split-AC exterior condenser unit mounted beside second window (authentic Bago urban detail!)
+    if (wIdx === 1) {
+      const acX = wx + ww + 64;
+      const acY = wy + wh - 96;
+      aCtx.fillStyle = '#d8d5ce';
+      aCtx.fillRect(acX, acY, 74, 54);
+      aCtx.strokeStyle = '#928f88';
+      aCtx.lineWidth = 3;
+      aCtx.strokeRect(acX, acY, 74, 54);
+      // Fan grille circle
+      aCtx.fillStyle = '#383d42';
+      aCtx.beginPath();
+      aCtx.arc(acX + 26, acY + 27, 18, 0, Math.PI * 2);
+      aCtx.fill();
+      aCtx.strokeStyle = '#72787e';
+      aCtx.lineWidth = 2;
+      aCtx.beginPath();
+      aCtx.arc(acX + 26, acY + 27, 11, 0, Math.PI * 2);
+      aCtx.stroke();
+      // Right louver slats
+      aCtx.fillStyle = '#62666b';
+      for (let sy = acY + 10; sy < acY + 46; sy += 7) {
+        aCtx.fillRect(acX + 50, sy, 18, 3);
+      }
+      bCtx.fillStyle = '#e6e6e6';
+      bCtx.fillRect(acX, acY, 74, 54);
+    }
   }
 
-  // Subtle decorative horizontal ventilation louvers / ground-plinth band
-  aCtx.fillStyle = 'rgba(85, 76, 65, 0.18)';
-  aCtx.fillRect(0, size - 78, size, 54);
+  // 3. Decorative ground-floor ventilation band & subtle striped shophouse awning valance
+  const bandY = size - 166;
+  aCtx.fillStyle = 'rgba(72, 64, 54, 0.16)';
+  aCtx.fillRect(0, bandY, size, 110);
+  // Subtle alternating awning valance stripe band along bottom cornice
+  for (let ax = 36; ax < size - 36; ax += 48) {
+    aCtx.fillStyle = (Math.floor(ax / 48) % 2 === 0)
+      ? 'rgba(148, 56, 42, 0.24)'
+      : 'rgba(235, 228, 212, 0.28)';
+    aCtx.fillRect(ax, size - 120, 48, 32);
+  }
 
   const mkTex = (canvas: HTMLCanvasElement, isColor: boolean): THREE.CanvasTexture => {
     const tex = new THREE.CanvasTexture(canvas);
@@ -174,9 +402,12 @@ function createMyanmarFacadeTextures(): FacadeTextureBundle | null {
   };
 }
 
+/**
+ * Generates 512×512 HD PBR Corrugated Galvanized Zinc & Burmese Clay-Tile Roof Maps.
+ */
 function createMyanmarRoofTextures(): FacadeTextureBundle | null {
   if (typeof document === 'undefined') return null;
-  const size = 256;
+  const size = 512;
 
   const albCanvas = document.createElement('canvas');
   albCanvas.width = size;
@@ -195,30 +426,57 @@ function createMyanmarRoofTextures(): FacadeTextureBundle | null {
 
   if (!aCtx || !bCtx || !rCtx) return null;
 
-  aCtx.fillStyle = '#dedad2';
+  aCtx.fillStyle = '#e0dcd4';
   aCtx.fillRect(0, 0, size, size);
   bCtx.fillStyle = '#808080';
   bCtx.fillRect(0, 0, size, size);
-  rCtx.fillStyle = '#b4b4b4';
+  rCtx.fillStyle = '#a8a8a8';
   rCtx.fillRect(0, 0, size, size);
 
-  // Corrugated zinc / clay tile ribs
-  for (let x = 0; x < size; x += 12) {
-    aCtx.fillStyle = '#f2eee6';
-    aCtx.fillRect(x, 0, 5, size);
-    aCtx.fillStyle = '#a8a298';
-    aCtx.fillRect(x + 6, 0, 5, size);
-    bCtx.fillStyle = '#dcdcdc';
-    bCtx.fillRect(x, 0, 5, size);
-    bCtx.fillStyle = '#3c3c3c';
-    bCtx.fillRect(x + 6, 0, 5, size);
+  // Crisp corrugated zinc / terracotta tile ribs with specular crest contrast
+  for (let x = 0; x < size; x += 16) {
+    aCtx.fillStyle = '#f5f1e9';
+    aCtx.fillRect(x, 0, 6, size);
+    aCtx.fillStyle = '#c8c2b7';
+    aCtx.fillRect(x + 6, 0, 3, size);
+    aCtx.fillStyle = '#9c968b';
+    aCtx.fillRect(x + 9, 0, 5, size);
+    aCtx.fillStyle = '#c4beb3';
+    aCtx.fillRect(x + 14, 0, 2, size);
+
+    bCtx.fillStyle = '#e8e8e8';
+    bCtx.fillRect(x, 0, 6, size);
+    bCtx.fillStyle = '#323232';
+    bCtx.fillRect(x + 9, 0, 5, size);
+
+    // Glossy sunlit crests, rougher weathered valleys
+    rCtx.fillStyle = '#6c6c6c';
+    rCtx.fillRect(x, 0, 6, size);
+    rCtx.fillStyle = '#d8d8d8';
+    rCtx.fillRect(x + 9, 0, 5, size);
   }
-  // Overlapping horizontal sheet/tile joints
-  for (let y = 0; y < size; y += 42) {
-    aCtx.fillStyle = 'rgba(40, 34, 28, 0.34)';
-    aCtx.fillRect(0, y, size, 4);
-    bCtx.fillStyle = '#282828';
-    bCtx.fillRect(0, y, size, 4);
+
+  // Overlapping horizontal sheet / tile lap seams + subtle monsoon weathering
+  for (let y = 0; y < size; y += 64) {
+    aCtx.fillStyle = 'rgba(38, 32, 26, 0.36)';
+    aCtx.fillRect(0, y, size, 5);
+    aCtx.fillStyle = 'rgba(255, 250, 240, 0.25)';
+    aCtx.fillRect(0, y + 5, size, 2);
+    bCtx.fillStyle = '#222222';
+    bCtx.fillRect(0, y, size, 5);
+  }
+
+  // Subtle tropical patina speckles
+  let seed = 4242;
+  const rand = (): number => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+  for (let i = 0; i < 2400; i++) {
+    const x = Math.floor(rand() * size);
+    const y = Math.floor(rand() * size);
+    aCtx.fillStyle = rand() > 0.5 ? 'rgba(92, 74, 52, 0.14)' : 'rgba(65, 78, 56, 0.12)';
+    aCtx.fillRect(x, y, 4, 8);
   }
 
   const mkTex = (canvas: HTMLCanvasElement, isColor: boolean): THREE.CanvasTexture => {
@@ -249,14 +507,24 @@ function createMyanmarRoofTextures(): FacadeTextureBundle | null {
 export class GisCityMaterialLibrary {
   private readonly sharedMaterials = new Map<string, THREE.Material>();
   private readonly ownedTextures: THREE.Texture[] = [];
-  private readonly riverShaderMat: THREE.ShaderMaterial;
+  private readonly waterShaderMat: THREE.ShaderMaterial;
+  private readonly lakeBankMat: THREE.MeshStandardMaterial;
 
   public constructor(assets?: AssetRegistry | null) {
-    this.riverShaderMat = createJungleRiverMaterial();
-    this.riverShaderMat.userData.sharedCached = true;
-    this.sharedMaterials.set('BagoRiverWater', this.riverShaderMat);
+    this.waterShaderMat = createBagoWaterShaderMaterial();
+    this.waterShaderMat.userData.sharedCached = true;
+    this.sharedMaterials.set('BagoRiverWater', this.waterShaderMat);
 
-    // 1. Myanmar Home & Shophouse PBR Facade Material (vertex-colored per building)
+    // Masonry / stone lake embankment material for Bago's Historic Moat, Lake Pyar Kan & Okktha Lake
+    this.lakeBankMat = new THREE.MeshStandardMaterial({
+      color: 0x8e8778,
+      roughness: 0.9,
+      metalness: 0.04,
+    });
+    this.lakeBankMat.userData.sharedCached = true;
+    this.sharedMaterials.set('BagoLakeEmbankment', this.lakeBankMat);
+
+    // 1. Myanmar Home & Shophouse HD 1024×1024 PBR Facade Material (vertex-colored per building)
     const facadeTex = createMyanmarFacadeTextures();
     if (facadeTex) {
       this.ownedTextures.push(facadeTex.albedo, facadeTex.bump, facadeTex.roughness);
@@ -268,17 +536,17 @@ export class GisCityMaterialLibrary {
         ? {
             map: facadeTex.albedo,
             bumpMap: facadeTex.bump,
-            bumpScale: 0.14,
+            bumpScale: 0.22,
             roughnessMap: facadeTex.roughness,
           }
         : {}),
-      roughness: 0.86,
-      metalness: 0.06,
+      roughness: 0.84,
+      metalness: 0.08,
     });
     wallMat.userData.sharedCached = true;
     this.sharedMaterials.set('BagoWallStucco', wallMat);
 
-    // 2. Myanmar Corrugated Zinc & Clay Tile Roof Material (vertex-colored per building)
+    // 2. Myanmar HD 512×512 Corrugated Zinc & Clay Tile Roof Material (vertex-colored per building)
     const roofTex = createMyanmarRoofTextures();
     if (roofTex) {
       this.ownedTextures.push(roofTex.albedo, roofTex.bump, roofTex.roughness);
@@ -290,12 +558,12 @@ export class GisCityMaterialLibrary {
         ? {
             map: roofTex.albedo,
             bumpMap: roofTex.bump,
-            bumpScale: 0.16,
+            bumpScale: 0.22,
             roughnessMap: roofTex.roughness,
           }
         : {}),
-      roughness: 0.68,
-      metalness: 0.22,
+      roughness: 0.62,
+      metalness: 0.26,
     });
     roofMat.userData.sharedCached = true;
     this.sharedMaterials.set('BagoRoofMaterial', roofMat);
@@ -348,6 +616,14 @@ export class GisCityMaterialLibrary {
     }
   }
 
+  public getWaterMaterial(): THREE.ShaderMaterial {
+    return this.waterShaderMat;
+  }
+
+  public getLakeBankMaterial(): THREE.MeshStandardMaterial {
+    return this.lakeBankMat;
+  }
+
   public enhanceObjectMaterials(root: THREE.Object3D): void {
     root.traverse((child) => {
       if (!(child instanceof THREE.Mesh)) return;
@@ -370,8 +646,8 @@ export class GisCityMaterialLibrary {
   }
 
   public update(elapsedSec: number): void {
-    if (this.riverShaderMat.uniforms.uTime) {
-      this.riverShaderMat.uniforms.uTime.value = elapsedSec;
+    if (this.waterShaderMat.uniforms.uTime) {
+      this.waterShaderMat.uniforms.uTime.value = elapsedSec;
     }
   }
 

@@ -8,6 +8,7 @@ import {
   Compass,
   Crosshair as CrosshairIcon,
   HeartPulse,
+  MapPin,
   Maximize,
   Pause,
   RotateCw,
@@ -21,6 +22,7 @@ import {
 } from 'lucide-react';
 import { useHudTelemetry } from '../../store/useGameStore';
 import { isGisCityMap } from '../../../../shared/gisMapRegistry';
+import { sampleNearestBagoRoadName } from '../../../../shared/bagoRealRoadsAndLakes';
 import { gameEngineSingleton } from '../../engine/GameEngine';
 import { useMissionUi } from '../../engine/mission/MissionUIController';
 import { WEAPON_REGISTRY } from '../../engine/weapons/WeaponRegistry';
@@ -151,6 +153,8 @@ export const TacticalHud: React.FC = () => {
   const lang = hud.language;
 
   const isLowHp = hud.health > 0 && hud.health <= 35;
+  const currentBagoRoad =
+    hud.mapId === 'bago_east' ? sampleNearestBagoRoadName(hud.playerX, hud.playerZ, 34) : null;
   const scoreboardOpen = gameEngineSingleton.player.input.scoreboardHeld;
   const activeWeaponCfg = WEAPON_REGISTRY[hud.activeWeaponId];
   const activeWeaponPhoto = weaponStudioService.getWeaponPhotograph(
@@ -635,6 +639,24 @@ export const TacticalHud: React.FC = () => {
 
         {/* TOP-CENTER: Single Ultra-Slim Coordination Strip (Compass + Grid Coords + Waypoint + Clock) */}
         <div className="flex flex-col items-center gap-1.5 min-w-0">
+          {hud.mapId === 'bago_east' && (
+            <div className="bg-bg-primary/65 backdrop-blur-md border border-surface-border px-2.5 py-0.5 rounded-xs flex items-center gap-1.5 text-[11px] leading-tight shadow-panel max-w-full overflow-hidden">
+              <MapPin className="w-3 h-3 text-accent shrink-0" />
+              {currentBagoRoad ? (
+                <span className="font-myanmar font-semibold text-text-primary truncate">
+                  {lang === 'MM'
+                    ? currentBagoRoad.nameMm
+                    : lang === 'EN'
+                      ? currentBagoRoad.nameEn
+                      : `${currentBagoRoad.nameMm} • ${currentBagoRoad.nameEn}`}
+                </span>
+              ) : (
+                <span className="font-mono text-[10px] text-text-secondary truncate">
+                  {hud.regionName}
+                </span>
+              )}
+            </div>
+          )}
           <div className="bg-bg-primary/60 backdrop-blur-md border border-surface-border px-2 sm:px-3.5 py-1 rounded-xs font-mono text-[10px] sm:text-[11px] text-text-secondary flex items-center gap-1.5 sm:gap-3 shadow-panel max-w-full overflow-hidden">
             <span className="inline-flex items-center gap-1 text-accent font-bold shrink-0">
               <Compass className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
@@ -937,6 +959,15 @@ export const TacticalHud: React.FC = () => {
             </div>
           )}
 
+          {/* Incoming 120mm Artillery Salvo Telemetry Banner */}
+          {hud.artillery && hud.artillery.incomingShellsCount > 0 && (
+            <div className="bg-hostile-muted backdrop-blur-md border border-hostile px-3.5 py-1 rounded-xs font-mono text-[11px] font-bold text-hostile shadow-panel animate-pulse">
+              ◉ 120MM ARTILLERY INBOUND • {hud.artillery.incomingShellsCount} SHELL
+              {hud.artillery.incomingShellsCount === 1 ? '' : 'S'}
+              {hud.artillery.nextImpactSec !== null ? ` • ETA ${hud.artillery.nextImpactSec}s` : ''}
+            </div>
+          )}
+
           {/* Slim Transient Notification Banner */}
           {mHud?.notification && (
             <div className="bg-bg-primary/70 backdrop-blur-md px-3.5 py-1 rounded-xs border border-accent/60 text-center">
@@ -1023,8 +1054,61 @@ export const TacticalHud: React.FC = () => {
         </div>
       </div>
 
+      {/* Position 4: 120mm Mortar Prepare Progress & Compact Rangefinder (3D Mortar stands right in front of player!) */}
+      {hud.screen === 'IN_GAME' &&
+        hud.health > 0 &&
+        !hud.isDroneFpActive &&
+        !hud.activeVehicle &&
+        hud.artillery?.equipped && (
+          <div className="fixed top-[20%] inset-x-0 flex flex-col items-center pointer-events-none gap-1.5">
+            {!hud.artillery.isPrepared ? (
+              <div className="bg-bg-primary/85 backdrop-blur-md border border-accent px-4 py-2 rounded-xs w-72 space-y-1.5 text-center shadow-panel">
+                <div className="font-mono text-xs text-accent font-bold font-myanmar">
+                  {hud.artillery.prepareProgressPct < 35
+                    ? tCompact('DEPLOYING 120MM BASEPLATE...', '၁၂၀ မမ အောက်ခံပြား ချနေသည်...', lang)
+                    : hud.artillery.prepareProgressPct < 72
+                      ? tCompact('RAISING 120MM BARREL & BIPOD...', '၁၂၀ မမ ပြောင်းတပ်ဆင်နေသည်...', lang)
+                      : tCompact('ALIGNING MORTAR SIGHT...', 'ချိန်ခွက် ချိန်ညှိနေသည်...', lang)}{' '}
+                  {hud.artillery.prepareProgressPct}%
+                </div>
+                <ProgressBar
+                  value={hud.artillery.prepareProgressPct}
+                  max={100}
+                  variant="accent"
+                  size="sm"
+                />
+              </div>
+            ) : (
+              <div className="bg-bg-primary/75 backdrop-blur-md border border-hostile/70 px-3.5 py-1.5 rounded-xs font-mono text-[11px] flex items-center gap-2.5 shadow-panel font-myanmar">
+                <span className="text-hostile font-bold">
+                  {tCompact('120MM MORTAR ARMED', '၁၂၀ မမ အသင့်ဖြစ်ပြီ', lang)}
+                </span>
+                <span className="text-surface-border">|</span>
+                <span className="text-text-primary">
+                  {hud.artillery.aimDistanceMeters !== null
+                    ? `RANGE ${hud.artillery.aimDistanceMeters}M`
+                    : hud.artillery.pinnedTarget
+                      ? `PIN ${hud.artillery.pinnedDistanceMeters ?? 0}M`
+                      : 'AIM OR [M] MAP PIN'}
+                </span>
+                <span className="text-surface-border">|</span>
+                <span className="text-accent">
+                  {hud.artillery.salvosRemaining <= 0
+                    ? 'EMPTY'
+                    : hud.artillery.cooldownSec > 0
+                      ? `RELOAD ${hud.artillery.cooldownSec}s`
+                      : '[LMB] FIRE • [RMB/M] MAP'}
+                </span>
+              </div>
+            )}
+          </div>
+        )}
+
       {/* Dynamic Center Crosshair + Hitmarker */}
-      {hud.screen === 'IN_GAME' && hud.health > 0 && !hud.isDroneFpActive && (
+      {hud.screen === 'IN_GAME' &&
+        hud.health > 0 &&
+        !hud.isDroneFpActive &&
+        !hud.artillery?.equipped && (
         <div className="fixed inset-0 flex items-center justify-center">
           {!hud.isAds && (
             <div className="relative flex items-center justify-center">
@@ -1319,7 +1403,7 @@ export const TacticalHud: React.FC = () => {
                     : 'text-text-muted'
                 }
               >
-                [H / 4] HEAL
+                [H] HEAL
               </span>
             </div>
           )}
@@ -1441,6 +1525,99 @@ export const TacticalHud: React.FC = () => {
               <span>[E] EXIT</span>
             </div>
           </div>
+        ) : hud.artillery?.equipped ? (
+        /* Position 4: 120mm Artillery Fire-Support HUD Card */
+        <div className="bg-bg-primary/75 backdrop-blur-md border border-hostile/75 rounded-xs px-3 py-2 w-68 shadow-panel space-y-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <div className="font-display text-sm uppercase tracking-wider text-hostile truncate leading-tight font-myanmar">
+                {tCompact('120MM ARTILLERY', '၁၂၀ မမ လက်နက်ကြီး', lang)}
+              </div>
+              <div className="text-[10px] font-mono text-text-muted leading-none mt-0.5">
+                {hud.artillery.shellsPerSalvo}× 120MM HE • {hud.artillery.blastRadiusMeters}M BLAST
+              </div>
+            </div>
+            <Badge variant={hud.artillery.cooldownSec > 0 ? 'neutral' : 'hostile'} size="sm">
+              {hud.artillery.cooldownSec > 0 ? `${hud.artillery.cooldownSec}s` : '120MM'}
+            </Badge>
+          </div>
+
+          <div className="text-[10px] font-mono text-text-secondary bg-surface-muted/80 border border-surface-border rounded-xs px-2 py-1 flex items-center justify-between">
+            <span>
+              {hud.artillery.pinnedTarget
+                ? `MAP PIN: X:${hud.artillery.pinnedTarget.x} Z:${hud.artillery.pinnedTarget.z}`
+                : 'AIM GROUND & [LMB] OR [RMB] MAP'}
+            </span>
+            {hud.artillery.pinnedDistanceMeters !== null && (
+              <span className="text-accent font-bold">{hud.artillery.pinnedDistanceMeters}M</span>
+            )}
+          </div>
+
+          <div className="flex items-baseline justify-between border-t border-surface-border pt-1.5">
+            <div className="font-mono leading-none">
+              <span
+                className={`text-2xl font-bold ${
+                  hud.artillery.salvosRemaining <= 1 ? 'text-hostile' : 'text-text-primary'
+                }`}
+              >
+                {String(hud.artillery.salvosRemaining).padStart(2, '0')}
+              </span>
+              <span className="text-xs text-text-muted ml-1.5">
+                / {hud.artillery.maxSalvos} SALVOS
+              </span>
+            </div>
+
+            <div className="flex items-center gap-1 font-mono text-[10px]">
+              <button
+                type="button"
+                onClick={() => gameEngineSingleton.switchToWeaponSlot(0)}
+                className="pointer-events-auto px-1.5 py-0.5 rounded-xs border bg-bg-elevated/75 border-surface-border text-text-muted hover:border-accent cursor-pointer"
+              >
+                1
+              </button>
+              <button
+                type="button"
+                onClick={() => gameEngineSingleton.switchToWeaponSlot(1)}
+                className="pointer-events-auto px-1.5 py-0.5 rounded-xs border bg-bg-elevated/75 border-surface-border text-text-muted hover:border-accent cursor-pointer"
+              >
+                2
+              </button>
+              <button
+                type="button"
+                onClick={() => gameEngineSingleton.switchToWeaponSlot(2)}
+                className="pointer-events-auto px-1.5 py-0.5 rounded-xs border bg-bg-elevated/75 border-surface-border text-text-muted hover:border-accent cursor-pointer"
+              >
+                3
+              </button>
+              <button
+                type="button"
+                onClick={() => gameEngineSingleton.selectArtillerySlot()}
+                className="pointer-events-auto px-1.5 py-0.5 rounded-xs border bg-hostile-muted border-hostile text-hostile font-bold cursor-pointer"
+              >
+                4•120MM
+              </button>
+            </div>
+          </div>
+
+          {hud.artillery.cooldownSec > 0 && (
+            <div>
+              <div className="flex justify-between font-mono text-[10px] text-accent mb-0.5">
+                <span>BATTERY RELOADING</span>
+                <span>{hud.artillery.cooldownSec}s</span>
+              </div>
+              <ProgressBar
+                value={
+                  ((hud.artillery.maxCooldownSec - hud.artillery.cooldownSec) /
+                    Math.max(0.1, hud.artillery.maxCooldownSec)) *
+                  100
+                }
+                max={100}
+                variant="hostile"
+                size="sm"
+              />
+            </div>
+          )}
+        </div>
         ) : (
         /* Sleek Compact Gun & Ammo Cluster */
         <div className="bg-bg-primary/65 backdrop-blur-md border border-surface-border rounded-xs px-3 py-2 w-64 shadow-panel">
@@ -1515,6 +1692,19 @@ export const TacticalHud: React.FC = () => {
               >
                 3
               </span>
+              {hud.artillery?.available && (
+                <button
+                  type="button"
+                  onClick={() => gameEngineSingleton.selectArtillerySlot()}
+                  className={`pointer-events-auto px-1.5 py-0.5 rounded-xs border cursor-pointer ${
+                    hud.artillery.equipped
+                      ? 'bg-hostile-muted border-hostile text-hostile font-bold'
+                      : 'bg-hostile-muted/40 border-hostile/60 text-hostile hover:border-hostile'
+                  }`}
+                >
+                  4•120MM
+                </button>
+              )}
             </div>
           </div>
 

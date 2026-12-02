@@ -1,15 +1,25 @@
+import type { VehicleTypeId } from '../../contracts/game.contracts';
 import type { VehicleGear, VehicleSurfaceKind } from '../vehicle/VehiclePhysics';
-import type { AudioManager } from './AudioManager';
+import type { AudioManager, SoundId } from './AudioManager';
 
 export interface VehicleAudioTelemetry {
   readonly active: boolean;
+  readonly vehicleType?: VehicleTypeId;
   readonly speedMps: number;
   readonly lateralSpeedMps: number;
   readonly throttle: number;
   readonly rpmNormalized: number;
+  readonly rotorRpm?: number;
   readonly gear: VehicleGear;
   readonly surface: VehicleSurfaceKind;
   readonly tireSkidIntensity: number;
+}
+
+function resolveLoopSoundIdForVehicle(vehicleType?: VehicleTypeId): SoundId | null {
+  if (vehicleType === 'tank' || vehicleType === 'apc_vehicle') return 'vehicle_tank_track';
+  if (vehicleType === 'helicopter') return 'vehicle_helicopter';
+  if (vehicleType === 'military_truck') return 'vehicle_truck';
+  return null;
 }
 
 /**
@@ -30,7 +40,66 @@ export class VehicleAudioSynth {
   private tireFilter: BiquadFilterNode | null = null;
   private tireGain: GainNode | null = null;
 
+  // Real MP3 sample-backed continuous loop for Tank Tracks, Military Truck & Helicopter Rotors
+  private sampleLoopSrc: AudioBufferSourceNode | null = null;
+  private sampleLoopGain: GainNode | null = null;
+  private activeLoopSoundId: SoundId | null = null;
+
   public constructor(private readonly audio: AudioManager) {}
+
+  public getActiveLoopSoundId(): SoundId | null {
+    return this.activeLoopSoundId;
+  }
+
+  private stopSampleLoop(): void {
+    if (this.sampleLoopSrc) {
+      try {
+        this.sampleLoopSrc.stop();
+        this.sampleLoopSrc.disconnect();
+      } catch {
+        // Ignore already-stopped loop node
+      }
+      this.sampleLoopSrc = null;
+    }
+    if (this.sampleLoopGain) {
+      try {
+        this.sampleLoopGain.disconnect();
+      } catch {
+        // Safe cleanup
+      }
+      this.sampleLoopGain = null;
+    }
+    this.activeLoopSoundId = null;
+  }
+
+  private ensureSampleLoop(ctx: AudioContext, desiredId: SoundId | null): boolean {
+    if (!desiredId) {
+      if (this.activeLoopSoundId) this.stopSampleLoop();
+      return false;
+    }
+    if (this.activeLoopSoundId === desiredId && this.sampleLoopSrc && this.sampleLoopGain) {
+      return true;
+    }
+    const envBus = this.audio.getEnvironmentBus();
+    const buf = this.audio.getDecodedSoundBuffer(desiredId);
+    if (!envBus || !buf) {
+      if (this.activeLoopSoundId) this.stopSampleLoop();
+      return false;
+    }
+    this.stopSampleLoop();
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.loop = true;
+    const gain = ctx.createGain();
+    gain.gain.value = 0.0001;
+    src.connect(gain);
+    gain.connect(envBus);
+    src.start(0);
+    this.sampleLoopSrc = src;
+    this.sampleLoopGain = gain;
+    this.activeLoopSoundId = desiredId;
+    return true;
+  }
 
   private ensureGraph(): boolean {
     if (this.disposed) return false;
@@ -106,7 +175,31 @@ export class VehicleAudioSynth {
     const smooth = Math.max(0.02, Math.min(0.18, dt * 2.5));
     const absSpeed = Math.abs(t.speedMps);
 
-    // Simulated 6-speed transmission sawtooth saw-tooth RPM step wave
+    // Real MP3 sample-backed loop for Tank Tracks, Military Truck, and Helicopter Rotors
+    const desiredLoopId = resolveLoopSoundIdForVehicle(t.vehicleType);
+    const hasSampleLoop = this.ensureSampleLoop(ctx, desiredLoopId);
+    if (hasSampleLoop && this.sampleLoopSrc && this.sampleLoopGain) {
+      let targetRate = 1.0;
+      let targetSampleGain = 0.25;
+      if (desiredLoopId === 'vehicle_helicopter') {
+        const rotor = Math.max(0.15, Math.min(1.2, t.rotorRpm ?? 0.65));
+        targetRate = 0.72 + rotor * 0.42 + Math.min(0.16, absSpeed / 90);
+        targetSampleGain = 0.26 + rotor * 0.48;
+      } else if (desiredLoopId === 'vehicle_tank_track') {
+        // Tank track rattle scales strongly with movement speed while idling softly at rest
+        const moveFactor = Math.min(1, absSpeed / 12);
+        targetRate = 0.78 + moveFactor * 0.48 + Math.abs(t.throttle) * 0.08;
+        targetSampleGain = 0.06 + moveFactor * 0.64 + Math.abs(t.throttle) * 0.14;
+      } else if (desiredLoopId === 'vehicle_truck') {
+        const moveFactor = Math.min(1, absSpeed / 18);
+        targetRate = 0.84 + moveFactor * 0.4 + t.rpmNormalized * 0.16;
+        targetSampleGain = 0.18 + moveFactor * 0.46 + Math.abs(t.throttle) * 0.16;
+      }
+      this.sampleLoopSrc.playbackRate.setTargetAtTime(targetRate, now, smooth);
+      this.sampleLoopGain.gain.setTargetAtTime(targetSampleGain, now, smooth);
+    }
+
+    // Simulated 6-speed transmission sawtooth saw-tooth RPM step wave (full for Ford Raptor / fallback, subtle sub-rumble for sampled vehicles)
     const virtualGear = Math.min(6, Math.max(1, Math.floor(absSpeed / 5.4) + 1));
     const gearLocalRpm = ((absSpeed % 5.4) / 5.4) * 0.55 + t.rpmNormalized * 0.45;
     const baseFreq = t.gear === 'R' ? 54 + absSpeed * 4.2 : 44 + gearLocalRpm * 76 + virtualGear * 6;
@@ -117,8 +210,10 @@ export class VehicleAudioSynth {
     const filterCutoff = 190 + t.rpmNormalized * 520 + Math.abs(t.throttle) * 280;
     this.engineFilter?.frequency.setTargetAtTime(filterCutoff, now, smooth);
 
-    const targetEngineGain = 0.045 + t.rpmNormalized * 0.08 + Math.abs(t.throttle) * 0.04;
-    this.engineGain?.gain.setTargetAtTime(targetEngineGain, now, smooth);
+    const synthWeight = hasSampleLoop ? (desiredLoopId === 'vehicle_helicopter' ? 0.001 : 0.18) : 1.0;
+    const targetEngineGain =
+      (0.045 + t.rpmNormalized * 0.08 + Math.abs(t.throttle) * 0.04) * synthWeight;
+    this.engineGain?.gain.setTargetAtTime(Math.max(0.0001, targetEngineGain), now, smooth);
 
     // Surface & tire traction audio modulation
     const tireSpeedFactor = Math.min(1, absSpeed / 22);
@@ -146,10 +241,16 @@ export class VehicleAudioSynth {
   }
 
   private silence(ctx: AudioContext | null): void {
-    if (!this.started || !ctx) return;
+    if (!this.started || !ctx) {
+      this.stopSampleLoop();
+      return;
+    }
     const now = ctx.currentTime;
     this.engineGain?.gain.setTargetAtTime(0.0001, now, 0.08);
     this.tireGain?.gain.setTargetAtTime(0.0001, now, 0.08);
+    if (this.sampleLoopGain) {
+      this.sampleLoopGain.gain.setTargetAtTime(0.0001, now, 0.08);
+    }
   }
 
   public stop(): void {
@@ -160,6 +261,7 @@ export class VehicleAudioSynth {
     if (this.disposed) return;
     this.disposed = true;
     this.started = false;
+    this.stopSampleLoop();
     try {
       this.engineOscPrimary?.stop();
       this.engineOscSub?.stop();

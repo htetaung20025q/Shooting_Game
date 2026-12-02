@@ -2,6 +2,7 @@ import React, { useEffect, useRef } from 'react';
 import { Maximize2 } from 'lucide-react';
 import type { MultiplayerMapId } from '../../../../shared/multiplayerTypes';
 import { BAGO_EAST_BASES, getBagoEastServerBundle } from '../../../../shared/mapLayout';
+import { BAGO_REAL_LAKES } from '../../../../shared/bagoRealRoadsAndLakes';
 import { gameEngineSingleton } from '../../engine/GameEngine';
 import {
   BORDER_HIGHWAY_POINTS,
@@ -252,6 +253,25 @@ export const MinimapCanvas: React.FC<MinimapCanvasProps> = ({
             ctx.stroke();
           }
         }
+        // Highlight real lakes & historic moat polygons with crisp shoreline outlines
+        for (const lake of BAGO_REAL_LAKES) {
+          if (lake.ring.length < 3) continue;
+          ctx.beginPath();
+          lake.ring.forEach(([wx, wz], idx) => {
+            const [rx, rz] = toRadar(wx, wz);
+            if (idx === 0) ctx.moveTo(rx, rz);
+            else ctx.lineTo(rx, rz);
+          });
+          ctx.closePath();
+          ctx.fillStyle = colWater;
+          ctx.globalAlpha = 0.86;
+          ctx.fill();
+          ctx.strokeStyle = colAlly;
+          ctx.globalAlpha = 0.72;
+          ctx.lineWidth = 1.0;
+          ctx.stroke();
+        }
+        ctx.globalAlpha = 1;
         // Real OSM road network
         ctx.lineCap = 'round';
         ctx.lineJoin = 'round';

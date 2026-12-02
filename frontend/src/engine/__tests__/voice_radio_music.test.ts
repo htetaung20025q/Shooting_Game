@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { SettingsSchema, type GameSettings } from '../../contracts/game.contracts';
 import { formatMissionTypeLabel, tText } from '../../i18n/localization';
 import { AudioAssetRegistry } from '../audio/AudioAssetRegistry';
-import { AudioManager } from '../audio/AudioManager';
+import { AudioManager, CORE_SOUND_IDS, soundUrlFor } from '../audio/AudioManager';
+import { VehicleAudioSynth } from '../audio/VehicleAudioSynth';
 import { FactionVoiceRegistry } from '../audio/FactionVoiceRegistry';
 import { MissionAudioController } from '../audio/MissionAudioController';
 import { MusicManager } from '../audio/MusicManager';
@@ -245,5 +246,48 @@ describe('Bilingual (EN / မြန်မာ), နယ်မြေရှင်း
     mgr.applySettings({ ...DEFAULT_TEST_SETTINGS, subtitlesEnabled: false });
     expect(mgr.subtitles.isEnabled).toBe(false);
     mgr.voiceManager.stopAll();
+  });
+
+  it('registers and verifies all 8 real MP3 vehicle, weapon, reload, and explosion audio assets', async () => {
+    const fs = await loadNodeFs();
+    const mp3SoundExpectations = [
+      { id: 'vehicle_tank_track' as const, file: 'assets/audio/vehicle_tank_track.mp3' },
+      { id: 'vehicle_helicopter' as const, file: 'assets/audio/vehicle_helicopter.mp3' },
+      { id: 'vehicle_truck' as const, file: 'assets/audio/vehicle_truck.mp3' },
+      { id: 'heli_missile_fire' as const, file: 'assets/audio/heli_missile_fire.mp3' },
+      { id: 'pistol_fire' as const, file: 'assets/audio/pistol_fire.mp3' },
+      { id: 'glock_fire' as const, file: 'assets/audio/pistol_fire.mp3' },
+      { id: 'explosion' as const, file: 'assets/audio/explosion.mp3' },
+      { id: 'gun_reload' as const, file: 'assets/audio/gun_reload.mp3' },
+      { id: 'rpg_launch' as const, file: 'assets/audio/rpg_launch.mp3' },
+    ];
+
+    for (const item of mp3SoundExpectations) {
+      expect(CORE_SOUND_IDS).toContain(item.id);
+      expect(soundUrlFor(item.id)).toBe(`/${item.file}`);
+      const full = resolveFrontendPublicFile(item.file);
+      expect(fs.existsSync(full)).toBe(true);
+      expect(fs.statSync(full).size).toBeGreaterThan(10_000);
+    }
+
+    // Verify VehicleAudioSynth gracefully handles all vehicle types including sampled loops
+    const mgr = new AudioManager(DEFAULT_TEST_SETTINGS);
+    const synth = new VehicleAudioSynth(mgr);
+    for (const vehicleType of ['tank', 'military_truck', 'helicopter', 'ford_raptor'] as const) {
+      synth.update(1 / 60, {
+        active: true,
+        vehicleType,
+        speedMps: 12,
+        lateralSpeedMps: 0.4,
+        throttle: 0.8,
+        rpmNormalized: 0.6,
+        rotorRpm: 0.9,
+        gear: 'D',
+        surface: 'ROAD',
+        tireSkidIntensity: 0,
+      });
+    }
+    synth.stop();
+    synth.dispose();
   });
 });

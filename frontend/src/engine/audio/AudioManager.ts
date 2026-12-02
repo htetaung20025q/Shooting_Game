@@ -15,6 +15,7 @@ export const CORE_SOUND_IDS = [
   'lmg_fire',
   'pkm_fire',
   'rpg_launch',
+  'heli_missile_fire',
   'm79_thump',
   'smg_fire',
   'sniper_fire',
@@ -22,6 +23,7 @@ export const CORE_SOUND_IDS = [
   'shotgun_fire',
   'pistol_fire',
   'glock_fire',
+  'gun_reload',
   'reload_mag_out',
   'reload_mag_in',
   'reload_bolt',
@@ -41,15 +43,30 @@ export const CORE_SOUND_IDS = [
   'bomb_whistle',
   'ambience_urban',
   'weapon_switch',
+  'vehicle_tank_track',
+  'vehicle_helicopter',
+  'vehicle_truck',
 ] as const;
 
 export type SoundId = (typeof CORE_SOUND_IDS)[number];
 
 const MAX_SIMULTANEOUS_SOURCES = 24;
 
-function soundUrlFor(id: SoundId): string {
-  if (id === 'weapon_switch') return '/assets/audio/weapon_switch.mp3';
-  return `/assets/audio/${id}.wav`;
+const MP3_SOUND_URLS: Readonly<Partial<Record<SoundId, string>>> = {
+  weapon_switch: '/assets/audio/weapon_switch.mp3',
+  pistol_fire: '/assets/audio/pistol_fire.mp3',
+  glock_fire: '/assets/audio/pistol_fire.mp3',
+  rpg_launch: '/assets/audio/rpg_launch.mp3',
+  heli_missile_fire: '/assets/audio/heli_missile_fire.mp3',
+  explosion: '/assets/audio/explosion.mp3',
+  gun_reload: '/assets/audio/gun_reload.mp3',
+  vehicle_tank_track: '/assets/audio/vehicle_tank_track.mp3',
+  vehicle_helicopter: '/assets/audio/vehicle_helicopter.mp3',
+  vehicle_truck: '/assets/audio/vehicle_truck.mp3',
+};
+
+export function soundUrlFor(id: SoundId): string {
+  return MP3_SOUND_URLS[id] ?? `/assets/audio/${id}.wav`;
 }
 
 /**
@@ -134,6 +151,10 @@ export class AudioManager {
 
   public getEnvironmentBus(): GainNode | null {
     return this.environmentGain;
+  }
+
+  public getDecodedSoundBuffer(id: SoundId): AudioBuffer | null {
+    return this.assetRegistry.getCachedBuffer(soundUrlFor(id));
   }
 
   public async prefetchRawAudio(): Promise<void> {
@@ -410,6 +431,9 @@ export class AudioManager {
     return (
       id === 'ambience_urban' ||
       id === 'drone_buzz' ||
+      id === 'vehicle_tank_track' ||
+      id === 'vehicle_helicopter' ||
+      id === 'vehicle_truck' ||
       id === 'step_concrete_1' ||
       id === 'step_concrete_2' ||
       id === 'step_metal_1' ||

@@ -38,6 +38,7 @@ import {
   sampleMapTerrainHeight,
   sampleMapWalkableHeight,
 } from '../../../shared/terrainMath';
+import { sampleNearestBagoRoadName } from '../../../shared/bagoRealRoadsAndLakes';
 import {
   getGisCityMapRegistration,
   getMapVersionForId,
@@ -69,6 +70,11 @@ import {
 } from './world/OpenWorldHeightfield';
 import { buildOpenWorldMapDefinition } from './world/OpenWorldMapBuilder';
 import { BagoOperationsManager } from './world/BagoOperationsManager';
+import {
+  ARTILLERY_120MM_CONFIG,
+  ArtilleryStrikeSystem,
+} from './combat/ArtilleryStrikeSystem';
+import { ArtilleryMortarVisual } from './combat/ArtilleryMortarVisual';
 import { CityLifeSystem } from './world/CityLifeSystem';
 import { EnvironmentManager } from './world/EnvironmentManager';
 import { RegionManager } from './world/RegionManager';
@@ -150,6 +156,9 @@ export class GameEngine {
   public readonly passengerSystem = new PassengerSystem();
   private readonly fallbackSquadNav = new SquadNavigation();
   public readonly bagoOps = new BagoOperationsManager();
+  public readonly artillery = new ArtilleryStrikeSystem();
+  private artilleryMortar: ArtilleryMortarVisual | null = null;
+  private cachedArtilleryAimDist: number | null = null;
   public readonly cityLife = new CityLifeSystem();
   private selectedBagoActivity: BagoActivityMode = 'FREE_ROAM';
   public vehicleManager!: VehicleManager;
@@ -547,6 +556,7 @@ export class GameEngine {
       }
 
       activeScene.add(this.entitiesRoot);
+      this.artilleryMortar = new ArtilleryMortarVisual(this.entitiesRoot);
       this.aiSystem = new EnemyAISystem(this.assets, this.entitiesRoot);
       this.aiSystem.setPassengerSystem(this.passengerSystem);
       this.missionManager = new MissionManager(
@@ -744,10 +754,10 @@ export class GameEngine {
           const startPos = hasMuzzle ? muzzle : fx.origin;
           const isHeli = fx.weaponId === 'heli_cannon';
           if (isHeli) {
-            this.audio.play3D('pkm_fire', startPos, 0.9, 10, 175, 0.04);
+            this.audio.play3D('heli_missile_fire', startPos, 1.05, 10, 185, 0.04);
             this.mapRenderer.spawnTracer(startPos, fx.endPoint);
             this.mapRenderer.spawnBlastCraterAndExplosion(fx.endPoint, new THREE.Vector3(0, 1, 0), 0.55);
-            this.audio.play3D('explosion', fx.endPoint, 0.55, 8, 125, 0.05);
+            this.audio.play3D('explosion', fx.endPoint, 0.72, 8, 135, 0.04);
             if (fx.attackerId === this.colyseusMp?.selfPlayerId && this.camera) {
               this.fpCamera.applyWeaponRecoil(0.65, (Math.random() - 0.5) * 0.25);
             }
@@ -845,7 +855,7 @@ export class GameEngine {
           }
         },
         onRemoteReloadFx: (fx) => {
-          this.audio.play3D('reload_mag_out', fx.pos, 0.56, 3.0, 42.0, 0.05);
+          this.audio.play3D('gun_reload', fx.pos, 0.68, 3.0, 44.0, 0.04);
         },
         onRemoteFootstepFx: (pos, sprinting, crouched) => {
           this.audio.playRemoteFootstep(pos, sprinting, crouched);
@@ -1157,6 +1167,13 @@ export class GameEngine {
       return;
     }
     const mounted = this.vehicleManager?.getPlayerVehicle();
+    if (!mounted && this.artillery.equipped && this.isArtilleryAvailable() && !this.isDroneFpActive) {
+      if (held) {
+        this.fireArtilleryFromCrosshair();
+      }
+      this.player.input.fireHeld = false;
+      return;
+    }
     if (
       this.isPrivateColyseusMp &&
       mounted &&
@@ -1268,11 +1285,132 @@ export class GameEngine {
     this.colyseusMp.sendTankFireCommand(aim.yaw, aim.pitch);
   }
 
+  public isArtilleryAvailable(): boolean {
+    return !this.isPrivateColyseusMp && !this.isMultiplayer;
+  }
+
+  public selectArtillerySlot(): void {
+    void this.audio.unlockAndInit();
+    if (this.screenState !== 'IN_GAME' || !this.isArtilleryAvailable()) return;
+    if (this.vehicleManager?.getPlayerVehicle()) return;
+    if (this.isDroneFpActive) this.exitDroneFpMode();
+    if (!this.artillery.equipped) {
+      this.artillery.equipped = true;
+      this.player.input.fireHeld = false;
+      this.player.input.adsHeld = false;
+      this.artilleryMortar?.beginPrepare(
+        this.player.feetPos,
+        this.fpCamera.yaw,
+        (x, z) => this.sampleActiveWalkableHeight(x, z)
+      );
+      this.audio.play2D('weapon_switch', 0.6, 0.03);
+      this.emitSnapshot();
+    }
+  }
+
+  public pinArtilleryTarget(x: number, z: number): void {
+    if (!this.isArtilleryAvailable()) return;
+    const halfX = this.mapDef.boundsHalfX ?? this.mapDef.boundsHalfExtent;
+    const halfZ = this.mapDef.boundsHalfZ ?? this.mapDef.boundsHalfExtent;
+    const pin = this.artillery.setPin(x, z, halfX, halfZ);
+    if (pin) {
+      this.audio.play2D('weapon_switch', 0.5, 0.03);
+      this.emitSnapshot();
+    }
+  }
+
+  public clearArtilleryPin(): void {
+    this.artillery.clearPin();
+    this.emitSnapshot();
+  }
+
+  private raycastArtilleryAimTarget(): THREE.Vector3 | null {
+    if (!this.camera) return null;
+    const origin = this.camera.position.clone();
+    const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(this.camera.quaternion).normalize();
+    const maxRange = ARTILLERY_120MM_CONFIG.DIRECT_AIM_MAX_RANGE_METERS;
+    const hit = this.physics.castWorldRay(origin, dir, maxRange);
+    if (hit) {
+      return hit.point;
+    }
+    // Fallback terrain raymarch for long-range terrain / distant hills beyond Rapier collider span
+    if (dir.y < -0.015) {
+      for (let d = 14; d <= maxRange; d += 8) {
+        const px = origin.x + dir.x * d;
+        const py = origin.y + dir.y * d;
+        const pz = origin.z + dir.z * d;
+        const gy = this.sampleActiveTerrainHeight(px, pz);
+        if (py <= gy) {
+          return new THREE.Vector3(px, gy, pz);
+        }
+      }
+    }
+    return null;
+  }
+
+  public fireArtilleryAt(targetX: number, targetZ: number): boolean {
+    if (this.screenState !== 'IN_GAME' || this.health <= 0 || !this.isArtilleryAvailable()) {
+      return false;
+    }
+    if (this.artillery.equipped && this.artilleryMortar && !this.artilleryMortar.isPrepared) {
+      this.audio.play2D('dry_fire', 0.5, 0.02);
+      return false;
+    }
+    const halfX = this.mapDef.boundsHalfX ?? this.mapDef.boundsHalfExtent;
+    const halfZ = this.mapDef.boundsHalfZ ?? this.mapDef.boundsHalfExtent;
+    const res = this.artillery.fireSalvo({
+      targetX,
+      targetZ,
+      boundsHalfX: halfX,
+      boundsHalfZ: halfZ,
+      attackerFaction: this.playerFaction,
+      attackerCallsign: this.localCallsign,
+    });
+    if (!res.ok || !res.pin) {
+      this.audio.play2D('dry_fire', 0.58, 0.02);
+      this.emitSnapshot();
+      return false;
+    }
+    if (this.activeMode === 'BAGO_OPEN_WORLD') {
+      this.aiSystem?.notifyPlayerWeaponFiredInRoam();
+    }
+    this.scoreNotification = {
+      text: `120MM ARTILLERY FIRED (${res.pin.x}, ${res.pin.z})`,
+      bonus: '3× 120MM HE SHELLS INBOUND • ၁၂၀ မမ ပစ်ခတ်ပြီး',
+      timestamp: performance.now(),
+    };
+    this.emitSnapshot();
+    return true;
+  }
+
+  public firePinnedArtillery(): boolean {
+    const pin = this.artillery.getPin();
+    if (!pin) return false;
+    return this.fireArtilleryAt(pin.x, pin.z);
+  }
+
+  public fireArtilleryFromCrosshair(): boolean {
+    const aimPt = this.raycastArtilleryAimTarget();
+    if (aimPt) {
+      return this.fireArtilleryAt(aimPt.x, aimPt.z);
+    }
+    const existingPin = this.artillery.getPin();
+    if (existingPin) {
+      return this.fireArtilleryAt(existingPin.x, existingPin.z);
+    }
+    this.audio.play2D('dry_fire', 0.55, 0.02);
+    return false;
+  }
+
   public switchToWeaponSlot(slotIdx: 0 | 1 | 2): void {
     void this.audio.unlockAndInit();
     if (this.screenState !== 'IN_GAME') return;
     if (this.isDroneFpActive) this.exitDroneFpMode();
-    if (this.weapons.switchSlot(slotIdx)) {
+    const wasArtillery = this.artillery.equipped;
+    this.artillery.equipped = false;
+    this.artilleryMortar?.stow();
+    const switched = this.weapons.switchSlot(slotIdx);
+    if (switched || wasArtillery) {
       this.viewModel.equipWeapon(this.weapons.activeConfig);
       if (this.isPrivateColyseusMp) this.flushPrivateMpMoveInput(true);
       this.emitSnapshot();
@@ -1498,40 +1636,20 @@ export class GameEngine {
         this.emitSnapshot();
         break;
       case 'Digit1':
-        if (this.isDroneFpActive) this.exitDroneFpMode();
-        if (this.weapons.switchSlot(0)) {
-          this.viewModel.equipWeapon(this.weapons.activeConfig);
-          if (this.isPrivateColyseusMp) this.flushPrivateMpMoveInput(true);
-          this.emitSnapshot();
-        }
+        this.switchToWeaponSlot(0);
         break;
       case 'Digit2':
-        if (this.isDroneFpActive) this.exitDroneFpMode();
-        if (this.weapons.switchSlot(1)) {
-          this.viewModel.equipWeapon(this.weapons.activeConfig);
-          if (this.isPrivateColyseusMp) this.flushPrivateMpMoveInput(true);
-          this.emitSnapshot();
-        }
+        this.switchToWeaponSlot(1);
         break;
       case 'Digit3':
-        if (this.isDroneFpActive) this.exitDroneFpMode();
-        if (this.weapons.switchSlot(2)) {
-          this.viewModel.equipWeapon(this.weapons.activeConfig);
-          if (this.isPrivateColyseusMp) this.flushPrivateMpMoveInput(true);
-          this.emitSnapshot();
-        }
+        this.switchToWeaponSlot(2);
         break;
       case 'Digit4':
         if (this.isPrivateColyseusMp || this.isMultiplayer) {
           if (!e.repeat) this.triggerSelfHeal();
           break;
         }
-        if (this.isDroneFpActive) this.exitDroneFpMode();
-        if (ALL_WEAPON_IDS[3]) {
-          this.weapons.equipSpecificWeapon(ALL_WEAPON_IDS[3]);
-          this.viewModel.equipWeapon(this.weapons.activeConfig);
-          this.emitSnapshot();
-        }
+        if (!e.repeat) this.selectArtillerySlot();
         break;
       case 'Digit5':
       case 'Digit6':
@@ -1632,6 +1750,14 @@ export class GameEngine {
       }
       return;
     }
+    if (this.artillery.equipped && this.isArtilleryAvailable() && !this.isDroneFpActive && this.health > 0) {
+      if (e.button === 0) {
+        this.fireArtilleryFromCrosshair();
+      } else if (e.button === 2) {
+        this.setTacticalMapOpen(true);
+      }
+      return;
+    }
     if (e.button === 0) {
       this.player.input.fireHeld = true;
       this.player.input.fireJustPressed = true;
@@ -1676,11 +1802,13 @@ export class GameEngine {
   private onWheel = (e: WheelEvent): void => {
     if (this.screenState !== 'IN_GAME' || this.isFullMapOpen) return;
     const dir = e.deltaY > 0 ? 1 : -1;
-    const nextSlot = (((this.weapons.activeSlotIndex + dir) % 3) + 3) % 3 as 0 | 1 | 2;
-    if (this.weapons.switchSlot(nextSlot)) {
-      this.viewModel.equipWeapon(this.weapons.activeConfig);
-      if (this.isPrivateColyseusMp) this.flushPrivateMpMoveInput(true);
-      this.emitSnapshot();
+    const totalSlots = this.isArtilleryAvailable() ? 4 : 3;
+    const currentIdx = this.artillery.equipped ? 3 : this.weapons.activeSlotIndex;
+    const nextIdx = (((currentIdx + dir) % totalSlots) + totalSlots) % totalSlots;
+    if (nextIdx === 3) {
+      this.selectArtillerySlot();
+    } else {
+      this.switchToWeaponSlot(nextIdx as 0 | 1 | 2);
     }
   };
 
@@ -2734,6 +2862,9 @@ export class GameEngine {
     this.passiveCoverProbeTimer = 0;
     this.passengerSystem.clear();
     this.bagoOps.reset();
+    this.artillery.reset((g) => this.mapRenderer?.removeSceneGroup(g));
+    this.artilleryMortar?.reset();
+    this.cachedArtilleryAimDist = null;
     this.aiSystem?.setPassiveRoamMode(false);
     this.missionLocationManager?.clearRuntime();
     this.openWorldSquad?.clearSquad();
@@ -2863,6 +2994,9 @@ export class GameEngine {
     this.passiveCoverProbeTimer = 0;
     this.passengerSystem.clear();
     this.bagoOps.reset();
+    this.artillery.reset((g) => this.mapRenderer?.removeSceneGroup(g));
+    this.artilleryMortar?.reset();
+    this.cachedArtilleryAimDist = null;
     this.aiSystem?.setPassiveRoamMode(false);
     this.missionLocationManager?.clearRuntime();
     this.openWorldSquad?.clearSquad();
@@ -2951,7 +3085,10 @@ export class GameEngine {
     }
 
     this.viewModel.rig.visible =
-      this.health > 0 && !this.isDroneFpActive && !this.vehicleManager?.getPlayerVehicle();
+      this.health > 0 &&
+      !this.isDroneFpActive &&
+      !this.artillery.equipped &&
+      !this.vehicleManager?.getPlayerVehicle();
     const activePlay = this.screenState === 'IN_GAME';
 
     if (this.health <= 0) {
@@ -3056,6 +3193,10 @@ export class GameEngine {
         const near = this.vehicleManager.findNearestInteractable(this.player.feetPos, 4.8);
         if (near) {
           this.vehicleManager.mountPlayer(near.vehicle.id);
+          if (this.artillery.equipped) {
+            this.artillery.equipped = false;
+            this.artilleryMortar?.stow();
+          }
           this.viewModel.rig.visible = false;
           this.player.input.fireHeld = false;
           this.player.input.adsHeld = false;
@@ -3437,11 +3578,20 @@ export class GameEngine {
         );
       }
 
-      if (activePlay && this.health > 0 && !isRoundFreeze) {
+      if (activePlay && this.health > 0 && !isRoundFreeze && !this.artillery.equipped) {
         const isSprintingNow = this.player.stance === 'SPRINT';
         this.weapons.update(
           dt,
-          (soundId) => this.audio.play2D(soundId, 0.72, 0.02),
+          (soundId) => {
+            if (soundId === 'reload_mag_out') {
+              this.audio.play2D('gun_reload', 0.86, 0.02);
+            } else if (
+              soundId === 'reload_mag_in' &&
+              (cfg.id === 'm1014_shotgun' || cfg.id === 'spas12_shotgun')
+            ) {
+              this.audio.play2D('reload_mag_in', 0.52, 0.03);
+            }
+          },
           this.viewModel.adsBlend > 0.45,
           isSprintingNow
         );
@@ -3462,6 +3612,14 @@ export class GameEngine {
           this.executeWeaponFire(fireResult.rays);
         }
       } else {
+        if (activePlay && this.health > 0 && this.artillery.equipped && this.camera) {
+          const aimPt = this.raycastArtilleryAimTarget();
+          this.cachedArtilleryAimDist = aimPt
+            ? Math.round(aimPt.distanceTo(this.camera.position))
+            : null;
+        } else {
+          this.cachedArtilleryAimDist = null;
+        }
         this.player.input.fireJustPressed = false;
       }
 
@@ -3482,6 +3640,78 @@ export class GameEngine {
 
     this.stepActiveRockets(dt);
     this.stepActiveFallingBombs(dt);
+    if (activePlay && this.isArtilleryAvailable()) {
+      const pinNow = this.artillery.getPin();
+      this.artilleryMortar?.update({
+        dt,
+        playerFeetPos: this.player.feetPos,
+        playerYaw: this.fpCamera.yaw,
+        targetXZ: pinNow ? [pinNow.x, pinNow.z] : null,
+        sampleGroundY: (x, z) => this.sampleActiveWalkableHeight(x, z),
+        callbacks: {
+          onBaseplateSlam: (pos) => {
+            this.audio.play3D('impact_metal', pos, 0.78, 3.0, 42.0, 0.05, 0.76);
+          },
+          onBarrelLock: (pos) => {
+            this.audio.play3D('reload_bolt', pos, 0.72, 3.0, 35.0, 0.04, 0.85);
+          },
+          onPrepareComplete: () => {
+            this.audio.play2D('reload_mag_in', 0.7, 0.03, 0.92);
+            this.scoreNotification = {
+              text: '120MM MORTAR DEPLOYED — READY TO FIRE',
+              bonus: '[LMB] DIRECT FIRE • [RMB / M] PIN ON MAP',
+              timestamp: performance.now(),
+            };
+          },
+          onMuzzleSmoke: (pos) => {
+            this.mapRenderer.spawnRocketSmokePuff(pos, 0.65);
+          },
+        },
+      });
+      this.artillery.step({
+        dt,
+        sampleGroundY: (x, z) => this.sampleActiveTerrainHeight(x, z),
+        createShellMesh: (pos) => {
+          const grp = this.mapRenderer.createDroneBombVisual();
+          grp.scale.setScalar(2.2);
+          grp.position.copy(pos);
+          return grp;
+        },
+        onShellLaunched: () => {
+          // Animated 3D shell drop + barrel recoil + upward muzzle fireball + skyward launch!
+          this.artilleryMortar?.triggerRoundFire((smokePos) =>
+            this.mapRenderer.spawnRocketSmokePuff(smokePos, 0.62)
+          );
+          // Deep 120mm mortar / howitzer cannon fire thump
+          this.audio.play2D('rpg_launch', 0.84, 0.03, 0.66);
+          this.fpCamera.triggerLandingImpulse(4.2);
+        },
+        onShellWhistle: (pos) => {
+          this.audio.play3D('bomb_whistle', pos, 1.05, 16, 220, 0.03, 0.84);
+        },
+        onShellSmoke: (pos) => {
+          this.mapRenderer.spawnRocketSmokePuff(pos, 0.56);
+        },
+        onShellImpact: (ev) => {
+          this.detonateExplosiveOrdnance(
+            'rpg7_launcher',
+            ev.impactPoint,
+            new THREE.Vector3(0, 1, 0),
+            null,
+            ev.attackerFaction,
+            ev.attackerCallsign,
+            true,
+            {
+              radius: ev.blastRadiusMeters,
+              maxDmg: ev.maxDamage,
+              weaponLabel: '120MM ARTILLERY',
+              visualScale: 1.75,
+            }
+          );
+        },
+        onRemoveMesh: (grp) => this.mapRenderer.removeSceneGroup(grp),
+      });
+    }
     if (!this.isMultiplayer && activePlay && this.activeMode !== 'PRACTICE_RANGE') {
       this.stepAutonomousSkyDrones(dt);
     }
@@ -4690,19 +4920,28 @@ export class GameEngine {
     directPropId: string | null,
     attackerFaction: FactionId = this.playerFaction,
     attackerCallsign: string = this.localCallsign,
-    isPlayerAttacker = true
+    isPlayerAttacker = true,
+    overrideSpec?: {
+      readonly radius: number;
+      readonly maxDmg: number;
+      readonly weaponLabel: string;
+      readonly visualScale: number;
+    }
   ): void {
     const ordCfg = WEAPON_REGISTRY[weaponId];
-    const radius = ordCfg.splashRadiusMeters ?? 8.5;
-    const maxDmg = ordCfg.damage;
+    const radius = overrideSpec?.radius ?? ordCfg.splashRadiusMeters ?? 8.5;
+    const maxDmg = overrideSpec?.maxDmg ?? ordCfg.damage;
+    const weaponLabel = overrideSpec?.weaponLabel ?? ordCfg.name;
+    const visualScale = overrideSpec?.visualScale ?? 1.15;
 
-    this.mapRenderer.spawnBlastCraterAndExplosion(impactPoint, impactNormal, 1.15);
-    this.audio.play3D('explosion', impactPoint, 1.45, 9.5, 145.0, 0.03);
+    this.mapRenderer.spawnBlastCraterAndExplosion(impactPoint, impactNormal, visualScale);
+    this.audio.play3D('explosion', impactPoint, 1.45, 9.5, 165.0, 0.03);
     const distToPlayer = this.player.feetPos.distanceTo(impactPoint);
-    if (distToPlayer < 28) {
-      const shakeScale = 1 - distToPlayer / 28;
-      this.combatStress = Math.min(1, this.combatStress + 0.75 * shakeScale);
-      this.fpCamera.triggerLandingImpulse(12.0 * shakeScale);
+    const shakeRadius = Math.max(28, radius * 2.4);
+    if (distToPlayer < shakeRadius) {
+      const shakeScale = 1 - distToPlayer / shakeRadius;
+      this.combatStress = Math.min(1, this.combatStress + 0.8 * shakeScale);
+      this.fpCamera.triggerLandingImpulse(12.5 * shakeScale * (visualScale / 1.15));
     }
 
     // Universal Explosion: Blow up destructible props in solo/campaign (keep static colliders synced in authoritative MP)
@@ -4810,7 +5049,7 @@ export class GameEngine {
                 attackerFaction,
                 u.callsign,
                 u.faction,
-                ordCfg.name,
+                weaponLabel,
                 false
               );
               if (isPlayerAttacker) {
@@ -4846,7 +5085,7 @@ export class GameEngine {
               attackerFaction,
               bot.callsign,
               bot.faction,
-              ordCfg.name,
+              weaponLabel,
               false
             );
             if (isPlayerAttacker) {
@@ -4854,7 +5093,7 @@ export class GameEngine {
               this.localKills += 1;
               this.localScore += 125;
               this.scoreNotification = {
-                text: `+125 ${ordCfg.name} BLAST`,
+                text: `+125 ${weaponLabel} BLAST`,
                 bonus: `${bot.faction} SOLDIER ELIMINATED`,
                 timestamp: performance.now(),
               };
@@ -5948,7 +6187,7 @@ export class GameEngine {
     const isOpenWorldSquad =
       (this.activeMode === 'OPEN_WORLD' || isBagoOpenWorld) && this.openWorldSquad !== null;
 
-    const minimapEntities = this.isPrivateColyseusMp
+    const baseMinimapEntities = this.isPrivateColyseusMp
       ? this.colyseusMp?.getMinimapEntities() ?? []
       : this.isMultiplayer
         ? this.netClient?.getRemoteMinimapEntities(this.activeMode) ?? []
@@ -5975,6 +6214,9 @@ export class GameEngine {
               : isOpenWorldSquad
                 ? this.openWorldSquad!.getMinimapEntities()
                 : this.aiSystem?.getMinimapEntities() ?? [];
+    const minimapEntities = this.isArtilleryAvailable()
+      ? [...baseMinimapEntities, ...this.artillery.getMinimapEntities()]
+      : baseMinimapEntities;
 
     const squadCounts = isCampaign
       ? (() => {
@@ -6151,7 +6393,24 @@ export class GameEngine {
       playerYaw: this.fpCamera.yaw,
       regionName: this.isOpenWorldActive
         ? this.regionManager.getRegion(this.environmentManager.currentRegionId).name
-        : sampleMapRegionName(this.activeArenaMapId, this.player.feetPos.x, this.player.feetPos.z),
+        : (() => {
+            const baseRegion = sampleMapRegionName(
+              this.activeArenaMapId,
+              this.player.feetPos.x,
+              this.player.feetPos.z
+            );
+            if (this.activeArenaMapId === 'bago_east') {
+              const road = sampleNearestBagoRoadName(
+                this.player.feetPos.x,
+                this.player.feetPos.z,
+                34
+              );
+              if (road) {
+                return `${road.nameMm} (${road.nameEn}) • ${baseRegion}`;
+              }
+            }
+            return baseRegion;
+          })(),
       compassDeg: Math.round((((-THREE.MathUtils.radToDeg(this.fpCamera.yaw)) % 360) + 360) % 360),
       squadRoles: isCampaign
         ? this.missionManager!.getSquadRoles()
@@ -6239,6 +6498,14 @@ export class GameEngine {
           ? this.colyseusMp.getZombieHudState(this.player.feetPos.x, this.player.feetPos.z)
           : null,
       bagoOps: isBagoOpenWorld ? this.bagoOps.getHudState() : null,
+      artillery: this.artillery.getHudState({
+        available: this.isArtilleryAvailable(),
+        isPrepared: this.artilleryMortar?.isPrepared ?? true,
+        prepareProgressPct: this.artilleryMortar?.prepareProgressPct ?? 100,
+        playerX: this.player.feetPos.x,
+        playerZ: this.player.feetPos.z,
+        aimDistanceMeters: this.cachedArtilleryAimDist,
+      }),
     };
   }
 }

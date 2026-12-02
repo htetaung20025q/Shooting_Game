@@ -340,7 +340,7 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({ hud, m
               type="button"
               onClick={() => gameEngineSingleton.switchToWeaponSlot(s.slot)}
               className={`px-1.5 py-1 rounded-xs border font-mono text-[10px] shrink-0 transition-colors ${
-                hud.activeWeaponId === s.id
+                !hud.artillery?.equipped && hud.activeWeaponId === s.id
                   ? 'bg-accent text-accent-contrast border-accent font-bold'
                   : 'bg-surface-muted text-text-secondary border-surface-border'
               }`}
@@ -348,6 +348,19 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({ hud, m
               [{s.tag}] {WEAPON_REGISTRY[s.id].name.split(' ')[0]}
             </button>
           ))}
+          {hud.artillery?.available && (
+            <button
+              type="button"
+              onClick={() => gameEngineSingleton.selectArtillerySlot()}
+              className={`px-1.5 py-1 rounded-xs border font-mono text-[10px] shrink-0 transition-colors ${
+                hud.artillery.equipped
+                  ? 'bg-hostile text-text-primary border-hostile font-bold'
+                  : 'bg-hostile-muted text-hostile border-hostile/60'
+              }`}
+            >
+              [4] 120MM ({hud.artillery.salvosRemaining})
+            </button>
+          )}
         </div>
       </div>
 

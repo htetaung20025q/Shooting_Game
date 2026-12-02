@@ -1465,10 +1465,12 @@ export class VehicleManager {
         if (isDrivenByPlayer) {
           this.audioSynth?.update(dt, {
             active: true,
+            vehicleType: v.typeId,
             speedMps: v.physics.forwardSpeedMps,
             lateralSpeedMps: 0,
             throttle: this.activePlayerSeatIndex === 0 ? driverInput.throttle : 0,
             rpmNormalized: v.physics.engineRpmNormalized,
+            rotorRpm: v.rotorRpm,
             gear: v.physics.gear,
             surface: v.physics.surface,
             tireSkidIntensity: 0,
@@ -1654,10 +1656,12 @@ export class VehicleManager {
       if (isDrivenByPlayer) {
         this.audioSynth?.update(dt, {
           active: true,
+          vehicleType: v.typeId,
           speedMps: v.physics.forwardSpeedMps,
           lateralSpeedMps: v.physics.lateralSpeedMps,
           throttle: driverInput.throttle,
           rpmNormalized: v.physics.engineRpmNormalized,
+          rotorRpm: v.rotorRpm,
           gear: v.physics.gear,
           surface: v.physics.surface,
           tireSkidIntensity: v.physics.tireSkidIntensity,

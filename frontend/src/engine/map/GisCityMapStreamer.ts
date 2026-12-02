@@ -1,5 +1,14 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import {
+  BAGO_REAL_LAKES,
+  BAGO_STREET_SIGNPOSTS,
+  type BagoStreetSignpost,
+} from '../../../../shared/bagoRealRoadsAndLakes';
+import {
+  sampleBagoEastTerrainHeight,
+  sampleBagoEastWalkableHeight,
+} from '../../../../shared/terrainMath';
 import type { AssetRegistry } from '../renderer/AssetRegistry';
 import { GisCityMaterialLibrary } from './GisCityMaterialLibrary';
 import {
@@ -60,12 +69,63 @@ function disposeObjectSubtree(obj: THREE.Object3D): void {
       const mats = Array.isArray(child.material) ? child.material : [child.material];
       for (const m of mats) {
         if (!m || m.userData?.sharedCached === true) continue;
+        const stdMat = m as THREE.MeshStandardMaterial;
+        if (stdMat.map && stdMat.map.userData?.ownedBySignpost === true) {
+          stdMat.map.dispose();
+        }
         if (typeof m.dispose === 'function') {
           m.dispose();
         }
       }
     }
   });
+}
+
+function createMyanmarStreetSignTexture(sign: BagoStreetSignpost): THREE.CanvasTexture | null {
+  if (typeof document === 'undefined') return null;
+  const w = 512;
+  const h = 192;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  // Authentic Myanmar highway / urban street signboard green (trunk/secondary darker emerald, residential teal-green)
+  const isMajor = sign.hw === 'trunk' || sign.hw === 'primary' || sign.hw === 'secondary';
+  ctx.fillStyle = isMajor ? '#0a5e36' : '#0f566e';
+  ctx.fillRect(0, 0, w, h);
+
+  // Crisp reflective white double border
+  ctx.strokeStyle = '#f8fafc';
+  ctx.lineWidth = 8;
+  ctx.strokeRect(10, 10, w - 20, h - 20);
+  ctx.strokeStyle = 'rgba(255,255,255,0.45)';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(20, 20, w - 40, h - 40);
+
+  // Myanmar street name (top line, prominent)
+  ctx.fillStyle = '#ffffff';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = '700 36px "Padauk", "Myanmar Text", "Noto Sans Myanmar", sans-serif';
+  ctx.fillText(sign.nameMm, w * 0.5, 76, w - 56);
+
+  // Subtle gold/white divider
+  ctx.fillStyle = isMajor ? '#facc15' : 'rgba(255,255,255,0.65)';
+  ctx.fillRect(54, 114, w - 108, 3);
+
+  // English road name (bottom line)
+  ctx.fillStyle = '#e2e8f0';
+  ctx.font = '700 26px "Inter", "Segoe UI", sans-serif';
+  ctx.fillText(sign.nameEn.toUpperCase(), w * 0.5, 146, w - 56);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  tex.userData.ownedBySignpost = true;
+  tex.needsUpdate = true;
+  return tex;
 }
 
 function configureStaticChunkMesh(
@@ -99,11 +159,13 @@ export class GisCityMapStreamer {
   public readonly root = new THREE.Group();
   private readonly chunksGroup = new THREE.Group();
   private readonly landmarksGroup = new THREE.Group();
+  private readonly decorGroup = new THREE.Group();
   private readonly gltfLoader = new GLTFLoader();
   private readonly chunkByKey = new Map<string, GisChunkManifestEntry>();
   private readonly loadedSlots = new Map<string, LoadedChunkSlot>();
   private readonly landmarkObjects: THREE.Object3D[] = [];
   private readonly materialLib: GisCityMaterialLibrary;
+  private bagoDecorBuilt = false;
 
   private generation = 0;
   private disposed = false;
@@ -125,8 +187,10 @@ export class GisCityMapStreamer {
     this.root.name = `GisCityStreamer_${manifest.mapId}_${manifest.mapVersion}`;
     this.chunksGroup.name = 'GisChunks';
     this.landmarksGroup.name = 'GisLandmarks';
+    this.decorGroup.name = 'GisLakesAndSignposts';
     this.root.add(this.chunksGroup);
     this.root.add(this.landmarksGroup);
+    this.root.add(this.decorGroup);
 
     for (const chunk of manifest.chunks) {
       this.chunkByKey.set(chunk.key, chunk);
@@ -165,9 +229,204 @@ export class GisCityMapStreamer {
         }
       });
 
+    // 1B. For Eastern Bago, build batched 3D animated lakes/moat surfaces + 3D Myanmar street signposts
+    if (this.manifest.mapId === 'bago_east' && !this.bagoDecorBuilt) {
+      this.buildBagoLakesAndSignposts();
+      this.bagoDecorBuilt = true;
+    }
+
     // 2. Kick off immediate chunk streaming around spawn point
     this.update(spawnX, spawnZ, true);
     await Promise.all(lmJobs);
+  }
+
+  /**
+   * Builds 1 batched animated 3D water mesh + 1 batched masonry embankment mesh covering
+   * all 15 real OSM Eastern Bago lakes & historic moat polygons (Lake Pyar Kan, Okktha Lake,
+   * Bago Historic Moat, neighborhood ponds), plus 3D green Myanmar street signposts.
+   */
+  private buildBagoLakesAndSignposts(): void {
+    const baseWaterY = this.manifest.heightfield.waterSurfaceY;
+    const waterPositions: number[] = [];
+    const waterNormals: number[] = [];
+    const bankPositions: number[] = [];
+    const bankNormals: number[] = [];
+
+    const pushBankQuad = (
+      ax: number, ay: number, az: number,
+      bx: number, by: number, bz: number,
+      cx: number, cy: number, cz: number,
+      dx: number, dy: number, dz: number,
+      nx: number, ny: number, nz: number
+    ): void => {
+      bankPositions.push(ax, ay, az, bx, by, bz, cx, cy, cz);
+      bankPositions.push(ax, ay, az, cx, cy, cz, dx, dy, dz);
+      for (let k = 0; k < 6; k++) bankNormals.push(nx, ny, nz);
+    };
+
+    for (const lake of BAGO_REAL_LAKES) {
+      const ring = lake.ring;
+      if (ring.length < 3) continue;
+
+      // Sample local perimeter DEM heights so every lake sits cleanly inside its real basin
+      let minRimY = Number.POSITIVE_INFINITY;
+      let sumRimY = 0;
+      const rimHeights: number[] = [];
+      for (const [rx, rz] of ring) {
+        const hy = sampleBagoEastTerrainHeight(rx, rz);
+        rimHeights.push(hy);
+        if (hy < minRimY) minRimY = hy;
+        sumRimY += hy;
+      }
+      const avgRimY = sumRimY / ring.length;
+
+      // Elevated basins (e.g., upper Historic Moat segment) fill relative to their own rim;
+      // carved low basins fill slightly above baseWaterY to prevent z-fighting with river plane.
+      const lakeWaterY =
+        minRimY > baseWaterY + 0.8
+          ? minRimY + 0.35
+          : Math.max(baseWaterY + 0.22, Math.min(avgRimY - 0.55, baseWaterY + 1.15));
+
+      const contour = ring.map(([x, z]) => new THREE.Vector2(x, z));
+      const faces = THREE.ShapeUtils.triangulateShape(contour, []);
+      for (const [i0, i1, i2] of faces) {
+        const p0 = ring[i0];
+        const p1 = ring[i1];
+        const p2 = ring[i2];
+        if (!p0 || !p1 || !p2) continue;
+        // Enforce +Y upward winding in Three.js right-handed XZ space
+        const crossY = (p1[1] - p0[1]) * (p2[0] - p0[0]) - (p1[0] - p0[0]) * (p2[1] - p0[1]);
+        if (crossY >= 0) {
+          waterPositions.push(p0[0], lakeWaterY, p0[1], p1[0], lakeWaterY, p1[1], p2[0], lakeWaterY, p2[1]);
+        } else {
+          waterPositions.push(p0[0], lakeWaterY, p0[1], p2[0], lakeWaterY, p2[1], p1[0], lakeWaterY, p1[1]);
+        }
+        waterNormals.push(0, 1, 0, 0, 1, 0, 0, 1, 0);
+      }
+
+      // Build clean masonry / concrete shoreline embankment curb around the lake perimeter
+      const curbWidth = lake.kind === 'moat' ? 1.5 : 1.1;
+      for (let i = 0; i < ring.length; i++) {
+        const [x0, z0] = ring[i];
+        const [x1, z1] = ring[(i + 1) % ring.length];
+        const dx = x1 - x0;
+        const dz = z1 - z0;
+        const segLen = Math.hypot(dx, dz);
+        if (segLen < 0.25) continue;
+
+        // Outward normal approximation away from lake centroid
+        let ox = -dz / segLen;
+        let oz = dx / segLen;
+        const mx = (x0 + x1) * 0.5;
+        const mz = (z0 + z1) * 0.5;
+        if (ox * (mx - lake.cx) + oz * (mz - lake.cz) < 0) {
+          ox = -ox;
+          oz = -oz;
+        }
+
+        const yTop = Math.max(lakeWaterY + 0.34, Math.min(avgRimY + 0.14, lakeWaterY + 1.05));
+        const yBot = lakeWaterY - 1.5;
+
+        const ix0 = x0;
+        const iz0 = z0;
+        const ix1 = x1;
+        const iz1 = z1;
+        const ox0 = x0 + ox * curbWidth;
+        const oz0 = z0 + oz * curbWidth;
+        const ox1 = x1 + ox * curbWidth;
+        const oz1 = z1 + oz * curbWidth;
+
+        // Top walkway ledge of embankment
+        pushBankQuad(ix0, yTop, iz0, ox0, yTop, oz0, ox1, yTop, oz1, ix1, yTop, iz1, 0, 1, 0);
+        // Inner vertical stone wall dipping into water
+        pushBankQuad(ix0, yBot, iz0, ix0, yTop, iz0, ix1, yTop, iz1, ix1, yBot, iz1, -ox, 0, -oz);
+        // Outer retaining face blending into ground
+        pushBankQuad(ox1, yBot, oz1, ox1, yTop, oz1, ox0, yTop, oz0, ox0, yBot, oz0, ox, 0, oz);
+      }
+    }
+
+    if (waterPositions.length > 0) {
+      const waterGeo = new THREE.BufferGeometry();
+      waterGeo.setAttribute('position', new THREE.Float32BufferAttribute(waterPositions, 3));
+      waterGeo.setAttribute('normal', new THREE.Float32BufferAttribute(waterNormals, 3));
+      const waterMesh = new THREE.Mesh(waterGeo, this.materialLib.getWaterMaterial());
+      waterMesh.name = 'BagoAnimatedLakesWater';
+      waterMesh.frustumCulled = false;
+      waterMesh.matrixAutoUpdate = false;
+      waterMesh.updateMatrix();
+      this.decorGroup.add(waterMesh);
+    }
+
+    if (bankPositions.length > 0) {
+      const bankGeo = new THREE.BufferGeometry();
+      bankGeo.setAttribute('position', new THREE.Float32BufferAttribute(bankPositions, 3));
+      bankGeo.setAttribute('normal', new THREE.Float32BufferAttribute(bankNormals, 3));
+      const bankMesh = new THREE.Mesh(bankGeo, this.materialLib.getLakeBankMaterial());
+      bankMesh.name = 'BagoLakeEmbankments';
+      bankMesh.receiveShadow = true;
+      bankMesh.castShadow = false;
+      bankMesh.matrixAutoUpdate = false;
+      bankMesh.updateMatrix();
+      this.decorGroup.add(bankMesh);
+    }
+
+    // Spawn 3D Myanmar green highway/street signposts along key named Eastern Bago avenues
+    const poleMat = new THREE.MeshStandardMaterial({
+      color: 0x9ca3af,
+      roughness: 0.45,
+      metalness: 0.75,
+    });
+    const backPlateMat = new THREE.MeshStandardMaterial({
+      color: 0x334155,
+      roughness: 0.65,
+      metalness: 0.45,
+    });
+
+    for (const sign of BAGO_STREET_SIGNPOSTS) {
+      const groundY = sampleBagoEastWalkableHeight(sign.x, sign.z);
+      const signGroup = new THREE.Group();
+      signGroup.name = `MyanmarRoadSign_${sign.id}`;
+      signGroup.position.set(sign.x, groundY, sign.z);
+      signGroup.rotation.y = sign.rotY;
+
+      // Twin galvanized posts
+      const poleH = 3.6;
+      const poleGeo = new THREE.CylinderGeometry(0.06, 0.075, poleH, 6);
+      const leftPole = new THREE.Mesh(poleGeo, poleMat);
+      leftPole.position.set(-0.95, poleH * 0.5, 0);
+      leftPole.castShadow = true;
+      signGroup.add(leftPole);
+
+      const rightPole = new THREE.Mesh(poleGeo.clone(), poleMat);
+      rightPole.position.set(0.95, poleH * 0.5, 0);
+      rightPole.castShadow = true;
+      signGroup.add(rightPole);
+
+      // Double-sided Myanmar green street signboard
+      const tex = createMyanmarStreetSignTexture(sign);
+      const faceMat = new THREE.MeshStandardMaterial({
+        color: tex ? 0xffffff : 0x0a5e36,
+        ...(tex ? { map: tex } : {}),
+        roughness: 0.42,
+        metalness: 0.12,
+      });
+
+      const boardGeo = new THREE.BoxGeometry(2.65, 0.98, 0.08);
+      const boardMesh = new THREE.Mesh(boardGeo, [
+        backPlateMat,
+        backPlateMat,
+        backPlateMat,
+        backPlateMat,
+        faceMat,
+        faceMat,
+      ]);
+      boardMesh.position.set(0, 3.15, 0);
+      boardMesh.castShadow = true;
+      signGroup.add(boardMesh);
+
+      configureStaticChunkMesh(signGroup, true, true);
+      this.decorGroup.add(signGroup);
+    }
   }
 
   /**
@@ -520,6 +779,9 @@ export class GisCityMapStreamer {
       this.landmarksGroup.remove(lm);
     }
     this.landmarkObjects.length = 0;
+    disposeObjectSubtree(this.decorGroup);
+    this.decorGroup.clear();
+    this.bagoDecorBuilt = false;
     this.materialLib.dispose();
     this.collisionDelegate?.clearChunkColliders();
   }

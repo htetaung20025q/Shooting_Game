@@ -136,6 +136,30 @@ export interface BagoOpsHudState {
   } | null;
 }
 
+export const ArtilleryPinSchema = z.object({
+  x: z.number().finite(),
+  z: z.number().finite(),
+});
+export type ArtilleryPin = z.infer<typeof ArtilleryPinSchema>;
+
+export interface ArtilleryHudState {
+  readonly available: boolean;
+  readonly equipped: boolean;
+  readonly isPrepared: boolean;
+  readonly prepareProgressPct: number;
+  readonly salvosRemaining: number;
+  readonly maxSalvos: number;
+  readonly shellsPerSalvo: number;
+  readonly blastRadiusMeters: number;
+  readonly cooldownSec: number;
+  readonly maxCooldownSec: number;
+  readonly pinnedTarget: ArtilleryPin | null;
+  readonly pinnedDistanceMeters: number | null;
+  readonly aimDistanceMeters: number | null;
+  readonly incomingShellsCount: number;
+  readonly nextImpactSec: number | null;
+}
+
 export const MissionIdSchema = z.enum([
   'op_01_river_outpost',
   'op_02_bridge_defense',
@@ -602,6 +626,7 @@ export interface HudTelemetrySnapshot {
   readonly openWorldMission?: OpenWorldMissionHudSnapshot | null;
   readonly zombieHud?: ZombieHudState | null;
   readonly bagoOps?: BagoOpsHudState | null;
+  readonly artillery?: ArtilleryHudState | null;
 }
 
 export const PlayerProfileDtoSchema = z.object({

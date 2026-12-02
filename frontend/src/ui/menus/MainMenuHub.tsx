@@ -1150,6 +1150,23 @@ export const MainMenuHub: React.FC = () => {
                   );
                 })}
 
+                <div className="p-2 bg-hostile-muted/45 rounded-xs border border-hostile/60 flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="text-2xs font-mono text-hostile font-bold">
+                      [4] 120MM ARTILLERY MORTAR
+                    </div>
+                    <div className="font-display text-base truncate font-myanmar">
+                      {tText('120MM HEAVY MORTAR', '၁၂၀ မမ လက်နက်ကြီး', lang)}
+                    </div>
+                    <div className="font-mono text-2xs text-text-secondary">
+                      6 SALVOS (3× 120MM HE) • DIRECT &amp; [M] MAP PIN
+                    </div>
+                  </div>
+                  <Badge variant="hostile" size="sm">
+                    120MM
+                  </Badge>
+                </div>
+
                 <Button
                   variant="secondary"
                   size="sm"

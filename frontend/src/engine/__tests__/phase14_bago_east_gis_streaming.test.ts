@@ -11,6 +11,13 @@ import type { SpatialAudioEngine } from '../audio/SpatialAudioEngine';
 import type { MapRenderer } from '../renderer/MapRenderer';
 import { BAGO_EAST_BASES, buildBagoEastMilitaryBlueprint } from '../../../../shared/mapLayout';
 import {
+  BAGO_REAL_LAKES,
+  BAGO_REAL_NAMED_ROADS,
+  BAGO_REAL_WATER_LABELS,
+  BAGO_STREET_SIGNPOSTS,
+  sampleNearestBagoRoadName,
+} from '../../../../shared/bagoRealRoadsAndLakes';
+import {
   GisChunkCollisionBundleSchema,
   GisMapManifestSchema,
   SafeRelAssetPathSchema,
@@ -234,7 +241,70 @@ describe('Phase 14: Eastern Bago (bago_east) GIS Manifest, Security, Streaming &
     grp.add(wallMesh);
     matLib.enhanceObjectMaterials(grp);
     expect((wallMesh.material as THREE.Material).userData.sharedCached).toBe(true);
-    expect(matLib.getMaterialCount()).toBeGreaterThanOrEqual(3);
+    expect(matLib.getMaterialCount()).toBeGreaterThanOrEqual(4);
+
+    // Verify dedicated Bago animated water shader advances uTime & uses Bago daylight fog
+    const waterMat = matLib.getWaterMaterial();
+    expect(waterMat.uniforms.uFogDensity?.value).toBeCloseTo(0.00048, 5);
+    expect(waterMat.vertexShader).not.toContain('aWaterDepth');
+    matLib.update(3.25);
+    expect(waterMat.uniforms.uTime?.value).toBeCloseTo(3.25, 4);
+    expect(matLib.getLakeBankMaterial().userData.sharedCached).toBe(true);
     matLib.dispose();
+  });
+
+  it('provides all 21 real OSM Myanmar road names, 15 lake/moat polygons, live road lookup, and batched 3D lakes + street signposts', () => {
+    // 1. All 21 verified real OpenStreetMap roads present with bilingual Myanmar + English labels
+    expect(BAGO_REAL_NAMED_ROADS.length).toBe(21);
+    for (const road of BAGO_REAL_NAMED_ROADS) {
+      expect(road.nameEn.length).toBeGreaterThan(2);
+      expect(road.nameMm.length).toBeGreaterThan(2);
+      expect(Number.isFinite(road.labelX)).toBe(true);
+      expect(Number.isFinite(road.labelZ)).toBe(true);
+      expect(road.segments.length).toBeGreaterThanOrEqual(1);
+    }
+
+    // 2. Real road lookup resolves Pagoda Road, Thanatpin Road & Bago-Yangon Highway accurately
+    const hwy = BAGO_REAL_NAMED_ROADS.find((r) => r.osmName === 'ပဲခူး - ရန်ကုန် လမ်းမကြီး');
+    expect(hwy).toBeDefined();
+    const sampledHwy = sampleNearestBagoRoadName(hwy!.labelX, hwy!.labelZ, 20);
+    expect(sampledHwy?.nameMm).toBe('ပဲခူး - ရန်ကုန် လမ်းမကြီး');
+
+    const pagodaRd = BAGO_REAL_NAMED_ROADS.find((r) => r.osmName === 'Pagoda Road');
+    expect(pagodaRd).toBeDefined();
+    const sampledPagoda = sampleNearestBagoRoadName(pagodaRd!.labelX, pagodaRd!.labelZ, 20);
+    expect(sampledPagoda?.nameMm).toBe('ရွှေမော်ဓောဘုရားလမ်း');
+    expect(sampledPagoda?.nameEn).toBe('Pagoda Road');
+
+    // Returns null well outside Eastern Bago road network
+    expect(sampleNearestBagoRoadName(9999, 9999, 30)).toBeNull();
+
+    // 3. All 15 polygonal real Eastern Bago lakes & moats + 5 named water labels
+    expect(BAGO_REAL_LAKES.length).toBe(15);
+    expect(BAGO_REAL_LAKES.some((l) => l.nameMm === 'လိပ်ပြာကန်')).toBe(true);
+    expect(BAGO_REAL_LAKES.some((l) => l.nameMm === 'ဥဿာကန်')).toBe(true);
+    expect(BAGO_REAL_LAKES.some((l) => l.nameMm === 'ကျုံးဟောင်း')).toBe(true);
+    expect(BAGO_REAL_WATER_LABELS.some((w) => w.nameMm === 'ပဲခူးမြစ်')).toBe(true);
+    expect(BAGO_REAL_WATER_LABELS.some((w) => w.nameMm === 'မဇင်းချောင်း')).toBe(true);
+    expect(BAGO_STREET_SIGNPOSTS.length).toBeGreaterThanOrEqual(10);
+
+    // 4. GisCityMapStreamer builds batched 3D lake water + masonry embankments + street signposts on bago_east
+    const manifest = GisMapManifestSchema.parse(manifestJson);
+    const streamer = new GisCityMapStreamer('/assets/maps/bago_east/v1', manifest, null);
+    // Invoke private buildBagoLakesAndSignposts via initializeAt with landmarks empty (no network GLB fetch)
+    const offlineManifest = { ...manifest, landmarks: [], chunks: [] };
+    const offlineStreamer = new GisCityMapStreamer('/assets/maps/bago_east/v1', offlineManifest, null);
+    void offlineStreamer.initializeAt(0, 0);
+
+    const lakesWater = offlineStreamer.root.getObjectByName('BagoAnimatedLakesWater') as THREE.Mesh | undefined;
+    const lakeBanks = offlineStreamer.root.getObjectByName('BagoLakeEmbankments') as THREE.Mesh | undefined;
+    expect(lakesWater).toBeInstanceOf(THREE.Mesh);
+    expect(lakeBanks).toBeInstanceOf(THREE.Mesh);
+    expect(lakesWater!.geometry.attributes.position.count).toBeGreaterThan(90);
+    expect(lakeBanks!.geometry.attributes.position.count).toBeGreaterThan(180);
+    expect(offlineStreamer.root.getObjectByName(`MyanmarRoadSign_${BAGO_STREET_SIGNPOSTS[0].id}`)).toBeDefined();
+
+    offlineStreamer.dispose();
+    streamer.dispose();
   });
 });

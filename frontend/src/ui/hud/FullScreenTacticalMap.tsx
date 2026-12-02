@@ -18,6 +18,11 @@ import {
   sampleRiverCenterX,
 } from '../../engine/map/TerrainHeightfield';
 import { BAGO_EAST_BASES, getBagoEastServerBundle } from '../../../../shared/mapLayout';
+import {
+  BAGO_REAL_LAKES,
+  BAGO_REAL_NAMED_ROADS,
+  BAGO_REAL_WATER_LABELS,
+} from '../../../../shared/bagoRealRoadsAndLakes';
 import { getBagoEastLandmarkQuickPins } from '../../engine/world/BagoOperationsManager';
 import {
   BORDER_HIGHWAY_POINTS,
@@ -70,10 +75,22 @@ export const FullScreenTacticalMap: React.FC = () => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   const [zoom, setZoom] = useState<number>(1.25);
+  const [mapPinTool, setMapPinTool] = useState<'ARTILLERY' | 'GPS'>('ARTILLERY');
   const [panWorld, setPanWorld] = useState<{ readonly x: number; readonly z: number }>({
     x: 0,
     z: 0,
   });
+
+  useEffect(() => {
+    if (!hud.isMapOpen) return;
+    if (hud.artillery?.equipped) {
+      setMapPinTool('ARTILLERY');
+    } else if (hud.bagoOps?.active) {
+      setMapPinTool('GPS');
+    } else if (hud.artillery?.available) {
+      setMapPinTool('ARTILLERY');
+    }
+  }, [hud.isMapOpen, hud.artillery?.equipped, hud.artillery?.available, hud.bagoOps?.active]);
   const dragStateRef = useRef<{
     dragging: boolean;
     startClientX: number;
@@ -135,6 +152,7 @@ export const FullScreenTacticalMap: React.FC = () => {
       const colSuccess = styles.getPropertyValue('--success').trim();
       const colText = styles.getPropertyValue('--text-primary').trim();
       const colMuted = styles.getPropertyValue('--text-muted').trim();
+      const fontMyanmar = styles.getPropertyValue('--font-myanmar').trim() || 'sans-serif';
 
       const w = canvas.width;
       const ht = canvas.height;
@@ -258,7 +276,7 @@ export const FullScreenTacticalMap: React.FC = () => {
         }
       } else if (isBagoEast) {
         const bago = getBagoEastServerBundle();
-        // 2. Real Eastern Bago Waterways (Bago River, Historic Moat, Lake Pyar Kan, Canals)
+        // 2. Real Eastern Bago Waterways (Bago River, Mazin Creek, Canals)
         ctx.fillStyle = colWater;
         ctx.strokeStyle = colWater;
         ctx.lineCap = 'round';
@@ -279,6 +297,26 @@ export const FullScreenTacticalMap: React.FC = () => {
             ctx.stroke();
           }
         }
+        // 2B. Enhanced Real Eastern Bago Lakes & Historic Moat Polygons (crisp fill + shoreline rim)
+        for (const lake of BAGO_REAL_LAKES) {
+          if (lake.ring.length < 3) continue;
+          ctx.beginPath();
+          lake.ring.forEach(([wx, wz], idx) => {
+            const [sx, sz] = worldToPx(wx, wz);
+            if (idx === 0) ctx.moveTo(sx, sz);
+            else ctx.lineTo(sx, sz);
+          });
+          ctx.closePath();
+          ctx.fillStyle = colWater;
+          ctx.globalAlpha = 0.85;
+          ctx.fill();
+          ctx.strokeStyle = colAlly;
+          ctx.globalAlpha = 0.72;
+          ctx.lineWidth = Math.max(1.2, 2.2 * scale);
+          ctx.stroke();
+        }
+        ctx.globalAlpha = 1;
+
         // 3. Real OSM Road Network & Bridges
         for (const road of bago.roads2d) {
           if (road.pts.length < 2) continue;
@@ -288,11 +326,11 @@ export const FullScreenTacticalMap: React.FC = () => {
             road.hw === 'secondary' ||
             road.hw === 'tertiary';
           ctx.strokeStyle = road.bridge ? colBridge : isArterial ? colText : colBorder;
-          ctx.globalAlpha = road.bridge ? 0.95 : isArterial ? 0.65 : 0.45;
+          ctx.globalAlpha = road.bridge ? 0.95 : isArterial ? 0.68 : 0.45;
           ctx.lineWidth = road.bridge
             ? Math.max(4, 12 * scale)
             : isArterial
-              ? Math.max(2.2, 9 * scale)
+              ? Math.max(2.4, 9 * scale)
               : Math.max(1.0, 4 * scale);
           ctx.beginPath();
           road.pts.forEach(([wx, wz], idx) => {
@@ -303,8 +341,109 @@ export const FullScreenTacticalMap: React.FC = () => {
           ctx.stroke();
         }
         ctx.globalAlpha = 1;
+
+        // 3B. Real OpenStreetMap Myanmar & English Road Names + Water/Lake Names (anti-overlap culled)
+        const placedBoxes: Array<{
+          readonly x0: number;
+          readonly y0: number;
+          readonly x1: number;
+          readonly y1: number;
+        }> = [];
+        const canPlaceBox = (cx: number, cy: number, bw: number, bh: number): boolean => {
+          const pad = 4;
+          const x0 = cx - bw * 0.5 - pad;
+          const y0 = cy - bh * 0.5 - pad;
+          const x1 = cx + bw * 0.5 + pad;
+          const y1 = cy + bh * 0.5 + pad;
+          if (x1 < 0 || y1 < 0 || x0 > w || y0 > ht) return false;
+          for (const b of placedBoxes) {
+            if (x0 < b.x1 && x1 > b.x0 && y0 < b.y1 && y1 > b.y0) return false;
+          }
+          placedBoxes.push({ x0, y0, x1, y1 });
+          return true;
+        };
+
+        // Water & Lake Labels (Bago River, Mazin Creek, Historic Moat, Lake Pyar Kan, Okktha Lake)
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        for (const wl of BAGO_REAL_WATER_LABELS) {
+          const [sx, sy] = worldToPx(wl.x, wl.z);
+          const label = tCompact(wl.nameEn, wl.nameMm, lang);
+          ctx.font = `700 10px ${fontMyanmar}`;
+          const tw = ctx.measureText(label).width;
+          const pillW = tw + 14;
+          const pillH = 18;
+          if (!canPlaceBox(sx, sy, pillW, pillH)) continue;
+
+          ctx.save();
+          ctx.translate(sx, sy);
+          if (wl.kind === 'river' && Math.abs(wl.angleRad) > 0.05) {
+            ctx.rotate(wl.angleRad);
+          }
+          ctx.fillStyle = colSurface;
+          ctx.globalAlpha = 0.86;
+          ctx.fillRect(-pillW * 0.5, -pillH * 0.5, pillW, pillH);
+          ctx.strokeStyle = colAlly;
+          ctx.globalAlpha = 0.85;
+          ctx.lineWidth = 1;
+          ctx.strokeRect(-pillW * 0.5, -pillH * 0.5, pillW, pillH);
+          ctx.globalAlpha = 1;
+          ctx.fillStyle = colAlly;
+          ctx.fillText(label, 0, 0.5);
+          ctx.restore();
+        }
+
+        // Real OSM Myanmar Road Names (Arterials always shown; residential streets shown when zoomed >= 1.15x)
+        for (const road of BAGO_REAL_NAMED_ROADS) {
+          const isMajor =
+            road.hw === 'trunk' ||
+            road.hw === 'primary' ||
+            road.hw === 'secondary' ||
+            road.hw === 'tertiary' ||
+            road.hw === 'unclassified';
+          if (!isMajor && zm < 1.15) continue;
+
+          const [sx, sy] = worldToPx(road.labelX, road.labelZ);
+          const label =
+            lang === 'MM'
+              ? road.nameMm
+              : lang === 'EN'
+                ? road.nameEn
+                : `${road.nameMm} • ${road.nameEn}`;
+          const fontSize = isMajor ? 10.5 : 9.5;
+          ctx.font = `${isMajor ? 700 : 600} ${fontSize}px ${fontMyanmar}`;
+          const tw = ctx.measureText(label).width;
+          const pillW = tw + 12;
+          const pillH = isMajor ? 18 : 16;
+
+          // Compute rotated screen-space AABB for clean anti-overlap checks
+          const cosA = Math.abs(Math.cos(road.angleRad));
+          const sinA = Math.abs(Math.sin(road.angleRad));
+          const aabbW = pillW * cosA + pillH * sinA;
+          const aabbH = pillW * sinA + pillH * cosA;
+          if (!canPlaceBox(sx, sy, aabbW, aabbH)) continue;
+
+          ctx.save();
+          ctx.translate(sx, sy);
+          ctx.rotate(road.angleRad);
+          ctx.fillStyle = colSurface;
+          ctx.globalAlpha = isMajor ? 0.88 : 0.78;
+          ctx.fillRect(-pillW * 0.5, -pillH * 0.5, pillW, pillH);
+          ctx.strokeStyle =
+            road.hw === 'trunk' || road.hw === 'secondary' ? colAccent : colBorder;
+          ctx.globalAlpha = isMajor ? 0.9 : 0.65;
+          ctx.lineWidth = isMajor ? 1.1 : 0.8;
+          ctx.strokeRect(-pillW * 0.5, -pillH * 0.5, pillW, pillH);
+          ctx.globalAlpha = 1;
+          ctx.fillStyle =
+            road.hw === 'trunk' || road.hw === 'secondary' ? colAccent : colText;
+          ctx.fillText(label, 0, 0.5);
+          ctx.restore();
+        }
+        ctx.textBaseline = 'alphabetic';
+
         // 4. Verified Eastern Bago Landmarks
-        ctx.font = '600 10px monospace';
+        ctx.font = `600 10px ${fontMyanmar}`;
         ctx.textAlign = 'center';
         for (const lm of bago.landmarks) {
           const [lx, lz] = worldToPx(lm.pos[0], lm.pos[2]);
@@ -813,6 +952,47 @@ export const FullScreenTacticalMap: React.FC = () => {
         }
       }
 
+      // 10B. Pinned 120mm Artillery Strike Target & 18m Blast Danger Ring (visible on ALL maps!)
+      if (h.artillery?.pinnedTarget) {
+        const [ax, az] = worldToPx(h.artillery.pinnedTarget.x, h.artillery.pinnedTarget.z);
+        const blastPx = Math.max(14, h.artillery.blastRadiusMeters * scale);
+        const pulse = 0.65 + 0.35 * Math.sin(timeMs * 0.008);
+
+        ctx.save();
+        ctx.fillStyle = colHostile;
+        ctx.globalAlpha = 0.16 * pulse;
+        ctx.beginPath();
+        ctx.arc(ax, az, blastPx, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.globalAlpha = 0.92;
+        ctx.strokeStyle = colHostile;
+        ctx.lineWidth = 2;
+        ctx.setLineDash([5, 4]);
+        ctx.beginPath();
+        ctx.arc(ax, az, blastPx, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Tactical crosshair at pin center
+        ctx.beginPath();
+        ctx.moveTo(ax - 10, az);
+        ctx.lineTo(ax + 10, az);
+        ctx.moveTo(ax, az - 10);
+        ctx.lineTo(ax, az + 10);
+        ctx.stroke();
+
+        ctx.fillStyle = colHostile;
+        ctx.font = 'bold 11px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(
+          h.artillery.incomingShellsCount > 0 ? '120MM INBOUND!' : '120MM ARTILLERY PIN',
+          ax,
+          az - blastPx - 6
+        );
+        ctx.restore();
+      }
+
       // 11. Local Player Position + Field-of-View Cone
       const [youX, youZ] = worldToPx(h.playerX, h.playerZ);
       const lookAngle = -h.playerYaw - Math.PI * 0.5;
@@ -895,11 +1075,11 @@ export const FullScreenTacticalMap: React.FC = () => {
     const wasDragging = dragStateRef.current.dragging;
     dragStateRef.current.dragging = false;
 
-    // In Eastern Bago Open-World mode, a clean click (<6px drag) drops a custom GPS waypoint pin!
+    // Clean click (<6px drag) drops either a 120mm Artillery Target Pin (any map!) or a Bago GPS Waypoint Pin
     if (
       wasDragging &&
       e &&
-      hud.bagoOps?.active &&
+      (hud.artillery?.available || hud.bagoOps?.active) &&
       canvasRef.current &&
       Math.hypot(
         e.clientX - dragStateRef.current.startClientX,
@@ -929,12 +1109,16 @@ export const FullScreenTacticalMap: React.FC = () => {
           const scale = (Math.min(canvas.width, canvas.height) / (activeMapHalf * 2)) * zoom;
           const wx = panWorld.x + (cx - canvas.width * 0.5) / scale;
           const wz = panWorld.z + (cy - canvas.height * 0.5) / scale;
-          gameEngineSingleton.setBagoCustomWaypoint(
-            wx,
-            wz,
-            `CUSTOM PIN (${Math.round(wx)}, ${Math.round(wz)})`,
-            `စိတ်ကြိုက် GPS မှတ် (${Math.round(wx)}, ${Math.round(wz)})`
-          );
+          if (hud.artillery?.available && (mapPinTool === 'ARTILLERY' || !hud.bagoOps?.active)) {
+            gameEngineSingleton.pinArtilleryTarget(wx, wz);
+          } else if (hud.bagoOps?.active) {
+            gameEngineSingleton.setBagoCustomWaypoint(
+              wx,
+              wz,
+              `CUSTOM PIN (${Math.round(wx)}, ${Math.round(wz)})`,
+              `စိတ်ကြိုက် GPS မှတ် (${Math.round(wx)}, ${Math.round(wz)})`
+            );
+          }
         }
       }
     }
@@ -1013,17 +1197,23 @@ export const FullScreenTacticalMap: React.FC = () => {
               )}
             </h2>
             <div className="font-mono text-2xs text-text-muted font-myanmar">
-              {hud.bagoOps?.active
+              {hud.artillery?.available && (mapPinTool === 'ARTILLERY' || !hud.bagoOps?.active)
                 ? tText(
-                    'CLICK ANYWHERE ON MAP TO PIN GPS DESTINATION • DRAG TO PAN • SCROLL TO ZOOM',
-                    'မြေပုံပေါ်ရှိ မည်သည့်နေရာကိုမဆို နှိပ်၍ GPS မှတ်နိုင်သည် • ဆွဲရွှေ့၍ ကြည့်နိုင်သည်',
+                    'CLICK ANYWHERE ON MAP TO PIN 120MM ARTILLERY TARGET • THEN FIRE SALVO ON RIGHT',
+                    'မြေပုံပေါ်ရှိ မည်သည့်နေရာကိုမဆို နှိပ်၍ ၁၂၀ မမ ပစ်မှတ်မှတ်ပြီး ပစ်ခတ်နိုင်သည်',
                     lang
                   )
-                : tText(
-                    'DRAG TO PAN • SCROLL TO ZOOM • CLICK ANY STEP ON RIGHT TO FOCUS',
-                    'မြေပုံကို ဆွဲရွှေ့ကြည့်နိုင်သည် • ညာဘက်ရှိ အဆင့်များကို နှိပ်၍ နေရာကြည့်ပါ',
-                    lang
-                  )}
+                : hud.bagoOps?.active
+                  ? tText(
+                      'CLICK ANYWHERE ON MAP TO PIN GPS DESTINATION • DRAG TO PAN • SCROLL TO ZOOM',
+                      'မြေပုံပေါ်ရှိ မည်သည့်နေရာကိုမဆို နှိပ်၍ GPS မှတ်နိုင်သည် • ဆွဲရွှေ့၍ ကြည့်နိုင်သည်',
+                      lang
+                    )
+                  : tText(
+                      'DRAG TO PAN • SCROLL TO ZOOM • CLICK ANY STEP ON RIGHT TO FOCUS',
+                      'မြေပုံကို ဆွဲရွှေ့ကြည့်နိုင်သည် • ညာဘက်ရှိ အဆင့်များကို နှိပ်၍ နေရာကြည့်ပါ',
+                      lang
+                    )}
             </div>
           </div>
         </div>
@@ -1224,6 +1414,87 @@ export const FullScreenTacticalMap: React.FC = () => {
               ))}
             </div>
           </div>
+
+          {hud.artillery?.available && (
+            <div className="p-3 rounded-sm bg-hostile-muted/70 border border-hostile/70 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-mono text-xs font-bold text-hostile font-myanmar">
+                  {tText('[4] 120MM ARTILLERY SUPPORT', '[4] ၁၂၀ မမ လက်နက်ကြီး ပစ်ကူ', lang)}
+                </span>
+                <Badge variant={hud.artillery.salvosRemaining > 0 ? 'hostile' : 'neutral'} size="sm">
+                  {hud.artillery.salvosRemaining}/{hud.artillery.maxSalvos} SALVOS
+                </Badge>
+              </div>
+
+              {hud.bagoOps?.active && (
+                <div className="grid grid-cols-2 gap-1.5">
+                  <Button
+                    variant={mapPinTool === 'ARTILLERY' ? 'danger' : 'secondary'}
+                    size="sm"
+                    onClick={() => setMapPinTool('ARTILLERY')}
+                  >
+                    120MM PIN
+                  </Button>
+                  <Button
+                    variant={mapPinTool === 'GPS' ? 'primary' : 'secondary'}
+                    size="sm"
+                    onClick={() => setMapPinTool('GPS')}
+                  >
+                    GPS PIN
+                  </Button>
+                </div>
+              )}
+
+              {hud.artillery.pinnedTarget ? (
+                <div className="space-y-1.5">
+                  <div className="font-mono text-2xs text-text-primary flex items-center justify-between">
+                    <span>
+                      TARGET: X:{hud.artillery.pinnedTarget.x} Z:{hud.artillery.pinnedTarget.z}
+                    </span>
+                    <span className="text-accent font-bold">
+                      {hud.artillery.pinnedDistanceMeters ?? 0}M • {hud.artillery.blastRadiusMeters}M BLAST
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <Button
+                      variant="danger"
+                      size="sm"
+                      className="flex-1"
+                      disabled={
+                        hud.artillery.salvosRemaining <= 0 || hud.artillery.cooldownSec > 0
+                      }
+                      onClick={() => {
+                        if (gameEngineSingleton.firePinnedArtillery()) {
+                          gameEngineSingleton.setTacticalMapOpen(false);
+                        }
+                      }}
+                    >
+                      {hud.artillery.cooldownSec > 0
+                        ? `RELOADING (${hud.artillery.cooldownSec}s)`
+                        : hud.artillery.salvosRemaining <= 0
+                          ? 'OUT OF SALVOS'
+                          : 'FIRE 120MM SALVO (3× HE)'}
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => gameEngineSingleton.clearArtilleryPin()}
+                    >
+                      CLEAR
+                    </Button>
+                  </div>
+                </div>
+              ) : (
+                <div className="font-mono text-2xs text-text-secondary font-myanmar">
+                  {tText(
+                    'Click anywhere on the map to pin a 120mm HE target (3 shells per salvo).',
+                    'မြေပုံပေါ်တွင် ပစ်မှတ်နေရာနှိပ်၍ ၁၂၀ မမ (၃ လုံးတွဲ) ပစ်ခတ်နိုင်သည်။',
+                    lang
+                  )}
+                </div>
+              )}
+            </div>
+          )}
 
           {hud.bagoOps?.active && (
             <div className="space-y-2.5 pt-2 border-t border-surface-border">
