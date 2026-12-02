@@ -83,6 +83,8 @@ export class AudioManager {
   private ambienceSource: AudioBufferSourceNode | null = null;
 
   private readonly activeOneShots = new Set<AudioBufferSourceNode>();
+  private readonly listenerFwd = new THREE.Vector3();
+  private readonly listenerUp = new THREE.Vector3();
   private stepToggle = false;
   private combatDucked = false;
   private settings: GameSettings;
@@ -241,8 +243,10 @@ export class AudioManager {
     if (!this.ctx) return;
     const l = this.ctx.listener;
     const pos = camera.position;
-    const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
-    const up = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion);
+    this.listenerFwd.set(0, 0, -1).applyQuaternion(camera.quaternion);
+    this.listenerUp.set(0, 1, 0).applyQuaternion(camera.quaternion);
+    const fwd = this.listenerFwd;
+    const up = this.listenerUp;
 
     if ('positionX' in l) {
       l.positionX.value = pos.x;
@@ -266,7 +270,12 @@ export class AudioManager {
     }
   }
 
-  public play2D(soundId: SoundId, volume = 1.0, pitchJitter = 0.03): void {
+  public play2D(
+    soundId: SoundId,
+    volume = 1.0,
+    pitchJitter = 0.03,
+    pitchBase = 1.0
+  ): void {
     const bus = this.isEnvironmentSound(soundId) ? this.environmentGain : this.weaponGain;
     if (!this.ctx || !bus || this.ctx.state !== 'running') return;
     const buf = this.assetRegistry.getCachedBuffer(soundUrlFor(soundId));
@@ -275,7 +284,10 @@ export class AudioManager {
     this.enforceSimultaneousSourceCap();
     const src = this.ctx.createBufferSource();
     src.buffer = buf;
-    src.playbackRate.value = 1.0 + (Math.random() * 2 - 1) * pitchJitter;
+    src.playbackRate.value = Math.max(
+      0.45,
+      pitchBase + (Math.random() * 2 - 1) * pitchJitter
+    );
 
     const gain = this.ctx.createGain();
     gain.gain.value = volume;
@@ -291,7 +303,8 @@ export class AudioManager {
     volume = 1.0,
     refDist = 4.5,
     maxDist = 85.0,
-    pitchJitter = 0.05
+    pitchJitter = 0.05,
+    pitchBase = 1.0
   ): void {
     const bus = this.isEnvironmentSound(soundId) ? this.environmentGain : this.weaponGain;
     if (!this.ctx || !bus || this.ctx.state !== 'running') return;
@@ -301,14 +314,17 @@ export class AudioManager {
     this.enforceSimultaneousSourceCap();
     const src = this.ctx.createBufferSource();
     src.buffer = buf;
-    src.playbackRate.value = 1.0 + (Math.random() * 2 - 1) * pitchJitter;
+    src.playbackRate.value = Math.max(
+      0.45,
+      pitchBase + (Math.random() * 2 - 1) * pitchJitter
+    );
 
     const panner = this.ctx.createPanner();
     panner.panningModel = 'HRTF';
     panner.distanceModel = 'inverse';
     panner.refDistance = refDist;
     panner.maxDistance = maxDist;
-    panner.rolloffFactor = 1.25;
+    panner.rolloffFactor = 1.15;
     panner.positionX.value = worldPos.x;
     panner.positionY.value = worldPos.y;
     panner.positionZ.value = worldPos.z;
@@ -323,12 +339,57 @@ export class AudioManager {
     src.start(0);
   }
 
-  public playPlayerFootstep(surface: 'concrete' | 'metal' | 'dirt', sprinting: boolean): void {
+  public playSurfaceImpact(
+    surface: 'concrete' | 'metal' | 'dirt' | 'wood',
+    worldPos: THREE.Vector3,
+    volume = 0.56
+  ): void {
+    if (surface === 'metal') {
+      this.play3D('impact_metal', worldPos, volume, 3.5, 65, 0.08, 1.04);
+    } else if (surface === 'wood') {
+      // Resonant low timber splinter impact on trench duckboards & wooden revetments
+      this.play3D('impact_concrete', worldPos, volume * 0.78, 3.0, 58, 0.09, 0.62);
+    } else if (surface === 'dirt') {
+      this.play3D('step_dirt_1', worldPos, volume * 0.9, 3.0, 52, 0.1, 0.78);
+    } else {
+      this.play3D('impact_concrete', worldPos, volume, 3.5, 65, 0.08, 1.0);
+    }
+  }
+
+  public playPlayerFootstep(
+    surface: 'concrete' | 'metal' | 'dirt' | 'wood',
+    sprinting: boolean
+  ): void {
     this.stepToggle = !this.stepToggle;
     let id: SoundId = this.stepToggle ? 'step_concrete_1' : 'step_concrete_2';
-    if (surface === 'metal') id = 'step_metal_1';
-    else if (surface === 'dirt') id = 'step_dirt_1';
-    this.play2D(id, sprinting ? 0.52 : 0.34, 0.07);
+    let volMult = sprinting ? 0.54 : 0.34;
+    let pitchBase = 1.0;
+    if (surface === 'metal') {
+      id = 'step_metal_1';
+      pitchBase = 1.02;
+    } else if (surface === 'dirt') {
+      id = 'step_dirt_1';
+      pitchBase = 0.95;
+    } else if (surface === 'wood') {
+      // Hollow timber duckboard knock inside excavated trenches
+      id = this.stepToggle ? 'step_dirt_1' : 'step_concrete_2';
+      volMult = sprinting ? 0.58 : 0.4;
+      pitchBase = 0.72;
+    }
+    this.play2D(id, volMult, 0.08, pitchBase);
+  }
+
+  public playRemoteFootstep(
+    worldPos: THREE.Vector3,
+    sprinting: boolean,
+    crouched: boolean
+  ): void {
+    // Tactical range cap: sprinting steps travel farther than crouched sneaking; prone is silent
+    this.stepToggle = !this.stepToggle;
+    const id: SoundId = this.stepToggle ? 'step_concrete_1' : 'step_dirt_1';
+    const volume = sprinting ? 0.46 : crouched ? 0.16 : 0.3;
+    const maxDist = sprinting ? 34 : crouched ? 12 : 24;
+    this.play3D(id, worldPos, volume, 2.5, maxDist, 0.09, 0.94);
   }
 
   public dispose(): void {

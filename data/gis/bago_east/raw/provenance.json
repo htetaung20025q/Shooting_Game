@@ -1,0 +1,120 @@
+{
+  "section_id": "bago_east",
+  "retrieved_at_utc": "2026-12-02T13:19:57.475941+00:00",
+  "provisional_envelope_wgs84": {
+    "south": 17.31,
+    "west": 96.475,
+    "north": 17.365,
+    "east": 96.515
+  },
+  "datasets": {
+    "openstreetmap": {
+      "license": "Open Database License (ODbL) 1.0",
+      "attribution": "© OpenStreetMap contributors",
+      "crs": "EPSG:4326",
+      "layers": {
+        "osm_buildings": {
+          "file": "data/gis/bago_east/raw/osm_buildings.json",
+          "elements": 164121,
+          "reused_cached": true
+        },
+        "osm_roads_rail": {
+          "file": "data/gis/bago_east/raw/osm_roads_rail.json",
+          "elements": 5796,
+          "reused_cached": true
+        },
+        "osm_water_landuse": {
+          "file": "data/gis/bago_east/raw/osm_water_landuse.json",
+          "elements": 60,
+          "reused_cached": true
+        },
+        "osm_pois_places": {
+          "file": "data/gis/bago_east/raw/osm_pois_places.json",
+          "endpoint": "https://overpass.private.coffee/api/interpreter",
+          "elements": 227,
+          "bytes": 43646,
+          "retrieved_at_utc": "2026-12-02T13:19:57.475941+00:00"
+        }
+      }
+    },
+    "copernicus_dem_glo30": {
+      "license": "Copernicus DEM — Global and European Digital Elevation Model (COP-DEM) Free & Open License (ESA / Airbus)",
+      "attribution": "© DLR e.V. 2010–2014 and © Airbus Defence and Space GmbH 2014–2018 provided under COPERNICUS by the European Union and ESA",
+      "meta": {
+        "source_url": "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N17_00_E096_00_DEM/Copernicus_DSM_COG_10_N17_00_E096_00_DEM.tif",
+        "source_crs": "EPSG:4326",
+        "width": 187,
+        "height": 241,
+        "min_elev_m": 5.267210960388184,
+        "max_elev_m": 41.171810150146484,
+        "mean_elev_m": 10.894806861877441,
+        "bounds_wgs84": [
+          96.469,
+          17.304,
+          96.521,
+          17.371
+        ],
+        "nodata": null,
+        "file": "data/gis/bago_east/raw/copernicus_glo30_bago_east.tif",
+        "retrieved_at_utc": "2026-12-02T13:19:57.475941+00:00"
+      }
+    },
+    "mimu_reference_maps": {
+      "license": "Myanmar Information Management Unit (MIMU) — Non-commercial/attribution reference",
+      "attribution": "Myanmar Information Management Unit (MIMU)",
+      "local_files": [
+        "Region Map_District_Bago_MIMU764v05_24Apr2020_A4.pdf",
+        "Region Map_District_Bago_MIMU764v05_24Apr2020_A4_MMR.pdf",
+        "Region Map_Tsp_Bago_MIMU182v06_29Jan21_A3.pdf",
+        "Region Map_Tsp_Bago_MIMU182v06_29Jan21_MMR_A3.pdf",
+        "Region Map_Tsp_Bago_MIMU445v01_06Sep2023_A2.pdf",
+        "Region Map_Tsp_Bago_MIMU696v05_29Jan21_ENG_A3.pdf",
+        "Region Map_Tsp_Bago_MIMU696v05_29Jan21_MMR_A3.pdf",
+        "Region Map_Tsp_Bago_MIMU940v02_03Jul2015_Topo_A1.pdf",
+        "Region Map_VL_Bago (East)_MIMU270v10_23Mar2026_36x72 inches.pdf",
+        "Region Map_VL_Bago (East)_MIMU270v10_23Mar2026_36x72 inches_MMR.pdf",
+        "Region Map_VL_Bago (West)_MIMU270v10_23Mar2026_36x48 inches.pdf",
+        "Tsp Map_VL_Minhla_Bago_MIMU154v06_27Feb2026_A1_ENG.pdf",
+        "Tsp Map_VL_Minhla_Bago_MIMU154v06_27Feb2026_A1_MMR.pdf",
+        "Tsp Map_VL_Monyo_Bago_MIMU154v06_27Feb2026_A1_ENG.pdf",
+        "Tsp Map_VL_Monyo_Bago_MIMU154v06_27Feb2026_A1_MMR.pdf",
+        "Tsp Map_VL_Nattalin_Bago_MIMU154v06_28Jul2025_A1_ENG.pdf",
+        "Tsp Map_VL_Nattalin_Bago_MIMU154v06_28Jul2025_A1_MMR.pdf",
+        "Tsp Map_VL_Nyaunglebin_Bago_MIMU154v06_16Feb2024_A1_ENG.pdf",
+        "Tsp Map_VL_Nyaunglebin_Bago_MIMU154v06_16Feb2024_A1_MMR.pdf",
+        "Tsp Map_VL_Okpho_Bago_MIMU154v06_16Feb2024_A1_ENG.pdf",
+        "Tsp Map_VL_Okpho_Bago_MIMU154v06_16Feb2024_A1_MMR.pdf",
+        "Tsp Map_VL_Oktwin_Bago_MIMU154v06_16Feb2024_A1_ENG.pdf",
+        "Tsp Map_VL_Oktwin_Bago_MIMU154v06_16Feb2024_A1_MMR.pdf",
+        "Tsp Map_VL_Padaung_Bago_MIMU154v06_28Jul2025_A1_ENG.pdf",
+        "Tsp Map_VL_Padaung_Bago_MIMU154v06_28Jul2025_A1_MMR.pdf",
+        "Tsp Map_VL_Paukkhaung_Bago_MIMU154v06_28Jul2025_A1_ENG.pdf",
+        "Tsp Map_VL_Paukkhaung_Bago_MIMU154v06_28Jul2025_A1_MMR.pdf",
+        "Tsp Map_VL_Paungde_Bago_MIMU154v06_28Jul2025_A1_ENG.pdf",
+        "Tsp Map_VL_Paungde_Bago_MIMU154v06_28Jul2025_A1_MMR.pdf",
+        "Tsp Map_VL_Phyu_Bago_MIMU154v06_27Feb2026_A1_ENG.pdf",
+        "Tsp Map_VL_Phyu_Bago_MIMU154v06_27Feb2026_A1_MMR.pdf",
+        "Tsp Map_VL_Pyay_Bago_MIMU154v06_16Feb2024_A1_ENG.pdf",
+        "Tsp Map_VL_Pyay_Bago_MIMU154v06_16Feb2024_A1_MMR.pdf",
+        "Tsp Map_VL_Shwedaung_Bago_MIMU154v06_27Feb2026_A1_ENG.pdf",
+        "Tsp Map_VL_Shwedaung_Bago_MIMU154v06_27Feb2026_A1_MMR.pdf",
+        "Tsp Map_VL_Shwegyin_Bago_MIMU154v06_27Feb2026_A1_ENG.pdf",
+        "Tsp Map_VL_Shwegyin_Bago_MIMU154v06_27Feb2026_A1_MMR.pdf",
+        "Tsp Map_VL_Taungoo_Bago_MIMU154v06_27Feb2026_A1_ENG.pdf",
+        "Tsp Map_VL_Taungoo_Bago_MIMU154v06_27Feb2026_A1_MMR.pdf",
+        "Tsp Map_VL_Thanatpin_Bago_MIMU154v06_16Feb2024_A1_ENG.pdf",
+        "Tsp Map_VL_Thanatpin_Bago_MIMU154v06_16Feb2024_A1_MMR.pdf",
+        "Tsp Map_VL_Thayarwady_Bago_MIMU154v06_28Jul2025_A1_ENG.pdf",
+        "Tsp Map_VL_Thayarwady_Bago_MIMU154v06_28Jul2025_A1_MMR.pdf",
+        "Tsp Map_VL_Thegon_Bago_MIMU154v06_28Jul2025_A1_ENG.pdf",
+        "Tsp Map_VL_Thegon_Bago_MIMU154v06_28Jul2025_A1_MMR.pdf",
+        "Tsp Map_VL_Waw_Bago_MIMU154v06_16Feb2024_A1_ENG.pdf",
+        "Tsp Map_VL_Waw_Bago_MIMU154v06_16Feb2024_A1_MMR.pdf",
+        "Tsp Map_VL_Yedashe_Bago_MIMU154v06_27Feb2026_A1_ENG.pdf",
+        "Tsp Map_VL_Yedashe_Bago_MIMU154v06_27Feb2026_A1_MMR.pdf",
+        "Tsp Map_VL_Zigon_Bago_MIMU154v06_27Feb2026_A1_ENG.pdf",
+        "Tsp Map_VL_Zigon_Bago_MIMU154v06_27Feb2026_A1_MMR.pdf"
+      ]
+    }
+  }
+}

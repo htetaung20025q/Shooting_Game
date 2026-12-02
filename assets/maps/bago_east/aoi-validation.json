@@ -1,0 +1,276 @@
+{
+  "schema_version": "1.0.0",
+  "generated_at_utc": "2026-12-02T14:33:00.358917+00:00",
+  "section_id": "bago_east",
+  "approval_status": "APPROVED",
+  "source_directory_audit": {
+    "requested_source_dir": "assets/maps/bago_east/source/",
+    "requested_source_dir_exists": false,
+    "actual_raw_source_dir": "data/gis/bago_east/raw/",
+    "local_mimu_pdf_count": 51,
+    "original_source_files_modified": false
+  },
+  "provisional_extraction_envelope": {
+    "north": 17.365,
+    "south": 17.31,
+    "west": 96.475,
+    "east": 96.515,
+    "crs": "EPSG:4326",
+    "status": "provisional_extraction_envelope_only"
+  },
+  "crs": {
+    "aoi_geojson_crs": "EPSG:4326",
+    "verified_source_crs": {
+      "osm_vector_layers": "EPSG:4326",
+      "copernicus_glo30_dem": "EPSG:4326"
+    },
+    "recommended_projected_crs": "EPSG:32646",
+    "projected_crs_rationale": "UTM Zone 46N covers Bago (~96.49°E) cleanly with metric units and minimal linear distortion (<0.05%).",
+    "unified_local_origin_utm46n": {
+      "easting_m": 870852,
+      "northing_m": 1920011
+    },
+    "unified_local_origin_wgs84": {
+      "lon": 96.488515,
+      "lat": 17.335263
+    }
+  },
+  "proposed_aoi_boundary": {
+    "aoi_file": "assets/maps/bago_east/aoi.geojson",
+    "is_valid_wgs84": true,
+    "is_valid_utm46n": true,
+    "vertex_count": 17,
+    "bbox_wgs84": [
+      96.4774,
+      17.3274,
+      96.4996,
+      17.3431
+    ],
+    "bbox_utm46n": [
+      869676.77,
+      1919143.09,
+      872027.73,
+      1920878.77
+    ],
+    "width_ew_m": 2350.96,
+    "height_ns_m": 1735.67,
+    "core_area_km2": 3.6044,
+    "buffer_meters": 160.0,
+    "buffer_area_km2": 4.8398,
+    "buffer_bbox_wgs84": [
+      96.475888,
+      17.325955,
+      96.501138,
+      17.344547
+    ],
+    "boundary_rationale": {
+      "west": "Follows the west bank of Bago River (ပဲခူးမြစ်) so river channel, both banks, and Yangon-Mandalay Trunk Bridges remain uncut.",
+      "north": "Follows the Bago Historic Moat corridor and northern civic edge (Bago Region Government Office / Muttama Gate).",
+      "east": "Encloses Shwemawdaw Pagoda, connected eastern residential quarters, Kanbawzathadi Golden Palace, and Bee Throne Hall.",
+      "south": "Follows southern residential street corridors enclosing Kanbawzathadi Palace and Lake Pyar Kan Quarter."
+    },
+    "vertices_wgs84_lon_lat": [
+      [
+        96.478,
+        17.3278
+      ],
+      [
+        96.4774,
+        17.3315
+      ],
+      [
+        96.4776,
+        17.3342
+      ],
+      [
+        96.4779,
+        17.3366
+      ],
+      [
+        96.4785,
+        17.3396
+      ],
+      [
+        96.4795,
+        17.3424
+      ],
+      [
+        96.4832,
+        17.343
+      ],
+      [
+        96.4882,
+        17.3431
+      ],
+      [
+        96.4934,
+        17.3422
+      ],
+      [
+        96.4978,
+        17.3408
+      ],
+      [
+        96.4996,
+        17.3372
+      ],
+      [
+        96.4992,
+        17.3334
+      ],
+      [
+        96.4982,
+        17.3292
+      ],
+      [
+        96.495,
+        17.3276
+      ],
+      [
+        96.4902,
+        17.3274
+      ],
+      [
+        96.4848,
+        17.3276
+      ],
+      [
+        96.4812,
+        17.3278
+      ],
+      [
+        96.478,
+        17.3278
+      ]
+    ]
+  },
+  "feature_coverage_inside_proposed_aoi": {
+    "buildings": {
+      "total_retained_by_centroid": 6776,
+      "fully_within_core_polygon": 6656,
+      "straddling_core_edge_kept_whole": 120,
+      "multipolygon_relations_in_envelope": 2,
+      "with_osm_height_tag": 0,
+      "with_osm_building_levels_tag": 1,
+      "with_osm_roof_shape_tag": 0,
+      "with_osm_name_tag": 12,
+      "building_type_distribution": {
+        "yes": 6761,
+        "detached": 1,
+        "mosque": 1,
+        "hospital": 12,
+        "government": 1
+      }
+    },
+    "roads_and_railways": {
+      "road_ways_in_aoi_plus_buffer": 316,
+      "highway_classes_in_core": {
+        "trunk": 12,
+        "tertiary": 4,
+        "residential": 195,
+        "secondary": 2,
+        "footway": 12,
+        "steps": 5,
+        "service": 11,
+        "unclassified": 1,
+        "track": 2,
+        "tertiary_link": 2
+      },
+      "bridge_ways_in_aoi_plus_buffer": 8,
+      "arterial_ways_crossing_core_edge_into_buffer": 7,
+      "with_osm_width_tag": 0,
+      "with_osm_lanes_tag": 18,
+      "with_osm_surface_tag": 16,
+      "with_osm_sidewalk_tag": 0,
+      "railway_ways_in_aoi_plus_buffer": 5
+    },
+    "waterways": {
+      "water_features_in_aoi_plus_buffer": 18,
+      "named_water_features": [
+        "ပဲခူးမြစ်",
+        "ဥဿာကန်",
+        "Bago Historic Moat",
+        "မဇင်းချောင်း",
+        "Lake Pyar Kan"
+      ]
+    },
+    "pois_and_admin_places": {
+      "pois_in_core_aoi": 126,
+      "osm_place_nodes_in_core_aoi": [
+        {
+          "id": 26576210,
+          "place": "city",
+          "name": "ပဲခူး",
+          "name_en": "Bago"
+        },
+        {
+          "id": 4937246368,
+          "place": "neighbourhood",
+          "name": "Lake Pyar Kan Quarter",
+          "name_en": ""
+        }
+      ]
+    },
+    "dem": {
+      "covers_core_and_buffer": true,
+      "source_bounds_wgs84": [
+        96.46875,
+        17.304028,
+        96.520694,
+        17.370972
+      ],
+      "elev_min_m": 5.27,
+      "elev_max_m": 41.17,
+      "elev_mean_m": 10.89
+    }
+  },
+  "source_datasets": {
+    "openstreetmap": {
+      "files": [
+        "data/gis/bago_east/raw/osm_buildings.json",
+        "data/gis/bago_east/raw/osm_roads_rail.json",
+        "data/gis/bago_east/raw/osm_water_landuse.json",
+        "data/gis/bago_east/raw/osm_pois_places.json"
+      ],
+      "retrieved_at_utc": "2026-12-02T13:19:57.475941+00:00",
+      "crs": "EPSG:4326",
+      "license": "Open Database License (ODbL) 1.0",
+      "attribution": "© OpenStreetMap contributors"
+    },
+    "copernicus_dem_glo30": {
+      "file": "data/gis/bago_east/raw/copernicus_glo30_bago_east.tif",
+      "source_url": "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N17_00_E096_00_DEM/Copernicus_DSM_COG_10_N17_00_E096_00_DEM.tif",
+      "retrieved_at_utc": "2026-12-02T13:19:57.475941+00:00",
+      "crs": "EPSG:4326",
+      "license": "Copernicus DEM Free & Open License (ESA / Airbus)",
+      "attribution": "© DLR e.V. 2010–2014 and © Airbus Defence and Space GmbH 2014–2018 provided under COPERNICUS by the European Union and ESA"
+    },
+    "mimu_reference_maps": {
+      "format": "PDF (non-vector cartographic reference only)",
+      "count": 51,
+      "key_bago_files": [
+        "Region Map_District_Bago_MIMU764v05_24Apr2020_A4.pdf",
+        "Region Map_District_Bago_MIMU764v05_24Apr2020_A4_MMR.pdf",
+        "Region Map_Tsp_Bago_MIMU182v06_29Jan21_A3.pdf",
+        "Region Map_Tsp_Bago_MIMU182v06_29Jan21_MMR_A3.pdf",
+        "Region Map_Tsp_Bago_MIMU445v01_06Sep2023_A2.pdf",
+        "Region Map_Tsp_Bago_MIMU696v05_29Jan21_ENG_A3.pdf",
+        "Region Map_Tsp_Bago_MIMU696v05_29Jan21_MMR_A3.pdf",
+        "Region Map_Tsp_Bago_MIMU940v02_03Jul2015_Topo_A1.pdf",
+        "Region Map_VL_Bago (East)_MIMU270v10_23Mar2026_36x72 inches.pdf",
+        "Region Map_VL_Bago (East)_MIMU270v10_23Mar2026_36x72 inches_MMR.pdf"
+      ],
+      "license": "Myanmar Information Management Unit (MIMU) reference attribution terms",
+      "attribution": "Myanmar Information Management Unit (MIMU)"
+    }
+  },
+  "missing_datasets_and_limitations": [
+    "Requested source folder assets/maps/bago_east/source/ does not exist; audit ran against data/gis/bago_east/raw/ and workspace MIMU PDFs.",
+    "OSM building height completeness inside the proposed AOI is 0% (0 height tags, 1 building:levels tag, 0 roof:shape tags out of 6,776 footprints); any 3D generation must explicitly document estimated heights rather than claiming measured heights.",
+    "No vector urban ward/quarter boundary polygons exist in the source datasets (only 2 OSM place point nodes inside the core AOI and non-vector MIMU PDFs).",
+    "Explicit OSM road width and sidewalk tags are nearly absent inside the AOI; road widths and sidewalks must be derived via documented highway-class standards if not supplemented.",
+    "Copernicus GLO-30 is a ~30 m Digital Surface Model (DSM), not a bare-earth LiDAR DTM; tree canopy and dense structures introduce 2-5 m surface elevation bias.",
+    "No permitted high-resolution satellite orthophoto or land-cover raster is present in the source datasets.",
+    "120 building footprints straddle the core AOI perimeter line and must be retained whole by centroid inclusion (never sliced) during downstream extraction."
+  ]
+}

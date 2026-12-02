@@ -10,6 +10,7 @@ export interface PlayerInputState {
   analogMoveZ: number; // -1 (forward) .. +1 (backward) for virtual joystick
   sprint: boolean;
   crouch: boolean;
+  prone: boolean;
   jumpQueued: boolean;
   fireHeld: boolean;
   fireJustPressed: boolean;
@@ -27,8 +28,8 @@ export class FPSController {
 
   public grounded = false;
   public stamina = 100;
-  public stance: 'STAND' | 'CROUCH' | 'SPRINT' = 'STAND';
-  public surfaceBelow: 'concrete' | 'metal' | 'dirt' = 'concrete';
+  public stance: 'STAND' | 'CROUCH' | 'PRONE' | 'SPRINT' = 'STAND';
+  public surfaceBelow: 'concrete' | 'metal' | 'dirt' | 'wood' = 'concrete';
 
   private currentEyeHeight = 1.66;
   private coyoteTimer = 0;
@@ -43,6 +44,7 @@ export class FPSController {
     analogMoveZ: 0,
     sprint: false,
     crouch: false,
+    prone: false,
     jumpQueued: false,
     fireHeld: false,
     fireJustPressed: false,
@@ -68,7 +70,7 @@ export class FPSController {
     weaponMoveMultiplier: number,
     isAds: boolean,
     physics: PhysicsWorld,
-    onFootstep: (surface: 'concrete' | 'metal' | 'dirt', sprinting: boolean) => void,
+    onFootstep: (surface: 'concrete' | 'metal' | 'dirt' | 'wood', sprinting: boolean) => void,
     onLand: (impactSpeed: number) => void
   ): void {
     const prevGrounded = this.grounded;
@@ -86,19 +88,42 @@ export class FPSController {
       wishDir.normalize().applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
     }
 
-    // 2. Determine Stance & Speed (pushing touch stick far forward triggers auto-sprint!)
-    const wantsCrouch = this.input.crouch;
+    // 2. Determine Stance & Speed with Overhead Clearance Validation (never clip into dugout roofs!)
+    const wantsProneRaw = this.input.prone;
+    const wantsCrouchRaw = this.input.crouch && !wantsProneRaw;
+    let wantsProne = wantsProneRaw;
+    let wantsCrouch = wantsCrouchRaw;
+    const desiredHeight = wantsProne ? 0.78 : wantsCrouch ? 1.2 : 1.76;
+    const currentHeight = this.stance === 'PRONE' ? 0.78 : this.stance === 'CROUCH' ? 1.2 : 1.76;
+    if (desiredHeight > currentHeight + 0.05 && !physics.hasOverheadClearance(desiredHeight)) {
+      if (this.stance === 'PRONE' && physics.hasOverheadClearance(1.2)) {
+        wantsProne = false;
+        wantsCrouch = true;
+      } else if (this.stance === 'PRONE') {
+        wantsProne = true;
+        wantsCrouch = false;
+      } else {
+        wantsProne = false;
+        wantsCrouch = true;
+      }
+    }
+
     const forwardRequested = this.input.forward || this.input.analogMoveZ < -0.25;
     const touchAutoSprint = this.input.analogMoveZ <= -0.82 && Math.abs(this.input.analogMoveX) < 0.65;
     const canSprint =
       (this.input.sprint || touchAutoSprint) &&
       !wantsCrouch &&
+      !wantsProne &&
       !isAds &&
       forwardRequested &&
       this.stamina > 6;
 
     let maxSpeed = 5.3 * weaponMoveMultiplier;
-    if (wantsCrouch) {
+    if (wantsProne) {
+      this.stance = 'PRONE';
+      maxSpeed = 1.55 * weaponMoveMultiplier * Math.max(0.35, analogMagnitude);
+      this.stamina = Math.min(100, this.stamina + 28 * dt);
+    } else if (wantsCrouch) {
       this.stance = 'CROUCH';
       maxSpeed = 2.85 * weaponMoveMultiplier * Math.max(0.35, analogMagnitude);
       this.stamina = Math.min(100, this.stamina + 24 * dt);
@@ -149,7 +174,7 @@ export class FPSController {
       this.velocity.y = Math.max(-36, this.velocity.y - 22.0 * dt);
     }
 
-    if (this.input.jumpQueued && this.coyoteTimer > 0 && !wantsCrouch) {
+    if (this.input.jumpQueued && this.coyoteTimer > 0 && !wantsCrouch && !wantsProne) {
       this.velocity.y = 7.9;
       this.coyoteTimer = 0;
       this.grounded = false;
@@ -163,7 +188,8 @@ export class FPSController {
         y: this.velocity.y * dt,
         z: this.velocity.z * dt,
       },
-      wantsCrouch
+      wantsCrouch,
+      wantsProne
     );
     this.feetPos.copy(result.feetPos);
     this.grounded = result.grounded;
@@ -178,7 +204,14 @@ export class FPSController {
     const hSpeed = Math.hypot(this.velocity.x, this.velocity.z);
     if (this.grounded && hSpeed > 0.8) {
       this.stepDistanceAccum += hSpeed * dt;
-      const strideLen = this.stance === 'SPRINT' ? 2.25 : this.stance === 'CROUCH' ? 1.55 : 1.9;
+      const strideLen =
+        this.stance === 'SPRINT'
+          ? 2.25
+          : this.stance === 'PRONE'
+            ? 1.15
+            : this.stance === 'CROUCH'
+              ? 1.55
+              : 1.9;
       if (this.stepDistanceAccum >= strideLen) {
         this.stepDistanceAccum = 0;
         onFootstep(this.surfaceBelow, this.stance === 'SPRINT');
@@ -188,7 +221,7 @@ export class FPSController {
     }
 
     // 7. Smooth Eye Height Transition
-    const targetEye = wantsCrouch ? 1.05 : 1.66;
+    const targetEye = wantsProne ? 0.52 : wantsCrouch ? 1.06 : 1.66;
     this.currentEyeHeight = THREE.MathUtils.damp(this.currentEyeHeight, targetEye, 14.0, dt);
     this.eyePos.set(this.feetPos.x, this.feetPos.y + this.currentEyeHeight, this.feetPos.z);
   }

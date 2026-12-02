@@ -1,18 +1,19 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import type { TacticalMapDefinition, PropPlacement } from '../map/MapTypes';
+import type { GisCollisionBox } from '../map/GisMapManifest';
 import { buildCompiledTerrain, type CompiledTerrainData } from '../map/TerrainHeightfield';
 
 export interface WorldRayHit {
   readonly distance: number;
   readonly point: THREE.Vector3;
   readonly normal: THREE.Vector3;
-  readonly surfaceType: 'concrete' | 'metal' | 'dirt';
+  readonly surfaceType: 'concrete' | 'metal' | 'dirt' | 'wood';
   readonly propId: string | null;
 }
 
 interface ColliderMeta {
-  surfaceType: 'concrete' | 'metal' | 'dirt';
+  surfaceType: 'concrete' | 'metal' | 'dirt' | 'wood';
   propId: string | null;
   isDynamicVehicle?: boolean;
 }
@@ -44,8 +45,13 @@ export class PhysicsWorld {
     string,
     { body: RAPIER.RigidBody; collider: RAPIER.Collider; hx: number; hy: number; hz: number }
   >();
+  private readonly chunkColliders = new Map<
+    string,
+    Array<{ body: RAPIER.RigidBody; collider: RAPIER.Collider }>
+  >();
   private currentCapsuleHalfHeight = 0.52;
-  private borderClamp = 162;
+  private borderClampX = 162;
+  private borderClampZ = 162;
 
   public static async ensureInitialized(): Promise<void> {
     if (!PhysicsWorld.wasmReadyPromise) {
@@ -66,13 +72,16 @@ export class PhysicsWorld {
       }
     }
     this.world = new RAPIER.World({ x: 0, y: -22.0, z: 0 });
-    this.borderClamp =
+    const defaultHalf =
       mapDef.id === 'city_district' || mapDef.id === 'highland_village'
         ? 300
         : Math.max(162, mapDef.boundsHalfExtent - 16);
+    this.borderClampX = mapDef.boundsHalfX ?? defaultHalf;
+    this.borderClampZ = mapDef.boundsHalfZ ?? defaultHalf;
     this.colliderMeta.clear();
     this.propColliders.clear();
     this.dynamicVehicleColliders.clear();
+    this.chunkColliders.clear();
 
     // 1. Continuous 3D Terrain Trimesh Collider (360m Sector Zero or 1080m Open-World)
     this.compiledTerrain = compiledTerrainOverride ?? buildCompiledTerrain();
@@ -103,12 +112,14 @@ export class PhysicsWorld {
         blk.size[2] * 0.5
       );
       const col = this.world.createCollider(colDesc, body);
-      const surfaceType: 'concrete' | 'metal' | 'dirt' =
+      const surfaceType: 'concrete' | 'metal' | 'dirt' | 'wood' =
         blk.surface === 'gunmetal' || blk.surface === 'corrugated'
           ? 'metal'
-          : blk.surface === 'laterite' || blk.surface === 'forest_floor'
-            ? 'dirt'
-            : 'concrete';
+          : blk.surface === 'timber'
+            ? 'wood'
+            : blk.surface === 'laterite' || blk.surface === 'forest_floor'
+              ? 'dirt'
+              : 'concrete';
       this.colliderMeta.set(col.handle, { surfaceType, propId: null });
     }
 
@@ -147,11 +158,17 @@ export class PhysicsWorld {
     const isMetal =
       prop.modelPath.includes('apc') ||
       prop.modelPath.includes('truck') ||
+      prop.modelPath.includes('raptor') ||
       prop.modelPath.includes('container') ||
       prop.modelPath.includes('barrel');
+    const isWood =
+      prop.modelPath.includes('stilt_house') ||
+      prop.modelPath.includes('watchtower') ||
+      prop.modelPath.includes('wooden_bridge') ||
+      prop.modelPath.includes('crate');
     const isDirt = prop.modelPath.includes('sandbag') || prop.modelPath.includes('tree');
     this.colliderMeta.set(col.handle, {
-      surfaceType: isMetal ? 'metal' : isDirt ? 'dirt' : 'concrete',
+      surfaceType: isMetal ? 'metal' : isWood ? 'wood' : isDirt ? 'dirt' : 'concrete',
       propId: prop.id,
     });
     this.propColliders.set(prop.id, { body, collider: col, def: prop });
@@ -230,17 +247,93 @@ export class PhysicsWorld {
     }
   }
 
+  /**
+   * Dynamically mounts a spatial chunk's oriented-box building/landmark colliders into Rapier3D.
+   * Separate from visual meshes so streamed GIS city chunks stay lightweight and rock-solid.
+   */
+  public mountChunkColliders(chunkKey: string, boxes: readonly GisCollisionBox[]): void {
+    if (!this.world || this.chunkColliders.has(chunkKey)) return;
+    const entries: Array<{ body: RAPIER.RigidBody; collider: RAPIER.Collider }> = [];
+    const upAxis = new THREE.Vector3(0, 1, 0);
+    const quat = new THREE.Quaternion();
+
+    for (const b of boxes) {
+      const bodyDesc = RAPIER.RigidBodyDesc.fixed().setTranslation(b.pos[0], b.pos[1], b.pos[2]);
+      if (Math.abs(b.rotY) > 1e-4) {
+        quat.setFromAxisAngle(upAxis, b.rotY);
+        bodyDesc.setRotation({ x: quat.x, y: quat.y, z: quat.z, w: quat.w });
+      }
+      const body = this.world.createRigidBody(bodyDesc);
+      const col = this.world.createCollider(
+        RAPIER.ColliderDesc.cuboid(b.halfExtents[0], b.halfExtents[1], b.halfExtents[2]),
+        body
+      );
+      this.colliderMeta.set(col.handle, { surfaceType: b.surfaceType, propId: null });
+      entries.push({ body, collider: col });
+    }
+    this.chunkColliders.set(chunkKey, entries);
+  }
+
+  public unmountChunkColliders(chunkKey: string): void {
+    const entries = this.chunkColliders.get(chunkKey);
+    if (!entries || !this.world) return;
+    for (const e of entries) {
+      this.colliderMeta.delete(e.collider.handle);
+      this.world.removeRigidBody(e.body);
+    }
+    this.chunkColliders.delete(chunkKey);
+  }
+
+  public clearChunkColliders(): void {
+    for (const key of Array.from(this.chunkColliders.keys())) {
+      this.unmountChunkColliders(key);
+    }
+  }
+
+  public getMountedChunkColliderStats(): { readonly chunks: number; readonly colliders: number } {
+    let colliders = 0;
+    for (const list of this.chunkColliders.values()) {
+      colliders += list.length;
+    }
+    return { chunks: this.chunkColliders.size, colliders };
+  }
   public setPlayerPosition(x: number, yFeet: number, z: number): void {
     const centerY = yFeet + this.currentCapsuleHalfHeight + 0.36;
     this.playerBody.setNextKinematicTranslation({ x, y: centerY, z });
     this.playerBody.setTranslation({ x, y: centerY, z }, true);
   }
 
+  public hasOverheadClearance(targetHeight: number): boolean {
+    const pos = this.playerBody.translation();
+    const feetY = pos.y - (this.currentCapsuleHalfHeight + 0.36);
+    const currentTopY = feetY + (this.currentCapsuleHalfHeight * 2 + 0.72);
+    const needed = targetHeight - (currentTopY - feetY);
+    if (needed <= 0.05) return true;
+    const upRay = new RAPIER.Ray(
+      { x: pos.x, y: currentTopY - 0.1, z: pos.z },
+      { x: 0, y: 1, z: 0 }
+    );
+    const hit = this.world.castRay(
+      upRay,
+      needed + 0.14,
+      true,
+      undefined,
+      undefined,
+      this.playerCollider
+    );
+    return !hit;
+  }
+
   public moveCharacter(
     desiredDelta: { x: number; y: number; z: number },
-    crouched: boolean
-  ): { feetPos: THREE.Vector3; grounded: boolean; surfaceType: 'concrete' | 'metal' | 'dirt' } {
-    const targetHalfH = crouched ? 0.24 : 0.52;
+    crouched: boolean,
+    prone = false
+  ): {
+    feetPos: THREE.Vector3;
+    grounded: boolean;
+    surfaceType: 'concrete' | 'metal' | 'dirt' | 'wood';
+  } {
+    const targetHalfH = prone ? 0.04 : crouched ? 0.24 : 0.52;
     if (Math.abs(targetHalfH - this.currentCapsuleHalfHeight) > 0.01) {
       const pos = this.playerBody.translation();
       const feetY = pos.y - (this.currentCapsuleHalfHeight + 0.36);
@@ -266,16 +359,16 @@ export class PhysicsWorld {
 
     const corrected = this.characterController.computedMovement();
     const cur = this.playerBody.translation();
-    // Soft mountain border clamp derived from active map bounds
-    const nx = THREE.MathUtils.clamp(cur.x + corrected.x, -this.borderClamp, this.borderClamp);
+    // Soft mountain border clamp derived from active map rectangular bounds
+    const nx = THREE.MathUtils.clamp(cur.x + corrected.x, -this.borderClampX, this.borderClampX);
     const ny = cur.y + corrected.y;
-    const nz = THREE.MathUtils.clamp(cur.z + corrected.z, -this.borderClamp, this.borderClamp);
+    const nz = THREE.MathUtils.clamp(cur.z + corrected.z, -this.borderClampZ, this.borderClampZ);
     this.playerBody.setNextKinematicTranslation({ x: nx, y: ny, z: nz });
 
     const grounded = this.characterController.computedGrounded();
     const feetY = ny - (this.currentCapsuleHalfHeight + 0.36);
 
-    let surfaceType: 'concrete' | 'metal' | 'dirt' = 'dirt';
+    let surfaceType: 'concrete' | 'metal' | 'dirt' | 'wood' = 'dirt';
     const downRay = new RAPIER.Ray({ x: nx, y: feetY + 0.25, z: nz }, { x: 0, y: -1, z: 0 });
     const floorHit = this.world.castRay(
       downRay,

@@ -1,0 +1,22 @@
+{
+  "cols": 769,
+  "rows": 641,
+  "cellSizeM": 4.0,
+  "chunkSizeM": 256.0,
+  "chunkRangeX": [
+    -6,
+    5
+  ],
+  "chunkRangeZ": [
+    -5,
+    4
+  ],
+  "minX": -1536.0,
+  "maxX": 1536.0,
+  "minZ": -1280.0,
+  "maxZ": 1280.0,
+  "minY": -2.31,
+  "maxY": 31.812,
+  "waterSurfaceY": 0.69,
+  "minRoadTerrainClearanceM": 0.1
+}

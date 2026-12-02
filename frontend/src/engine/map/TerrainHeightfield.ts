@@ -5,9 +5,14 @@ import {
   fbm2D,
   getMapSegments,
   getMapSize,
+  getMapSizeX,
+  getMapSizeZ,
   isCityAsphaltRoad,
   LANDMARKS,
   RIVER_WATER_Y,
+  sampleBorderHighwayDistance,
+  sampleBorderTrailDistance,
+  sampleBorderTrenchProfile,
   sampleHighlandRiverCenterX,
   sampleMainRoadZ,
   sampleMapTerrainHeight,
@@ -36,10 +41,18 @@ export {
   TERRAIN_SIZE,
 };
 
+export interface CompiledTerrainChunk {
+  readonly id: string;
+  readonly centerX: number;
+  readonly centerZ: number;
+  readonly geometry: THREE.BufferGeometry;
+}
+
 export interface CompiledTerrainData {
   readonly geometry: THREE.BufferGeometry;
   readonly trimeshVertices: Float32Array;
   readonly trimeshIndices: Uint32Array;
+  readonly chunks?: readonly CompiledTerrainChunk[];
 }
 
 let cachedSectorZeroGrid: Float32Array | null = null;
@@ -252,20 +265,70 @@ export function buildCompiledTerrain(): CompiledTerrainData {
   };
 }
 
+interface ArenaGridDims {
+  readonly sizeX: number;
+  readonly sizeZ: number;
+  readonly halfX: number;
+  readonly halfZ: number;
+  readonly segX: number;
+  readonly segZ: number;
+  readonly chunksX: number;
+  readonly chunksZ: number;
+}
+
+function getArenaGridDims(mapId: MultiplayerMapId): ArenaGridDims {
+  if (mapId === 'bago_east') {
+    return {
+      sizeX: getMapSizeX(mapId),
+      sizeZ: getMapSizeZ(mapId),
+      halfX: getMapSizeX(mapId) * 0.5,
+      halfZ: getMapSizeZ(mapId) * 0.5,
+      segX: 192,
+      segZ: 148,
+      chunksX: 1,
+      chunksZ: 1,
+    };
+  }
+  if (mapId === 'border_battlefield') {
+    return {
+      sizeX: getMapSizeX(mapId),
+      sizeZ: getMapSizeZ(mapId),
+      halfX: getMapSizeX(mapId) * 0.5,
+      halfZ: getMapSizeZ(mapId) * 0.5,
+      segX: 360, // 2.0m cell spacing across 720m
+      segZ: 270, // 2.0m cell spacing across 540m
+      chunksX: 8, // 8 x 45 quads = 90m chunks
+      chunksZ: 6, // 6 x 45 quads = 90m chunks
+    };
+  }
+  const size = getMapSize(mapId);
+  const seg = getMapSegments(mapId);
+  const chunks = mapId === 'city_district' || mapId === 'highland_village' ? 4 : 1;
+  return {
+    sizeX: size,
+    sizeZ: size,
+    halfX: size * 0.5,
+    halfZ: size * 0.5,
+    segX: seg,
+    segZ: seg,
+    chunksX: chunks,
+    chunksZ: chunks,
+  };
+}
+
 const cachedMultiMapGrids = new Map<MultiplayerMapId, Float32Array>();
 
 function ensureArenaHeightGrid(mapId: MultiplayerMapId): Float32Array {
   const existing = cachedMultiMapGrids.get(mapId);
   if (existing) return existing;
-  const size = getMapSize(mapId);
-  const half = size * 0.5;
-  const segments = getMapSegments(mapId);
-  const vertsPerRow = segments + 1;
-  const grid = new Float32Array(vertsPerRow * vertsPerRow);
-  for (let iz = 0; iz < vertsPerRow; iz++) {
-    const wz = -half + (iz / segments) * size;
+  const dims = getArenaGridDims(mapId);
+  const vertsPerRow = dims.segX + 1;
+  const vertsPerCol = dims.segZ + 1;
+  const grid = new Float32Array(vertsPerRow * vertsPerCol);
+  for (let iz = 0; iz < vertsPerCol; iz++) {
+    const wz = -dims.halfZ + (iz / dims.segZ) * dims.sizeZ;
     for (let ix = 0; ix < vertsPerRow; ix++) {
-      const wx = -half + (ix / segments) * size;
+      const wx = -dims.halfX + (ix / dims.segX) * dims.sizeX;
       grid[iz * vertsPerRow + ix] = sampleMapTerrainHeight(mapId, wx, wz);
     }
   }
@@ -275,7 +338,7 @@ function ensureArenaHeightGrid(mapId: MultiplayerMapId): Float32Array {
 
 /**
  * Exact triangle-interpolated height lookup matching `buildCompiledMapTerrain(mapId)`
- * plus raised bridge decks and approach ramps.
+ * plus raised bridge decks, duckboards, and approach ramps.
  */
 export function sampleMapTriangleWalkableHeight(
   mapId: MultiplayerMapId,
@@ -285,13 +348,11 @@ export function sampleMapTriangleWalkableHeight(
   if (mapId === 'sector_zero') {
     return sampleSectorZeroTriangleWalkableHeight(x, z);
   }
-  const size = getMapSize(mapId);
-  const half = size * 0.5;
-  const segments = getMapSegments(mapId);
+  const dims = getArenaGridDims(mapId);
   const grid = ensureArenaHeightGrid(mapId);
-  const vertsPerRow = segments + 1;
-  const gx = THREE.MathUtils.clamp(((x + half) / size) * segments, 0, segments - 1e-4);
-  const gz = THREE.MathUtils.clamp(((z + half) / size) * segments, 0, segments - 1e-4);
+  const vertsPerRow = dims.segX + 1;
+  const gx = THREE.MathUtils.clamp(((x + dims.halfX) / dims.sizeX) * dims.segX, 0, dims.segX - 1e-4);
+  const gz = THREE.MathUtils.clamp(((z + dims.halfZ) / dims.sizeZ) * dims.segZ, 0, dims.segZ - 1e-4);
   const ix = Math.floor(gx);
   const iz = Math.floor(gz);
   const u = gx - ix;
@@ -313,30 +374,123 @@ export function sampleMapTriangleWalkableHeight(
   return triHeight;
 }
 
+function sliceTerrainIntoChunks(
+  fullGeo: THREE.BufferGeometry,
+  dims: ArenaGridDims
+): readonly CompiledTerrainChunk[] {
+  if (dims.chunksX <= 1 && dims.chunksZ <= 1) return [];
+  const fullPos = fullGeo.getAttribute('position') as THREE.BufferAttribute;
+  const fullNorm = fullGeo.getAttribute('normal') as THREE.BufferAttribute;
+  const fullUv = fullGeo.getAttribute('uv') as THREE.BufferAttribute;
+  const fullCol = fullGeo.getAttribute('color') as THREE.BufferAttribute;
+
+  const vertsPerRow = dims.segX + 1;
+  const chunkSegX = Math.floor(dims.segX / dims.chunksX);
+  const chunkSegZ = Math.floor(dims.segZ / dims.chunksZ);
+  const chunks: CompiledTerrainChunk[] = [];
+
+  for (let cz = 0; cz < dims.chunksZ; cz++) {
+    const startZ = cz * chunkSegZ;
+    const endZ = cz === dims.chunksZ - 1 ? dims.segZ : (cz + 1) * chunkSegZ;
+    const segZCount = endZ - startZ;
+    const rows = segZCount + 1;
+
+    for (let cx = 0; cx < dims.chunksX; cx++) {
+      const startX = cx * chunkSegX;
+      const endX = cx === dims.chunksX - 1 ? dims.segX : (cx + 1) * chunkSegX;
+      const segXCount = endX - startX;
+      const cols = segXCount + 1;
+
+      const vCount = cols * rows;
+      const pos = new Float32Array(vCount * 3);
+      const norm = new Float32Array(vCount * 3);
+      const uv = new Float32Array(vCount * 2);
+      const col = new Float32Array(vCount * 3);
+
+      let outIdx = 0;
+      for (let lz = 0; lz < rows; lz++) {
+        const gz = startZ + lz;
+        for (let lx = 0; lx < cols; lx++) {
+          const gx = startX + lx;
+          const srcIdx = gz * vertsPerRow + gx;
+          pos[outIdx * 3] = fullPos.getX(srcIdx);
+          pos[outIdx * 3 + 1] = fullPos.getY(srcIdx);
+          pos[outIdx * 3 + 2] = fullPos.getZ(srcIdx);
+          norm[outIdx * 3] = fullNorm.getX(srcIdx);
+          norm[outIdx * 3 + 1] = fullNorm.getY(srcIdx);
+          norm[outIdx * 3 + 2] = fullNorm.getZ(srcIdx);
+          uv[outIdx * 2] = fullUv.getX(srcIdx);
+          uv[outIdx * 2 + 1] = fullUv.getY(srcIdx);
+          col[outIdx * 3] = fullCol.getX(srcIdx);
+          col[outIdx * 3 + 1] = fullCol.getY(srcIdx);
+          col[outIdx * 3 + 2] = fullCol.getZ(srcIdx);
+          outIdx++;
+        }
+      }
+
+      const indices = new Uint32Array(segXCount * segZCount * 6);
+      let ptr = 0;
+      for (let lz = 0; lz < segZCount; lz++) {
+        for (let lx = 0; lx < segXCount; lx++) {
+          const a = lz * cols + lx;
+          const b = a + 1;
+          const c = a + cols;
+          const d = c + 1;
+          indices[ptr++] = a;
+          indices[ptr++] = c;
+          indices[ptr++] = b;
+          indices[ptr++] = b;
+          indices[ptr++] = c;
+          indices[ptr++] = d;
+        }
+      }
+
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      geo.setAttribute('normal', new THREE.BufferAttribute(norm, 3));
+      geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+      geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+      geo.setIndex(new THREE.BufferAttribute(indices, 1));
+      geo.computeBoundingBox();
+      geo.computeBoundingSphere();
+
+      const centerX = -dims.halfX + ((startX + endX) * 0.5 / dims.segX) * dims.sizeX;
+      const centerZ = -dims.halfZ + ((startZ + endZ) * 0.5 / dims.segZ) * dims.sizeZ;
+      chunks.push({
+        id: `terrain_chunk_${cx}_${cz}`,
+        centerX,
+        centerZ,
+        geometry: geo,
+      });
+    }
+  }
+
+  return chunks;
+}
+
 /**
- * Generates vertex-splatted + cavity-AO 3D terrain & Rapier trimesh for any multiplayer/skirmish arena map.
+ * Generates vertex-splatted + cavity-AO 3D terrain (with chunked render geometry) & Rapier trimesh for any arena map.
  */
 export function buildCompiledMapTerrain(mapId: MultiplayerMapId): CompiledTerrainData {
   if (mapId === 'sector_zero') {
     return buildCompiledTerrain();
   }
 
-  const size = getMapSize(mapId);
-  const half = size * 0.5;
-  const segments = getMapSegments(mapId);
-  const vertsPerRow = segments + 1;
-  const vertexCount = vertsPerRow * vertsPerRow;
+  const dims = getArenaGridDims(mapId);
+  const vertsPerRow = dims.segX + 1;
+  const vertsPerCol = dims.segZ + 1;
+  const vertexCount = vertsPerRow * vertsPerCol;
   const positions = new Float32Array(vertexCount * 3);
   const uvs = new Float32Array(vertexCount * 2);
   const colors = new Float32Array(vertexCount * 3);
   const heights = new Float32Array(vertexCount);
 
-  for (let iz = 0; iz < vertsPerRow; iz++) {
-    const tz = iz / segments;
-    const wz = -half + tz * size;
+  for (let iz = 0; iz < vertsPerCol; iz++) {
+    const tz = iz / dims.segZ;
+    const wz = -dims.halfZ + tz * dims.sizeZ;
     for (let ix = 0; ix < vertsPerRow; ix++) {
-      const tx = ix / segments;
-      const wx = -half + tx * size;
+      const tx = ix / dims.segX;
+      const wx = -dims.halfX + tx * dims.sizeX;
       const idx = iz * vertsPerRow + ix;
       const wy = sampleMapTerrainHeight(mapId, wx, wz);
       heights[idx] = wy;
@@ -345,33 +499,61 @@ export function buildCompiledMapTerrain(mapId: MultiplayerMapId): CompiledTerrai
       positions[idx * 3 + 1] = wy;
       positions[idx * 3 + 2] = wz;
 
-      uvs[idx * 2] = tx * 88;
-      uvs[idx * 2 + 1] = tz * 88;
+      uvs[idx * 2] = (wx + dims.halfX) / 7.5;
+      uvs[idx * 2 + 1] = (wz + dims.halfZ) / 7.5;
     }
   }
 
-  const cellStep = size / segments;
-  for (let iz = 0; iz < vertsPerRow; iz++) {
-    const wz = -half + (iz / segments) * size;
+  const cellStepX = dims.sizeX / dims.segX;
+  const cellStepZ = dims.sizeZ / dims.segZ;
+  for (let iz = 0; iz < vertsPerCol; iz++) {
+    const wz = -dims.halfZ + (iz / dims.segZ) * dims.sizeZ;
     for (let ix = 0; ix < vertsPerRow; ix++) {
-      const wx = -half + (ix / segments) * size;
+      const wx = -dims.halfX + (ix / dims.segX) * dims.sizeX;
       const idx = iz * vertsPerRow + ix;
       const wy = heights[idx];
 
       const hL = heights[iz * vertsPerRow + Math.max(0, ix - 1)];
-      const hR = heights[iz * vertsPerRow + Math.min(segments, ix + 1)];
+      const hR = heights[iz * vertsPerRow + Math.min(dims.segX, ix + 1)];
       const hD = heights[Math.max(0, iz - 1) * vertsPerRow + ix];
-      const hU = heights[Math.min(segments, iz + 1) * vertsPerRow + ix];
-      const slope = Math.hypot((hR - hL) / (2 * cellStep), (hU - hD) / (2 * cellStep));
+      const hU = heights[Math.min(dims.segZ, iz + 1) * vertsPerRow + ix];
+      const slope = Math.hypot((hR - hL) / (2 * cellStepX), (hU - hD) / (2 * cellStepZ));
       const laplacian = (hL + hR + hD + hU) * 0.25 - wy;
-      const ao = THREE.MathUtils.clamp(1.0 - Math.max(0, laplacian * 0.45), 0.62, 1.05);
+      const ao = THREE.MathUtils.clamp(1.0 - Math.max(0, laplacian * 0.45), 0.6, 1.05);
 
       const n = fbm2D(wx * 0.06 + 2.7, wz * 0.06 - 4.1, 3);
-      let r = THREE.MathUtils.lerp(0.29, 0.43, n);
-      let g = THREE.MathUtils.lerp(0.46, 0.6, n);
-      let b = THREE.MathUtils.lerp(0.22, 0.31, n);
+      let r = THREE.MathUtils.lerp(0.28, 0.42, n);
+      let g = THREE.MathUtils.lerp(0.45, 0.59, n);
+      let b = THREE.MathUtils.lerp(0.21, 0.3, n);
 
-      if (mapId === 'city_district') {
+      if (mapId === 'border_battlefield') {
+        const hwy = sampleBorderHighwayDistance(wx, wz);
+        if (hwy.dist < hwy.halfWidth + 4.8) {
+          const gravelW = 1 - smoothstep(hwy.halfWidth - 0.5, hwy.halfWidth + 4.8, hwy.dist);
+          r = THREE.MathUtils.lerp(r, 0.44, gravelW * 0.85);
+          g = THREE.MathUtils.lerp(g, 0.38, gravelW * 0.85);
+          b = THREE.MathUtils.lerp(b, 0.31, gravelW * 0.85);
+        }
+        const trailDist = sampleBorderTrailDistance(wx, wz);
+        if (trailDist < 3.6) {
+          const tW = 1 - smoothstep(1.1, 3.6, trailDist);
+          r = THREE.MathUtils.lerp(r, 0.52, tW * 0.72);
+          g = THREE.MathUtils.lerp(g, 0.38, tW * 0.72);
+          b = THREE.MathUtils.lerp(b, 0.25, tW * 0.72);
+        }
+        const trench = sampleBorderTrenchProfile(wx, wz);
+        if (trench.cutDepth > 0.15) {
+          const cutW = THREE.MathUtils.clamp(trench.cutDepth / 1.4, 0, 1);
+          r = THREE.MathUtils.lerp(r, 0.33, cutW * 0.9);
+          g = THREE.MathUtils.lerp(g, 0.25, cutW * 0.9);
+          b = THREE.MathUtils.lerp(b, 0.17, cutW * 0.9);
+        } else if (trench.parapetLift > 0.04) {
+          const bermW = THREE.MathUtils.clamp(trench.parapetLift / 0.32, 0, 1);
+          r = THREE.MathUtils.lerp(r, 0.54, bermW * 0.78);
+          g = THREE.MathUtils.lerp(g, 0.43, bermW * 0.78);
+          b = THREE.MathUtils.lerp(b, 0.29, bermW * 0.78);
+        }
+      } else if (mapId === 'city_district') {
         const urbanCore = 1 - smoothstep(140, 210, Math.max(Math.abs(wx), Math.abs(wz)));
         if (isCityAsphaltRoad(wx, wz) && Math.abs(wz) > 12) {
           r = 0.24;
@@ -430,11 +612,11 @@ export function buildCompiledMapTerrain(mapId: MultiplayerMapId): CompiledTerrai
     }
   }
 
-  const quadCount = segments * segments;
+  const quadCount = dims.segX * dims.segZ;
   const indices = new Uint32Array(quadCount * 6);
   let ptr = 0;
-  for (let iz = 0; iz < segments; iz++) {
-    for (let ix = 0; ix < segments; ix++) {
+  for (let iz = 0; iz < dims.segZ; iz++) {
+    for (let ix = 0; ix < dims.segX; ix++) {
       const a = iz * vertsPerRow + ix;
       const b = a + 1;
       const c = a + vertsPerRow;
@@ -455,9 +637,12 @@ export function buildCompiledMapTerrain(mapId: MultiplayerMapId): CompiledTerrai
   geometry.setIndex(new THREE.BufferAttribute(indices, 1));
   geometry.computeVertexNormals();
 
+  const chunks = sliceTerrainIntoChunks(geometry, dims);
+
   return {
     geometry,
     trimeshVertices: positions,
     trimeshIndices: indices,
+    ...(chunks.length > 0 ? { chunks } : {}),
   };
 }

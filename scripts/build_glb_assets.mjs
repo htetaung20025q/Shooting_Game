@@ -4530,7 +4530,7 @@ function generatePbrTextureSet(name, size, sampler, normalStrength = 2.6, aoStre
 }
 
 function buildAllPbrTextures() {
-  const S = 512;
+  const S = 1024;
   // 1. Smooth Realistic Wet Urban Asphalt (fine aggregate, subtle normal bump, zero lava-rock look!)
   generatePbrTextureSet('asphalt', S, (u, v) => {
     const grain = fbmTile(u, v, 64, 3, 101);
@@ -4907,7 +4907,7 @@ function buildTacticalBomberDroneAssets() {
  * Eliminates square decal borders completely: alpha smoothly feathers to 0 outside the spall crater.
  */
 function buildRgbaBulletAndBlastDecals() {
-  const S = 128;
+  const S = 256;
 
   // 1. Realistic Concrete Spall Bullet Hole + Radial Hairline Cracks (RGBA)
   {
@@ -5000,7 +5000,7 @@ function buildRgbaBulletAndBlastDecals() {
 
   // 3. High-Explosive RPG-7 Starburst Scorch Crater (RGBA)
   {
-    const BS = 256;
+    const BS = 512;
     const rgba = Buffer.alloc(BS * BS * 4);
     for (let y = 0; y < BS; y++) {
       for (let x = 0; x < BS; x++) {

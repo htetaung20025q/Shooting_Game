@@ -132,7 +132,12 @@ describe('Phase 1: Shared Deterministic Core & PostgreSQL Schema/Repositories', 
     const db = await createInMemoryPostgresClient();
     try {
       const firstRun = await runMigrations(db, MIGRATIONS_DIR);
-      expect(firstRun).toEqual(['001_multiplayer_v1.sql', '002_rename_mp_matches.sql']);
+      expect(firstRun).toEqual([
+        '001_multiplayer_v1.sql',
+        '002_rename_mp_matches.sql',
+        '003_zombie_outbreak.sql',
+        '004_zombie_battalion_capacity.sql',
+      ]);
 
       const secondRun = await runMigrations(db, MIGRATIONS_DIR);
       expect(secondRun).toEqual([]);
@@ -326,7 +331,12 @@ describe('Phase 1: Shared Deterministic Core & PostgreSQL Schema/Repositories', 
       `);
 
       const applied = await runMigrations(db, MIGRATIONS_DIR);
-      expect(applied).toEqual(['001_multiplayer_v1.sql', '002_rename_mp_matches.sql']);
+      expect(applied).toEqual([
+        '001_multiplayer_v1.sql',
+        '002_rename_mp_matches.sql',
+        '003_zombie_outbreak.sql',
+        '004_zombie_battalion_capacity.sql',
+      ]);
 
       // FastAPI's matches table and row remain untouched
       const fastapiRows = await db.query<{ id: string; room_code: string }>(
@@ -484,7 +494,11 @@ describe('Phase 1: Shared Deterministic Core & PostgreSQL Schema/Repositories', 
       );
 
       const applied = await runMigrations(db, MIGRATIONS_DIR);
-      expect(applied).toEqual(['002_rename_mp_matches.sql']);
+      expect(applied).toEqual([
+        '002_rename_mp_matches.sql',
+        '003_zombie_outbreak.sql',
+        '004_zombie_battalion_capacity.sql',
+      ]);
 
       const playerRepo = new PlayerRepository(db);
       const history = await playerRepo.getRecentMatchHistory(playerId, 10);

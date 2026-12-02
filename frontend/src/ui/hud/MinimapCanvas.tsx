@@ -1,7 +1,11 @@
 import React, { useEffect, useRef } from 'react';
 import { Maximize2 } from 'lucide-react';
 import type { MultiplayerMapId } from '../../../../shared/multiplayerTypes';
+import { BAGO_EAST_BASES, getBagoEastServerBundle } from '../../../../shared/mapLayout';
+import { gameEngineSingleton } from '../../engine/GameEngine';
 import {
+  BORDER_HIGHWAY_POINTS,
+  BORDER_TRENCH_SEGMENTS,
   CITY_DISTRICT_BRIDGES,
   HIGHLAND_VILLAGE_BRIDGE_ZS,
   sampleHighlandRiverCenterX,
@@ -135,6 +139,8 @@ export const MinimapCanvas: React.FC<MinimapCanvasProps> = ({
         compact: isCompact,
       } = propsRef.current;
 
+      const isBagoEast = currentMapId === 'bago_east';
+      const is720Border = currentMapId === 'border_battlefield';
       const is640Arena = currentMapId === 'city_district' || currentMapId === 'highland_village';
       const size = canvas.width;
       const half = size * 0.5;
@@ -143,13 +149,21 @@ export const MinimapCanvas: React.FC<MinimapCanvasProps> = ({
           ? isCompact
             ? 0.34
             : 0.62
-          : is640Arena
+          : isBagoEast
             ? isCompact
-              ? 0.44
-              : 0.78
-            : isCompact
-              ? 0.58
-              : 1.05;
+              ? 0.24
+              : 0.42
+            : is720Border
+              ? isCompact
+                ? 0.40
+                : 0.72
+              : is640Arena
+                ? isCompact
+                  ? 0.44
+                  : 0.78
+                : isCompact
+                  ? 0.58
+                  : 1.05;
 
       ctx.clearRect(0, 0, size, size);
       ctx.fillStyle = colBg;
@@ -216,6 +230,135 @@ export const MinimapCanvas: React.FC<MinimapCanvasProps> = ({
           const bh = Math.max(3, br.halfWidth * 2 * metersToPx);
           ctx.fillRect(-bw * 0.5, -bh * 0.5, bw, bh);
           ctx.restore();
+        }
+      } else if (isBagoEast) {
+        const bago = getBagoEastServerBundle();
+        // Water bodies (Bago River, Historic Moat, Lake Pyar Kan)
+        ctx.fillStyle = colWater;
+        ctx.strokeStyle = colWater;
+        for (const wItem of bago.water2d) {
+          if (wItem.pts.length < 2) continue;
+          ctx.beginPath();
+          wItem.pts.forEach(([wx, wz], idx) => {
+            const [rx, rz] = toRadar(wx, wz);
+            if (idx === 0) ctx.moveTo(rx, rz);
+            else ctx.lineTo(rx, rz);
+          });
+          if (wItem.type === 'poly') {
+            ctx.closePath();
+            ctx.fill();
+          } else {
+            ctx.lineWidth = Math.max(2.5, (wItem.width ?? 14) * metersToPx);
+            ctx.stroke();
+          }
+        }
+        // Real OSM road network
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        for (const road of bago.roads2d) {
+          if (road.pts.length < 2) continue;
+          const isArterial = road.hw === 'trunk' || road.hw === 'primary' || road.hw === 'secondary' || road.hw === 'tertiary';
+          ctx.strokeStyle = road.bridge ? colBridge : isArterial ? colText : colBorder;
+          ctx.globalAlpha = road.bridge ? 0.95 : isArterial ? 0.65 : 0.45;
+          ctx.lineWidth = road.bridge ? 3.2 : isArterial ? 2.2 : 1.0;
+          ctx.beginPath();
+          road.pts.forEach(([wx, wz], idx) => {
+            const [rx, rz] = toRadar(wx, wz);
+            if (idx === 0) ctx.moveTo(rx, rz);
+            else ctx.lineTo(rx, rz);
+          });
+          ctx.stroke();
+        }
+        ctx.globalAlpha = 1;
+        // Verified landmark dots
+        ctx.fillStyle = colAccent;
+        for (const lm of bago.landmarks) {
+          const [lx, lz] = toRadar(lm.pos[0], lm.pos[2]);
+          ctx.beginPath();
+          ctx.arc(lx, lz, 3.2, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        // Large Walled Myanmar Army Compound (104m x 78m) & Small EAO Outpost (34m x 26m)
+        const tc = BAGO_EAST_BASES.TATMADAW_COMPOUND;
+        const [tcx, tcz] = toRadar(tc.centerX, tc.centerZ);
+        ctx.strokeStyle = colTatmadaw;
+        ctx.fillStyle = colTatmadaw;
+        ctx.lineWidth = 2;
+        ctx.globalAlpha = 0.22;
+        ctx.fillRect(
+          tcx - tc.halfX * metersToPx,
+          tcz - tc.halfZ * metersToPx,
+          tc.halfX * 2 * metersToPx,
+          tc.halfZ * 2 * metersToPx
+        );
+        ctx.globalAlpha = 0.95;
+        ctx.strokeRect(
+          tcx - tc.halfX * metersToPx,
+          tcz - tc.halfZ * metersToPx,
+          tc.halfX * 2 * metersToPx,
+          tc.halfZ * 2 * metersToPx
+        );
+
+        const eo = BAGO_EAST_BASES.EAO_OUTPOST;
+        const [eox, eoz] = toRadar(eo.centerX, eo.centerZ);
+        ctx.strokeStyle = colEao;
+        ctx.fillStyle = colEao;
+        ctx.lineWidth = 1.6;
+        ctx.globalAlpha = 0.22;
+        ctx.fillRect(
+          eox - eo.halfX * metersToPx,
+          eoz - eo.halfZ * metersToPx,
+          eo.halfX * 2 * metersToPx,
+          eo.halfZ * 2 * metersToPx
+        );
+        ctx.globalAlpha = 0.95;
+        ctx.strokeRect(
+          eox - eo.halfX * metersToPx,
+          eoz - eo.halfZ * metersToPx,
+          eo.halfX * 2 * metersToPx,
+          eo.halfZ * 2 * metersToPx
+        );
+        ctx.globalAlpha = 1;
+
+        // Live local civilians & civilian cars/motorcycles
+        const lifeMarkers = gameEngineSingleton.cityLife.getMapMarkers();
+        ctx.fillStyle = colText;
+        for (const m of lifeMarkers) {
+          const [mx, mz] = toRadar(m.x, m.z);
+          ctx.globalAlpha = m.kind === 'CIVILIAN' ? 0.45 : 0.72;
+          ctx.fillRect(mx - 1.2, mz - 1.2, m.kind === 'CAR' ? 3.2 : 2.2, m.kind === 'CAR' ? 3.2 : 2.2);
+        }
+        ctx.globalAlpha = 1;
+      } else if (currentMapId === 'border_battlefield') {
+        ctx.fillStyle = colForest;
+        for (const [fx, fz, rad] of [
+          [-95, -155, 65], [108, -148, 62], [-24, 118, 68], [82, 128, 65],
+        ] as const) {
+          const [rx, rz] = toRadar(fx, fz);
+          ctx.beginPath();
+          ctx.arc(rx, rz, rad * metersToPx, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.strokeStyle = colBorder;
+        ctx.lineWidth = Math.max(3, 10.6 * metersToPx);
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        BORDER_HIGHWAY_POINTS.forEach(([hx, hz], idx) => {
+          const [rx, rz] = toRadar(hx, hz);
+          if (idx === 0) ctx.moveTo(rx, rz);
+          else ctx.lineTo(rx, rz);
+        });
+        ctx.stroke();
+
+        ctx.strokeStyle = colBridge;
+        ctx.lineWidth = Math.max(1.5, 3.6 * metersToPx);
+        for (const seg of BORDER_TRENCH_SEGMENTS) {
+          const [ax, az] = toRadar(seg.ax, seg.az);
+          const [bx, bz] = toRadar(seg.bx, seg.bz);
+          ctx.beginPath();
+          ctx.moveTo(ax, az);
+          ctx.lineTo(bx, bz);
+          ctx.stroke();
         }
       } else if (currentMapId === 'city_district') {
         // City Avenues & Downtown Grid
@@ -442,6 +585,28 @@ export const MinimapCanvas: React.FC<MinimapCanvasProps> = ({
         } else if (ent.type === 'OBJECTIVE') {
           ctx.fillStyle = colAccent;
           ctx.fillRect(ex - 4, ez - 4, 8, 8);
+        } else if (ent.type === 'RECON_ZONE') {
+          ctx.strokeStyle = colAccent;
+          ctx.lineWidth = 1.6;
+          ctx.setLineDash([4, 3]);
+          ctx.beginPath();
+          ctx.arc(ex, ez, 9, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        } else if (ent.type === 'CIVILIAN') {
+          ctx.fillStyle = ent.label === 'SAFE' ? colSuccess : colRoute;
+          ctx.beginPath();
+          ctx.moveTo(ex, ez - 4);
+          ctx.lineTo(ex + 3.5, ez);
+          ctx.lineTo(ex, ez + 4);
+          ctx.lineTo(ex - 3.5, ez);
+          ctx.closePath();
+          ctx.fill();
+        } else if (ent.type === 'ZOMBIE') {
+          ctx.fillStyle = ent.label === 'ALPHA' ? colAccent : colHostile;
+          ctx.beginPath();
+          ctx.arc(ex, ez, ent.label === 'ALPHA' ? 4.8 : 2.8, 0, Math.PI * 2);
+          ctx.fill();
         } else if (ent.type === 'VEHICLE') {
           ctx.fillStyle = colHostile;
           ctx.fillRect(ex - 5, ez - 3.5, 10, 7);

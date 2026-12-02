@@ -1,4 +1,5 @@
 import { MULTIPLAYER_MAP_SPECS, type MultiplayerMapId } from './multiplayerTypes.js';
+import { BAGO_EAST_V1_SERVER_BUNDLE } from './generated/bagoEastServerData.js';
 
 export const TERRAIN_SIZE = 360;
 export const TERRAIN_HALF = TERRAIN_SIZE * 0.5;
@@ -332,8 +333,265 @@ export function sampleHighlandVillageWalkableHeight(x: number, z: number): numbe
   return ground;
 }
 
+// ============================================================================
+// BORDER BATTLEFIELD (720m x 540m) TERRAIN, HIGHWAY, CHECKPOINT & EXCAVATED TRENCHES
+// ============================================================================
+
+export const BORDER_HIGHWAY_POINTS: ReadonlyArray<readonly [number, number]> = [
+  [-356, 20],
+  [-245, -8],
+  [-130, -56],
+  [-28, -82],
+  [48, -76],
+  [145, -52],
+  [245, -24],
+  [356, -12],
+];
+
+export const BORDER_FOREST_TRAILS: ReadonlyArray<ReadonlyArray<readonly [number, number]>> = [
+  [
+    [-232, 46],
+    [-124, 98],
+    [-24, 94],
+    [82, 102],
+    [186, 78],
+    [238, 30],
+  ],
+  [
+    [-196, -86],
+    [-112, -142],
+    [-26, -148],
+    [88, -138],
+    [192, -92],
+  ],
+  [
+    [-28, -82],
+    [-14, -44],
+    [0, -24],
+  ],
+];
+
+export interface TrenchSegmentSpec {
+  readonly id: string;
+  readonly ax: number;
+  readonly az: number;
+  readonly bx: number;
+  readonly bz: number;
+  readonly halfWidth: number;
+  readonly startDepthScale: number;
+  readonly endDepthScale: number;
+}
+
+export const BORDER_TRENCH_SEGMENTS: ReadonlyArray<TrenchSegmentSpec> = [
+  // Sloped West Entrance Ramp (-52 -> -36 at Z = +8)
+  { id: 'ramp_w', ax: -52, az: 8, bx: -36, bz: 8, halfWidth: 2.0, startDepthScale: 0, endDepthScale: 1 },
+  // Sloped East Entrance Ramp (+36 -> +52 at Z = +8)
+  { id: 'ramp_e', ax: 36, az: 8, bx: 52, bz: 8, halfWidth: 2.0, startDepthScale: 1, endDepthScale: 0 },
+  // Sloped North Entrance Ramp (Z = -34 -> -20 at X = 0)
+  { id: 'ramp_n', ax: 0, az: -34, bx: 0, bz: -20, halfWidth: 2.0, startDepthScale: 0, endDepthScale: 1 },
+  // Sloped South Entrance Ramp (Z = +32 -> +46 at X = 0)
+  { id: 'ramp_s', ax: 0, az: 32, bx: 0, bz: 46, halfWidth: 2.0, startDepthScale: 1, endDepthScale: 0 },
+
+  // West Zig-Zag Communication & Firing Line
+  { id: 'trench_w_n', ax: -36, az: 8, bx: -36, bz: -20, halfWidth: 1.9, startDepthScale: 1, endDepthScale: 1 },
+  { id: 'trench_w_top', ax: -36, az: -20, bx: 36, bz: -20, halfWidth: 1.9, startDepthScale: 1, endDepthScale: 1 },
+  { id: 'trench_w_s', ax: -36, az: 8, bx: -36, bz: 32, halfWidth: 1.9, startDepthScale: 1, endDepthScale: 1 },
+  { id: 'trench_bot', ax: -36, az: 32, bx: 36, bz: 32, halfWidth: 1.9, startDepthScale: 1, endDepthScale: 1 },
+
+  // East Zig-Zag Communication & Firing Line
+  { id: 'trench_e_n', ax: 36, az: 8, bx: 36, bz: -20, halfWidth: 1.9, startDepthScale: 1, endDepthScale: 1 },
+  { id: 'trench_e_s', ax: 36, az: 8, bx: 36, bz: 32, halfWidth: 1.9, startDepthScale: 1, endDepthScale: 1 },
+
+  // Inner Cross-Trench Connecting West/East Flanks Through Central Nexus (0, +8)
+  { id: 'trench_mid_ew', ax: -36, az: 8, bx: 36, bz: 8, halfWidth: 2.05, startDepthScale: 1, endDepthScale: 1 },
+  { id: 'trench_mid_ns', ax: 0, az: -20, bx: 0, bz: 32, halfWidth: 2.05, startDepthScale: 1, endDepthScale: 1 },
+];
+
+function pointToSegmentClosest(
+  px: number,
+  pz: number,
+  ax: number,
+  az: number,
+  bx: number,
+  bz: number
+): { readonly dist: number; readonly t: number } {
+  const vx = bx - ax;
+  const vz = bz - az;
+  const wx = px - ax;
+  const wz = pz - az;
+  const lenSq = vx * vx + vz * vz;
+  if (lenSq < 1e-6) return { dist: Math.hypot(wx, wz), t: 0 };
+  const t = clampNumber((wx * vx + wz * vz) / lenSq, 0, 1);
+  return { dist: Math.hypot(px - (ax + vx * t), pz - (az + vz * t)), t };
+}
+
+export function sampleBorderHighwayDistance(x: number, z: number): {
+  readonly dist: number;
+  readonly halfWidth: number;
+} {
+  let bestDist = Infinity;
+  for (let i = 0; i < BORDER_HIGHWAY_POINTS.length - 1; i++) {
+    const [ax, az] = BORDER_HIGHWAY_POINTS[i];
+    const [bx, bz] = BORDER_HIGHWAY_POINTS[i + 1];
+    const res = pointToSegmentClosest(x, z, ax, az, bx, bz);
+    if (res.dist < bestDist) bestDist = res.dist;
+  }
+  return { dist: bestDist, halfWidth: 5.4 };
+}
+
+export function sampleBorderTrailDistance(x: number, z: number): number {
+  let bestDist = Infinity;
+  for (const trail of BORDER_FOREST_TRAILS) {
+    for (let i = 0; i < trail.length - 1; i++) {
+      const [ax, az] = trail[i];
+      const [bx, bz] = trail[i + 1];
+      const res = pointToSegmentClosest(x, z, ax, az, bx, bz);
+      if (res.dist < bestDist) bestDist = res.dist;
+    }
+  }
+  return bestDist;
+}
+
+/**
+ * Computes continuous analytic excavation depth & parapet berm offset for Zone D (Contested Trenches).
+ * Returns `{ trenchCutFactor: [0..1], parapetLiftMeters: [0..0.38] }`.
+ */
+export function sampleBorderTrenchProfile(x: number, z: number): {
+  readonly cutDepth: number;
+  readonly parapetLift: number;
+  readonly isInsideTrench: boolean;
+} {
+  if (Math.abs(x) > 58 || z < -40 || z > 52) {
+    return { cutDepth: 0, parapetLift: 0, isInsideTrench: false };
+  }
+
+  let bestCut = 0;
+  let bestParapet = 0;
+
+  // Central Sector Nexus Pit around (0, +8)
+  const nexusDx = Math.abs(x);
+  const nexusDz = Math.abs(z - 8);
+  const nexusBoxDist = Math.max(nexusDx - 6.2, nexusDz - 5.2, 0);
+  if (nexusBoxDist < 2.2) {
+    const pitCut = (1 - smoothstep(0.0, 1.35, nexusBoxDist)) * 1.5;
+    if (pitCut > bestCut) bestCut = pitCut;
+  }
+
+  for (const seg of BORDER_TRENCH_SEGMENTS) {
+    const { dist, t } = pointToSegmentClosest(x, z, seg.ax, seg.az, seg.bx, seg.bz);
+    const depthScale = lerpNumber(seg.startDepthScale, seg.endDepthScale, t);
+    if (depthScale <= 0.01) continue;
+
+    // Flat floor inside [-halfWidth * 0.85 .. +halfWidth * 0.85], steep earth walls out to halfWidth + 1.05m
+    const innerEdge = seg.halfWidth * 0.82;
+    const outerEdge = seg.halfWidth + 1.05;
+    if (dist < outerEdge) {
+      const cut = (1 - smoothstep(innerEdge, outerEdge, dist)) * 1.5 * depthScale;
+      if (cut > bestCut) bestCut = cut;
+    }
+
+    // Heaped earth parapet berm along trench lips (peaks at ~halfWidth + 1.45m)
+    const rimDist = Math.abs(dist - (seg.halfWidth + 1.45));
+    if (rimDist < 1.25 && depthScale > 0.72) {
+      const lift = (1 - smoothstep(0.0, 1.25, rimDist)) * 0.34 * depthScale;
+      if (lift > bestParapet) bestParapet = lift;
+    }
+  }
+
+  // Parapet must not raise inside the trench floor itself
+  const effectiveParapet = bestCut > 0.25 ? 0 : bestParapet;
+  return {
+    cutDepth: bestCut,
+    parapetLift: effectiveParapet,
+    isInsideTrench: bestCut > 1.05,
+  };
+}
+
+/**
+ * Deterministic 720m x 540m Border Battlefield heightfield (shared 1:1 between Three.js, Rapier & Colyseus).
+ */
+export function sampleBorderBattlefieldTerrainHeight(x: number, z: number): number {
+  const absX = Math.abs(x);
+  const absZ = Math.abs(z);
+
+  const macro = (fbm2D(x * 0.007 + 5.1, z * 0.007 - 3.9, 4) - 0.44) * 11.5;
+  const micro = (fbm2D(x * 0.042 - 1.7, z * 0.042 + 6.3, 3) - 0.5) * 0.9;
+  let h = 1.65 + macro + micro;
+
+  // Forested Flanking Hills (North Z < -118, South Z > +64) & Sightline-Blocking Central Overlooks
+  const northRidge = (1 - smoothstep(32, 95, Math.hypot(x + 95, z + 155))) * 7.8;
+  const northEastHill = (1 - smoothstep(28, 86, Math.hypot(x - 108, z + 148))) * 8.4;
+  const southForestHill = (1 - smoothstep(34, 96, Math.hypot(x - 8, z - 142))) * 6.8;
+  const westShoulder = (1 - smoothstep(18, 52, Math.hypot(x + 125, z + 14))) * 4.4;
+  const eastShoulder = (1 - smoothstep(18, 52, Math.hypot(x - 125, z + 14))) * 4.4;
+  h += northRidge + northEastHill + southForestHill + westShoulder + eastShoulder;
+
+  // Natural Border Mountain Perimeter (enclosing 720m x 540m arena without box walls)
+  const rimX = smoothstep(318, 358, absX);
+  const rimZ = smoothstep(228, 268, absZ);
+  const rim = Math.max(rimX, rimZ);
+  if (rim > 0) {
+    h += rim * (18.5 + fbm2D(x * 0.028 + 19.2, z * 0.028 + 11.7, 3) * 7.0);
+  }
+
+  // Smooth Compound Grading: West Base (-245, +24), East Base (+245, +12), Border Checkpoint (-28, -82), Weigh Station (+145, -52)
+  const westBaseW = 1 - smoothstep(28, 54, Math.hypot(x + 245, z - 24));
+  h = lerpNumber(h, 1.8 + micro * 0.08, westBaseW);
+
+  const eastBaseW = 1 - smoothstep(28, 54, Math.hypot(x - 245, z - 12));
+  h = lerpNumber(h, 1.85 + micro * 0.08, eastBaseW);
+
+  const checkpointW = 1 - smoothstep(24, 46, Math.hypot(x + 28, z + 82));
+  h = lerpNumber(h, 1.55 + micro * 0.05, checkpointW);
+
+  const weighStationW = 1 - smoothstep(18, 38, Math.hypot(x - 145, z + 52));
+  h = lerpNumber(h, 1.6 + micro * 0.06, weighStationW);
+
+  // Continuous Paved Highway Grade (gentle crowned roadbed)
+  const hwy = sampleBorderHighwayDistance(x, z);
+  if (hwy.dist < hwy.halfWidth + 5.5) {
+    const roadW = 1 - smoothstep(hwy.halfWidth - 0.5, hwy.halfWidth + 5.5, hwy.dist);
+    const roadCrown = 1.55 + 0.08 * (1 - clampNumber(hwy.dist / hwy.halfWidth, 0, 1));
+    h = lerpNumber(h, roadCrown, roadW * 0.92);
+  }
+
+  // Forest Trails (gently smoothed footpath beds)
+  const trailDist = sampleBorderTrailDistance(x, z);
+  if (trailDist < 4.5) {
+    const trailW = 1 - smoothstep(1.8, 4.5, trailDist);
+    h = lerpNumber(h, Math.max(1.2, h * 0.85 + 0.25), trailW * 0.55);
+  }
+
+  // Zone D: Central Contested Trench Plateau (graded to 1.80m) + Excavated 1.5m Deep Trenches!
+  const trenchPlateauW = 1 - smoothstep(46, 68, Math.hypot(x, z - 8));
+  h = lerpNumber(h, 1.8 + micro * 0.08, trenchPlateauW);
+
+  const trench = sampleBorderTrenchProfile(x, z);
+  h = h - trench.cutDepth + trench.parapetLift;
+
+  return h;
+}
+
+export function sampleBorderBattlefieldWalkableHeight(x: number, z: number): number {
+  const terrainY = sampleBorderBattlefieldTerrainHeight(x, z);
+  // Central Trench Duckboard Floor keeps minimum clean 0.36m timber walking plane inside trench channels
+  const trench = sampleBorderTrenchProfile(x, z);
+  if (trench.cutDepth > 1.15) {
+    return Math.max(terrainY, 0.36);
+  }
+  return terrainY;
+}
+
 export function getMapSize(mapId: MultiplayerMapId): number {
   return MULTIPLAYER_MAP_SPECS[mapId]?.sizeMeters ?? TERRAIN_SIZE;
+}
+
+export function getMapSizeX(mapId: MultiplayerMapId): number {
+  return MULTIPLAYER_MAP_SPECS[mapId]?.sizeMetersX ?? getMapSize(mapId);
+}
+
+export function getMapSizeZ(mapId: MultiplayerMapId): number {
+  return MULTIPLAYER_MAP_SPECS[mapId]?.sizeMetersZ ?? getMapSize(mapId);
 }
 
 export function getMapSegments(mapId: MultiplayerMapId): number {
@@ -344,19 +602,86 @@ export function getMapBoundsHalf(mapId: MultiplayerMapId): number {
   return MULTIPLAYER_MAP_SPECS[mapId]?.boundsHalfExtent ?? 162;
 }
 
+export function getMapBoundsHalfX(mapId: MultiplayerMapId): number {
+  return MULTIPLAYER_MAP_SPECS[mapId]?.boundsHalfX ?? getMapBoundsHalf(mapId);
+}
+
+export function getMapBoundsHalfZ(mapId: MultiplayerMapId): number {
+  return MULTIPLAYER_MAP_SPECS[mapId]?.boundsHalfZ ?? getMapBoundsHalf(mapId);
+}
+
+export function sampleBagoEastTerrainHeight(x: number, z: number): number {
+  const hf = BAGO_EAST_V1_SERVER_BUNDLE.heightfield;
+  const fx = clampNumber((x - hf.minX) / hf.cellSizeM, 0, hf.cols - 1.0001);
+  const fz = clampNumber((z - hf.minZ) / hf.cellSizeM, 0, hf.rows - 1.0001);
+  const ix = Math.floor(fx);
+  const iz = Math.floor(fz);
+  const tx = fx - ix;
+  const tz = fz - iz;
+  const row0 = iz * hf.cols + ix;
+  const row1 = (iz + 1) * hf.cols + ix;
+  const h00 = (hf.heightsCm[row0] ?? 0) * 0.01;
+  const h10 = (hf.heightsCm[row0 + 1] ?? hf.heightsCm[row0] ?? 0) * 0.01;
+  const h01 = (hf.heightsCm[row1] ?? hf.heightsCm[row0] ?? 0) * 0.01;
+  const h11 = (hf.heightsCm[row1 + 1] ?? hf.heightsCm[row0] ?? 0) * 0.01;
+  return (h00 * (1 - tx) + h10 * tx) * (1 - tz) + (h01 * (1 - tx) + h11 * tx) * tz;
+}
+
+export function sampleBagoEastWalkableHeight(x: number, z: number): number {
+  const h = sampleBagoEastTerrainHeight(x, z);
+  const waterY = BAGO_EAST_V1_SERVER_BUNDLE.heightfield.waterSurfaceY;
+  // Keep Bago River Trunk Bridge corridor walkable at deck elevation when crossing water
+  if (x >= -1040 && x <= -840 && Math.abs(z - 184) <= 14) {
+    return Math.max(h, waterY + 2.95);
+  }
+  return Math.max(h, waterY - 0.15);
+}
+
 export function sampleMapTerrainHeight(mapId: MultiplayerMapId, x: number, z: number): number {
+  if (mapId === 'bago_east') return sampleBagoEastTerrainHeight(x, z);
+  if (mapId === 'border_battlefield') return sampleBorderBattlefieldTerrainHeight(x, z);
   if (mapId === 'city_district') return sampleCityDistrictTerrainHeight(x, z);
   if (mapId === 'highland_village') return sampleHighlandVillageTerrainHeight(x, z);
   return sampleTerrainHeight(x, z);
 }
 
 export function sampleMapWalkableHeight(mapId: MultiplayerMapId, x: number, z: number): number {
+  if (mapId === 'bago_east') return sampleBagoEastWalkableHeight(x, z);
+  if (mapId === 'border_battlefield') return sampleBorderBattlefieldWalkableHeight(x, z);
   if (mapId === 'city_district') return sampleCityDistrictWalkableHeight(x, z);
   if (mapId === 'highland_village') return sampleHighlandVillageWalkableHeight(x, z);
   return sampleWalkableSurfaceHeight(x, z);
 }
 
 export function sampleMapRegionName(mapId: MultiplayerMapId, x: number, z: number): string {
+  if (mapId === 'bago_east') {
+    for (const lm of BAGO_EAST_V1_SERVER_BUNDLE.landmarks) {
+      if (Math.hypot(x - lm.pos[0], z - lm.pos[2]) < 110) {
+        return lm.name.toUpperCase();
+      }
+    }
+    if (x < -860) return 'BAGO RIVER WATERFRONT';
+    if (z < -340) return 'BAGO HISTORIC MOAT QUARTER';
+    if (z > 340) return 'LAKE PYAR KAN & PALACE QUARTER';
+    if (x > 460) return 'SHWEMAWDAW PAGODA PRECINCT';
+    return 'EASTERN BAGO URBAN CORE';
+  }
+  if (mapId === 'border_battlefield') {
+    if (Math.hypot(x + 28, z + 82) < 42) return 'BORDER CHECKPOINT';
+    if (Math.hypot(x, z - 8) < 56) {
+      return sampleBorderTrenchProfile(x, z).isInsideTrench
+        ? 'CONTESTED TRENCHES (IN TRENCH)'
+        : 'CONTESTED TRENCH SECTOR';
+    }
+    if (Math.hypot(x + 245, z - 24) < 44) return 'TATMADAW BORDER FOB';
+    if (Math.hypot(x - 245, z - 12) < 44) return 'EAO FRONTIER OUTPOST';
+    if (Math.hypot(x - 145, z + 52) < 34) return 'HIGHWAY WEIGH STATION';
+    const hwy = sampleBorderHighwayDistance(x, z);
+    if (hwy.dist < hwy.halfWidth + 4.0) return 'BORDER HIGHWAY CORRIDOR';
+    if (z > 62) return 'SOUTH FOREST FLANK';
+    if (z < -105) return 'NORTH FOREST RIDGE';
+    return 'BORDER NEUTRAL ZONE';
+  }
   if (mapId === 'city_district') {
     if (Math.abs(z) < 15) {
       for (const br of CITY_DISTRICT_BRIDGES) {

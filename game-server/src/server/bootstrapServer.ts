@@ -11,6 +11,7 @@ import { createHttpApp } from '../http/createHttpApp.js';
 import { setRoomRuntimeServices } from '../rooms/BaseGameRoom.js';
 import { DuelRoom } from '../rooms/DuelRoom.js';
 import { TeamBattleRoom } from '../rooms/TeamBattleRoom.js';
+import { ZombieCoopRoom } from '../rooms/ZombieCoopRoom.js';
 import { AuthenticationService } from '../services/Authentication.js';
 import { ReconnectionManager } from '../services/ReconnectionManager.js';
 import { RoomCodeService } from '../services/RoomCodeService.js';
@@ -90,6 +91,7 @@ export function bootstrapGameServer(deps: {
 
   gameServer.define('duel_1v1', DuelRoom);
   gameServer.define('team_5v5', TeamBattleRoom);
+  gameServer.define('zombie_coop', ZombieCoopRoom);
 
   return {
     config: deps.config,

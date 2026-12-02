@@ -1,0 +1,2431 @@
+{
+  "section_id": "bago_east",
+  "version": "v1",
+  "heightfield": {
+    "cols": 769,
+    "rows": 641,
+    "cellSizeM": 4.0,
+    "chunkSizeM": 256.0,
+    "chunkRangeX": [
+      -6,
+      5
+    ],
+    "chunkRangeZ": [
+      -5,
+      4
+    ],
+    "minX": -1536.0,
+    "maxX": 1536.0,
+    "minZ": -1280.0,
+    "maxZ": 1280.0,
+    "minY": -2.31,
+    "maxY": 31.812,
+    "waterSurfaceY": 0.69,
+    "minRoadTerrainClearanceM": 0.1
+  },
+  "totalChunks": 120,
+  "totalTerrainTriangles": 1032078,
+  "totalRoadTriangles": 135540,
+  "chunks": {
+    "-6_-5": {
+      "cx": -6,
+      "cz": -5,
+      "bounds": [
+        -1536.0,
+        -1280.0,
+        -1280.0,
+        -1024.0
+      ],
+      "center": [
+        -1408.0,
+        -1152.0
+      ],
+      "terrainGlb": "chunks/terrain_-6_-5.glb",
+      "roadsGlb": null,
+      "terrainTriangles": 8192,
+      "roadTriangles": 0,
+      "roadFeatureCount": 0,
+      "hasWater": false
+    },
+    "-5_-5": {
+      "cx": -5,
+      "cz": -5,
+      "bounds": [
+        -1280.0,
+        -1280.0,
+        -1024.0,
+        -1024.0
+      ],
+      "center": [
+        -1152.0,
+        -1152.0
+      ],
+      "terrainGlb": "chunks/terrain_-5_-5.glb",
+      "roadsGlb": null,
+      "terrainTriangles": 8192,
+      "roadTriangles": 0,
+      "roadFeatureCount": 0,
+      "hasWater": false
+    },
+    "-4_-5": {
+      "cx": -4,
+      "cz": -5,
+      "bounds": [
+        -1024.0,
+        -1280.0,
+        -768.0,
+        -1024.0
+      ],
+      "center": [
+        -896.0,
+        -1152.0
+      ],
+      "terrainGlb": "chunks/terrain_-4_-5.glb",
+      "roadsGlb": null,
+      "terrainTriangles": 8192,
+      "roadTriangles": 0,
+      "roadFeatureCount": 0,
+      "hasWater": false
+    },
+    "-3_-5": {
+      "cx": -3,
+      "cz": -5,
+      "bounds": [
+        -768.0,
+        -1280.0,
+        -512.0,
+        -1024.0
+      ],
+      "center": [
+        -640.0,
+        -1152.0
+      ],
+      "terrainGlb": "chunks/terrain_-3_-5.glb",
+      "roadsGlb": null,
+      "terrainTriangles": 8192,
+      "roadTriangles": 0,
+      "roadFeatureCount": 0,
+      "hasWater": false
+    },
+    "-2_-5": {
+      "cx": -2,
+      "cz": -5,
+      "bounds": [
+        -512.0,
+        -1280.0,
+        -256.0,
+        -1024.0
+      ],
+      "center": [
+        -384.0,
+        -1152.0
+      ],
+      "terrainGlb": "chunks/terrain_-2_-5.glb",
+      "roadsGlb": null,
+      "terrainTriangles": 8192,
+      "roadTriangles": 0,
+      "roadFeatureCount": 0,
+      "hasWater": false
+    },
+    "-1_-5": {
+      "cx": -1,
+      "cz": -5,
+      "bounds": [
+        -256.0,
+        -1280.0,
+        0.0,
+        -1024.0
+      ],
+      "center": [
+        -128.0,
+        -1152.0
+      ],
+      "terrainGlb": "chunks/terrain_-1_-5.glb",
+      "roadsGlb": "chunks/roads_-1_-5.glb",
+      "terrainTriangles": 8192,
+      "roadTriangles": 6,
+      "roadFeatureCount": 1,
+      "hasWater": false
+    },
+    "0_-5": {
+      "cx": 0,
+      "cz": -5,
+      "bounds": [
+        0.0,
+        -1280.0,
+        256.0,
+        -1024.0
+      ],
+      "center": [
+        128.0,
+        -1152.0
+      ],
+      "terrainGlb": "chunks/terrain_0_-5.glb",
+      "roadsGlb": null,
+      "terrainTriangles": 8192,
+      "roadTriangles": 0,
+      "roadFeatureCount": 0,
+      "hasWater": false
+    },
+    "1_-5": {
+      "cx": 1,
+      "cz": -5,
+      "bounds": [
+        256.0,
+        -1280.0,
+        512.0,
+        -1024.0
+      ],
+      "center": [
+        384.0,
+        -1152.0
+      ],
+      "terrainGlb": "chunks/terrain_1_-5.glb",
+      "roadsGlb": null,
+      "terrainTriangles": 8192,
+      "roadTriangles": 0,
+      "roadFeatureCount": 0,
+      "hasWater": false
+    },
+    "2_-5": {
+      "cx": 2,
+      "cz": -5,
+      "bounds": [
+        512.0,
+        -1280.0,
+        768.0,
+        -1024.0
+      ],
+      "center": [
+        640.0,
+        -1152.0
+      ],
+      "terrainGlb": "chunks/terrain_2_-5.glb",
+      "roadsGlb": null,
+      "terrainTriangles": 8192,
+      "roadTriangles": 0,
+      "roadFeatureCount": 0,
+      "hasWater": false
+    },
+    "3_-5": {
+      "cx": 3,
+      "cz": -5,
+      "bounds": [
+        768.0,
+        -1280.0,
+        1024.0,
+        -1024.0
+      ],
+      "center": [
+        896.0,
+        -1152.0
+      ],
+      "terrainGlb": "chunks/terrain_3_-5.glb",
+      "roadsGlb": null,
+      "terrainTriangles": 8192,
+      "roadTriangles": 0,
+      "roadFeatureCount": 0,
+      "hasWater": false
+    },
+    "4_-5": {
+      "cx": 4,
+      "cz": -5,
+      "bounds": [
+        1024.0,
+        -1280.0,
+        1280.0,
+        -1024.0
+      ],
+      "center": [
+        1152.0,
+        -1152.0
+      ],
+      "terrainGlb": "chunks/terrain_4_-5.glb",
+      "roadsGlb": null,
+      "terrainTriangles": 8192,
+      "roadTriangles": 0,
+      "roadFeatureCount": 0,
+      "hasWater": false
+    },
+    "5_-5": {
+      "cx": 5,
+      "cz": -5,
+      "bounds": [
+        1280.0,
+        -1280.0,
+        1536.0,
+        -1024.0
+      ],
+      "center": [
+        1408.0,
+        -1152.0
+      ],
+      "terrainGlb": "chunks/terrain_5_-5.glb",
+      "roadsGlb": null,
+      "terrainTriangles": 8192,
+      "roadTriangles": 0,
+      "roadFeatureCount": 0,
+      "hasWater": false
+    },
+    "-6_-4": {
+      "cx": -6,
+      "cz": -4,
+      "bounds": [
+        -1536.0,
+        -1024.0,
+        -1280.0,
+        -768.0
+      ],
+      "center": [
+        -1408.0,
+        -896.0
+      ],
+      "terrainGlb": "chunks/terrain_-6_-4.glb",
+      "roadsGlb": null,
+      "terrainTriangles": 8192,
+      "roadTriangles": 0,
+      "roadFeatureCount": 0,
+      "hasWater": false
+    },
+    "-5_-4": {
+      "cx": -5,
+      "cz": -4,
+      "bounds": [
+        -1280.0,
+        -1024.0,
+        -1024.0,
+        -768.0
+      ],
+      "center": [
+        -1152.0,
+        -896.0
+      ],
+      "terrainGlb": "chunks/terrain_-5_-4.glb",
+      "roadsGlb": null,
+      "terrainTriangles": 8854,
+      "roadTriangles": 0,
+      "roadFeatureCount": 0,
+      "hasWater": true
+    },
+    "-4_-4": {
+      "cx": -4,
+      "cz": -4,
+      "bounds": [
+        -1024.0,
+        -1024.0,
+        -768.0,
+        -768.0
+      ],
+      "center": [
+        -896.0,
+        -896.0
+      ],
+      "terrainGlb": "chunks/terrain_-4_-4.glb",
+      "roadsGlb": "chunks/roads_-4_-4.glb",
+      "terrainTriangles": 9310,
+      "roadTriangles": 504,
+      "roadFeatureCount": 3,
+      "hasWater": true
+    },
+    "-3_-4": {
+      "cx": -3,
+      "cz": -4,
+      "bounds": [
+        -768.0,
+        -1024.0,
+        -512.0,
+        -768.0
+      ],
+      "center": [
+        -640.0,
+        -896.0
+      ],
+      "terrainGlb": "chunks/terrain_-3_-4.glb",
+      "roadsGlb": "chunks/roads_-3_-4.glb",
+      "terrainTriangles": 8692,
+      "roadTriangles": 438,
+      "roadFeatureCount": 3,
+      "hasWater": true
+    },
+    "-2_-4": {
+      "cx": -2,
+      "cz": -4,
+      "bounds": [
+        -512.0,
+        -1024.0,
+        -256.0,
+        -768.0
+      ],
+      "center": [
+        -384.0,
+        -896.0
+      ],
+      "terrainGlb": "chunks/terrain_-2_-4.glb",
+      "roadsGlb": "chunks/roads_-2_-4.glb",
+      "terrainTriangles": 9628,
+      "roadTriangles": 1428,
+      "roadFeatureCount": 10,
+      "hasWater": true
+    },
+    "-1_-4": {
+      "cx": -1,
+      "cz": -4,
+      "bounds": [
+        -256.0,
+        -1024.0,
+        0.0,
+        -768.0
+      ],
+      "center": [
+        -128.0,
+        -896.0
+      ],
+      "terrainGlb": "chunks/terrain_-1_-4.glb",
+      "roadsGlb": "chunks/roads_-1_-4.glb",
+      "terrainTriangles": 9280,
+      "roadTriangles": 1422,
+      "roadFeatureCount": 6,
+      "hasWater": true
+    },
+    "0_-4": {
+      "cx": 0,
+      "cz": -4,
+      "bounds": [
+        0.0,
+        -1024.0,
+        256.0,
+        -768.0
+      ],
+      "center": [
+        128.0,
+        -896.0
+      ],
+      "terrainGlb": "chunks/terrain_0_-4.glb",
+      "roadsGlb": "chunks/roads_0_-4.glb",
+      "terrainTriangles": 9274,
+      "roadTriangles": 1236,
+      "roadFeatureCount": 7,
+      "hasWater": true
+    },
+    "1_-4": {
+      "cx": 1,
+      "cz": -4,
+      "bounds": [
+        256.0,
+        -1024.0,
+        512.0,
+        -768.0
+      ],
+      "center": [
+        384.0,
+        -896.0
+      ],
+      "terrainGlb": "chunks/terrain_1_-4.glb",
+      "roadsGlb": "chunks/roads_1_-4.glb",
+      "terrainTriangles": 8674,
+      "roadTriangles": 2758,
+      "roadFeatureCount": 13,
+      "hasWater": true
+    },
+    "2_-4": {
+      "cx": 2,
+      "cz": -4,
+      "bounds": [
+        512.0,
+        -1024.0,
+        768.0,
+        -768.0
+      ],
+      "center": [
+        640.0,
+        -896.0
+      ],
+      "terrainGlb": "chunks/terrain_2_-4.glb",
+      "roadsGlb": "chunks/roads_2_-4.glb",
+      "terrainTriangles": 8312,
+      "roadTriangles": 1576,
+      "roadFeatureCount": 5,
+      "hasWater": true
+    },
+    "3_-4": {
+      "cx": 3,
+      "cz": -4,
+      "bounds": [
+        768.0,
+        -1024.0,
+        1024.0,
+        -768.0
+      ],
+      "center": [
+        896.0,
+        -896.0
+      ],
+      "terrainGlb": "chunks/terrain_3_-4.glb",
+      "roadsGlb": "chunks/roads_3_-4.glb",
+      "terrainTriangles": 8192,
+      "roadTriangles": 402,
+      "roadFeatureCount": 3,
+      "hasWater": false
+    },
+    "4_-4": {
+      "cx": 4,
+      "cz": -4,
+      "bounds": [
+        1024.0,
+        -1024.0,
+        1280.0,
+        -768.0
+      ],
+      "center": [
+        1152.0,
+        -896.0
+      ],
+      "terrainGlb": "chunks/terrain_4_-4.glb",
+      "roadsGlb": null,
+      "terrainTriangles": 8192,
+      "roadTriangles": 0,
+      "roadFeatureCount": 0,
+      "hasWater": false
+    },
+    "5_-4": {
+      "cx": 5,
+      "cz": -4,
+      "bounds": [
+        1280.0,
+        -1024.0,
+        1536.0,
+        -768.0
+      ],
+      "center": [
+        1408.0,
+        -896.0
+      ],
+      "terrainGlb": "chunks/terrain_5_-4.glb",
+      "roadsGlb": null,
+      "terrainTriangles": 8192,
+      "roadTriangles": 0,
+      "roadFeatureCount": 0,
+      "hasWater": false
+    },
+    "-6_-3": {
+      "cx": -6,
+      "cz": -3,
+      "bounds": [
+        -1536.0,
+        -768.0,
+        -1280.0,
+        -512.0
+      ],
+      "center": [
+        -1408.0,
+        -640.0
+      ],
+      "terrainGlb": "chunks/terrain_-6_-3.glb",
+      "roadsGlb": null,
+      "terrainTriangles": 8192,
+      "roadTriangles": 0,
+      "roadFeatureCount": 0,
+      "hasWater": false
+    },
+    "-5_-3": {
+      "cx": -5,
+      "cz": -3,
+      "bounds": [
+        -1280.0,
+        -768.0,
+        -1024.0,
+        -512.0
+      ],
+      "center": [
+        -1152.0,
+        -640.0
+      ],
+      "terrainGlb": "chunks/terrain_-5_-3.glb",
+      "roadsGlb": "chunks/roads_-5_-3.glb",
+      "terrainTriangles": 10654,
+      "roadTriangles": 498,
+      "roadFeatureCount": 4,
+      "hasWater": true
+    },
+    "-4_-3": {
+      "cx": -4,
+      "cz": -3,
+      "bounds": [
+        -1024.0,
+        -768.0,
+        -768.0,
+        -512.0
+      ],
+      "center": [
+        -896.0,
+        -640.0
+      ],
+      "terrainGlb": "chunks/terrain_-4_-3.glb",
+      "roadsGlb": "chunks/roads_-4_-3.glb",
+      "terrainTriangles": 8216,
+      "roadTriangles": 774,
+      "roadFeatureCount": 7,
+      "hasWater": true
+    },
+    "-3_-3": {
+      "cx": -3,
+      "cz": -3,
+      "bounds": [
+        -768.0,
+        -768.0,
+        -512.0,
+        -512.0
+      ],
+      "center": [
+        -640.0,
+        -640.0
+      ],
+      "terrainGlb": "chunks/terrain_-3_-3.glb",
+      "roadsGlb": "chunks/roads_-3_-3.glb",
+      "terrainTriangles": 11092,
+      "roadTriangles": 1122,
+      "roadFeatureCount": 9,
+      "hasWater": true
+    },
+    "-2_-3": {
+      "cx": -2,
+      "cz": -3,
+      "bounds": [
+        -512.0,
+        -768.0,
+        -256.0,
+        -512.0
+      ],
+      "center": [
+        -384.0,
+        -640.0
+      ],
+      "terrainGlb": "chunks/terrain_-2_-3.glb",
+      "roadsGlb": "chunks/roads_-2_-3.glb",
+      "terrainTriangles": 9616,
+      "roadTriangles": 1548,
+      "roadFeatureCount": 10,
+      "hasWater": true
+    },
+    "-1_-3": {
+      "cx": -1,
+      "cz": -3,
+      "bounds": [
+        -256.0,
+        -768.0,
+        0.0,
+        -512.0
+      ],
+      "center": [
+        -128.0,
+        -640.0
+      ],
+      "terrainGlb": "chunks/terrain_-1_-3.glb",
+      "roadsGlb": "chunks/roads_-1_-3.glb",
+      "terrainTriangles": 9728,
+      "roadTriangles": 942,
+      "roadFeatureCount": 4,
+      "hasWater": true
+    },
+    "0_-3": {
+      "cx": 0,
+      "cz": -3,
+      "bounds": [
+        0.0,
+        -768.0,
+        256.0,
+        -512.0
+      ],
+      "center": [
+        128.0,
+        -640.0
+      ],
+      "terrainGlb": "chunks/terrain_0_-3.glb",
+      "roadsGlb": "chunks/roads_0_-3.glb",
+      "terrainTriangles": 9844,
+      "roadTriangles": 2264,
+      "roadFeatureCount": 9,
+      "hasWater": true
+    },
+    "1_-3": {
+      "cx": 1,
+      "cz": -3,
+      "bounds": [
+        256.0,
+        -768.0,
+        512.0,
+        -512.0
+      ],
+      "center": [
+        384.0,
+        -640.0
+      ],
+      "terrainGlb": "chunks/terrain_1_-3.glb",
+      "roadsGlb": "chunks/roads_1_-3.glb",
+      "terrainTriangles": 8760,
+      "roadTriangles": 1994,
+      "roadFeatureCount": 8,
+      "hasWater": true
+    },
+    "2_-3": {
+      "cx": 2,
+      "cz": -3,
+      "bounds": [
+        512.0,
+        -768.0,
+        768.0,
+        -512.0
+      ],
+      "center": [
+        640.0,
+        -640.0
+      ],
+      "terrainGlb": "chunks/terrain_2_-3.glb",
+      "roadsGlb": "chunks/roads_2_-3.glb",
+      "terrainTriangles": 8526,
+      "roadTriangles": 1368,
+      "roadFeatureCount": 8,
+      "hasWater": true
+    },
+    "3_-3": {
+      "cx": 3,
+      "cz": -3,
+      "bounds": [
+        768.0,
+        -768.0,
+        1024.0,
+        -512.0
+      ],
+      "center": [
+        896.0,
+        -640.0
+      ],
+      "terrainGlb": "chunks/terrain_3_-3.glb",
+      "roadsGlb": "chunks/roads_3_-3.glb",
+      "terrainTriangles": 8192,
+      "roadTriangles": 1392,
+      "roadFeatureCount": 8,
+      "hasWater": false
+    },
+    "4_-3": {
+      "cx": 4,
+      "cz": -3,
+      "bounds": [
+        1024.0,
+        -768.0,
+        1280.0,
+        -512.0
+      ],
+      "center": [
+        1152.0,
+        -640.0
+      ],
+      "terrainGlb": "chunks/terrain_4_-3.glb",
+      "roadsGlb": "chunks/roads_4_-3.glb",
+      "terrainTriangles": 8192,
+      "roadTriangles": 588,
+      "roadFeatureCount": 5,
+      "hasWater": false
+    },
+    "5_-3": {
+      "cx": 5,
+      "cz": -3,
+      "bounds": [
+        1280.0,
+        -768.0,
+        1536.0,
+        -512.0
+      ],
+      "center": [
+        1408.0,
+        -640.0
+      ],
+      "terrainGlb": "chunks/terrain_5_-3.glb",
+      "roadsGlb": null,
+      "terrainTriangles": 8192,
+      "roadTriangles": 0,
+      "roadFeatureCount": 0,
+      "hasWater": false
+    },
+    "-6_-2": {
+      "cx": -6,
+      "cz": -2,
+      "bounds": [
+        -1536.0,
+        -512.0,
+        -1280.0,
+        -256.0
+      ],
+      "center": [
+        -1408.0,
+        -384.0
+      ],
+      "terrainGlb": "chunks/terrain_-6_-2.glb",
+      "roadsGlb": null,
+      "terrainTriangles": 8196,
+      "roadTriangles": 0,
+      "roadFeatureCount": 0,
+      "hasWater": true
+    },
+    "-5_-2": {
+      "cx": -5,
+      "cz": -2,
+      "bounds": [
+        -1280.0,
+        -512.0,
+        -1024.0,
+        -256.0
+      ],
+      "center": [
+        -1152.0,
+        -384.0
+      ],
+      "terrainGlb": "chunks/terrain_-5_-2.glb",
+      "roadsGlb": "chunks/roads_-5_-2.glb",
+      "terrainTriangles": 9490,
+      "roadTriangles": 1074,
+      "roadFeatureCount": 11,
+      "hasWater": true
+    },
+    "-4_-2": {
+      "cx": -4,
+      "cz": -2,
+      "bounds": [
+        -1024.0,
+        -512.0,
+        -768.0,
+        -256.0
+      ],
+      "center": [
+        -896.0,
+        -384.0
+      ],
+      "terrainGlb": "chunks/terrain_-4_-2.glb",
+      "roadsGlb": "chunks/roads_-4_-2.glb",
+      "terrainTriangles": 8192,
+      "roadTriangles": 1296,
+      "roadFeatureCount": 10,
+      "hasWater": false
+    },
+    "-3_-2": {
+      "cx": -3,
+      "cz": -2,
+      "bounds": [
+        -768.0,
+        -512.0,
+        -512.0,
+        -256.0
+      ],
+      "center": [
+        -640.0,
+        -384.0
+      ],
+      "terrainGlb": "chunks/terrain_-3_-2.glb",
+      "roadsGlb": "chunks/roads_-3_-2.glb",
+      "terrainTriangles": 10078,
+      "roadTriangles": 1914,
+      "roadFeatureCount": 13,
+      "hasWater": true
+    },
+    "-2_-2": {
+      "cx": -2,
+      "cz": -2,
+      "bounds": [
+        -512.0,
+        -512.0,
+        -256.0,
+        -256.0
+      ],
+      "center": [
+        -384.0,
+        -384.0
+      ],
+      "terrainGlb": "chunks/terrain_-2_-2.glb",
+      "roadsGlb": "chunks/roads_-2_-2.glb",
+      "terrainTriangles": 8192,
+      "roadTriangles": 1488,
+      "roadFeatureCount": 10,
+      "hasWater": false
+    },
+    "-1_-2": {
+      "cx": -1,
+      "cz": -2,
+      "bounds": [
+        -256.0,
+        -512.0,
+        0.0,
+        -256.0
+      ],
+      "center": [
+        -128.0,
+        -384.0
+      ],
+      "terrainGlb": "chunks/terrain_-1_-2.glb",
+      "roadsGlb": "chunks/roads_-1_-2.glb",
+      "terrainTriangles": 8192,
+      "roadTriangles": 2668,
+      "roadFeatureCount": 6,
+      "hasWater": false
+    },
+    "0_-2": {
+      "cx": 0,
+      "cz": -2,
+      "bounds": [
+        0.0,
+        -512.0,
+        256.0,
+        -256.0
+      ],
+      "center": [
+        128.0,
+        -384.0
+      ],
+      "terrainGlb": "chunks/terrain_0_-2.glb",
+      "roadsGlb": "chunks/roads_0_-2.glb",
+      "terrainTriangles": 8192,
+      "roadTriangles": 2006,
+      "roadFeatureCount": 7,
+      "hasWater": false
+    },
+    "1_-2": {
+      "cx": 1,
+      "cz": -2,
+      "bounds": [
+        256.0,
+        -512.0,
+        512.0,
+        -256.0
+      ],
+      "center": [
+        384.0,
+        -384.0
+      ],
+      "terrainGlb": "chunks/terrain_1_-2.glb",
+      "roadsGlb": "chunks/roads_1_-2.glb",
+      "terrainTriangles": 8192,
+      "roadTriangles": 630,
+      "roadFeatureCount": 4,
+      "hasWater": false
+    },
+    "2_-2": {
+      "cx": 2,
+      "cz": -2,
+      "bounds": [
+        512.0,
+        -512.0,
+        768.0,
+        -256.0
+      ],
+      "center": [
+        640.0,
+        -384.0
+      ],
+      "terrainGlb": "chunks/terrain_2_-2.glb",
+      "roadsGlb": "chunks/roads_2_-2.glb",
+      "terrainTriangles": 8532,
+      "roadTriangles": 804,
+      "roadFeatureCount": 4,
+      "hasWater": true
+    },
+    "3_-2": {
+      "cx": 3,
+      "cz": -2,
+      "bounds": [
+        768.0,
+        -512.0,
+        1024.0,
+        -256.0
+      ],
+      "center": [
+        896.0,
+        -384.0
+      ],
+      "terrainGlb": "chunks/terrain_3_-2.glb",
+      "roadsGlb": "chunks/roads_3_-2.glb",
+      "terrainTriangles": 8282,
+      "roadTriangles": 1230,
+      "roadFeatureCount": 9,
+      "hasWater": true
+    },
+    "4_-2": {
+      "cx": 4,
+      "cz": -2,
+      "bounds": [
+        1024.0,
+        -512.0,
+        1280.0,
+        -256.0
+      ],
+      "center": [
+        1152.0,
+        -384.0
+      ],
+      "terrainGlb": "chunks/terrain_4_-2.glb",
+      "roadsGlb": "chunks/roads_4_-2.glb",
+      "terrainTriangles": 8192,
+      "roadTriangles": 978,
+      "roadFeatureCount": 8,
+      "hasWater": false
+    },
+    "5_-2": {
+      "cx": 5,
+      "cz": -2,
+      "bounds": [
+        1280.0,
+        -512.0,
+        1536.0,
+        -256.0
+      ],
+      "center": [
+        1408.0,
+        -384.0
+      ],
+      "terrainGlb": "chunks/terrain_5_-2.glb",
+      "roadsGlb": "chunks/roads_5_-2.glb",
+      "terrainTriangles": 8192,
+      "roadTriangles": 72,
+      "roadFeatureCount": 1,
+      "hasWater": false
+    },
+    "-6_-1": {
+      "cx": -6,
+      "cz": -1,
+      "bounds": [
+        -1536.0,
+        -256.0,
+        -1280.0,
+        0.0
+      ],
+      "center": [
+        -1408.0,
+        -128.0
+      ],
+      "terrainGlb": "chunks/terrain_-6_-1.glb",
+      "roadsGlb": "chunks/roads_-6_-1.glb",
+      "terrainTriangles": 8192,
+      "roadTriangles": 30,
+      "roadFeatureCount": 2,
+      "hasWater": false
+    },
+    "-5_-1": {
+      "cx": -5,
+      "cz": -1,
+      "bounds": [
+        -1280.0,
+        -256.0,
+        -1024.0,
+        0.0
+      ],
+      "center": [
+        -1152.0,
+        -128.0
+      ],
+      "terrainGlb": "chunks/terrain_-5_-1.glb",
+      "roadsGlb": "chunks/roads_-5_-1.glb",
+      "terrainTriangles": 10808,
+      "roadTriangles": 1440,
+      "roadFeatureCount": 10,
+      "hasWater": true
+    },
+    "-4_-1": {
+      "cx": -4,
+      "cz": -1,
+      "bounds": [
+        -1024.0,
+        -256.0,
+        -768.0,
+        0.0
+      ],
+      "center": [
+        -896.0,
+        -128.0
+      ],
+      "terrainGlb": "chunks/terrain_-4_-1.glb",
+      "roadsGlb": "chunks/roads_-4_-1.glb",
+      "terrainTriangles": 8318,
+      "roadTriangles": 2130,
+      "roadFeatureCount": 17,
+      "hasWater": true
+    },
+    "-3_-1": {
+      "cx": -3,
+      "cz": -1,
+      "bounds": [
+        -768.0,
+        -256.0,
+        -512.0,
+        0.0
+      ],
+      "center": [
+        -640.0,
+        -128.0
+      ],
+      "terrainGlb": "chunks/terrain_-3_-1.glb",
+      "roadsGlb": "chunks/roads_-3_-1.glb",
+      "terrainTriangles": 10146,
+      "roadTriangles": 1524,
+      "roadFeatureCount": 8,
+      "hasWater": true
+    },
+    "-2_-1": {
+      "cx": -2,
+      "cz": -1,
+      "bounds": [
+        -512.0,
+        -256.0,
+        -256.0,
+        0.0
+      ],
+      "center": [
+        -384.0,
+        -128.0
+      ],
+      "terrainGlb": "chunks/terrain_-2_-1.glb",
+      "roadsGlb": "chunks/roads_-2_-1.glb",
+      "terrainTriangles": 8192,
+      "roadTriangles": 3992,
+      "roadFeatureCount": 12,
+      "hasWater": false
+    },
+    "-1_-1": {
+      "cx": -1,
+      "cz": -1,
+      "bounds": [
+        -256.0,
+        -256.0,
+        0.0,
+        0.0
+      ],
+      "center": [
+        -128.0,
+        -128.0
+      ],
+      "terrainGlb": "chunks/terrain_-1_-1.glb",
+      "roadsGlb": "chunks/roads_-1_-1.glb",
+      "terrainTriangles": 8192,
+      "roadTriangles": 3084,
+      "roadFeatureCount": 7,
+      "hasWater": false
+    },
+    "0_-1": {
+      "cx": 0,
+      "cz": -1,
+      "bounds": [
+        0.0,
+        -256.0,
+        256.0,
+        0.0
+      ],
+      "center": [
+        128.0,
+        -128.0
+      ],
+      "terrainGlb": "chunks/terrain_0_-1.glb",
+      "roadsGlb": "chunks/roads_0_-1.glb",
+      "terrainTriangles": 8192,
+      "roadTriangles": 2812,
+      "roadFeatureCount": 5,
+      "hasWater": false
+    },
+    "1_-1": {
+      "cx": 1,
+      "cz": -1,
+      "bounds": [
+        256.0,
+        -256.0,
+        512.0,
+        0.0
+      ],
+      "center": [
+        384.0,
+        -128.0
+      ],
+      "terrainGlb": "chunks/terrain_1_-1.glb",
+      "roadsGlb": "chunks/roads_1_-1.glb",
+      "terrainTriangles": 8192,
+      "roadTriangles": 2766,
+      "roadFeatureCount": 7,
+      "hasWater": false
+    },
+    "2_-1": {
+      "cx": 2,
+      "cz": -1,
+      "bounds": [
+        512.0,
+        -256.0,
+        768.0,
+        0.0
+      ],
+      "center": [
+        640.0,
+        -128.0
+      ],
+      "terrainGlb": "chunks/terrain_2_-1.glb",
+      "roadsGlb": "chunks/roads_2_-1.glb",
+      "terrainTriangles": 8192,
+      "roadTriangles": 2380,
+      "roadFeatureCount": 8,
+      "hasWater": false
+    },
+    "3_-1": {
+      "cx": 3,
+      "cz": -1,
+      "bounds": [
+        768.0,
+        -256.0,
+        1024.0,
+        0.0
+      ],
+      "center": [
+        896.0,
+        -128.0
+      ],
+      "terrainGlb": "chunks/terrain_3_-1.glb",
+      "roadsGlb": "chunks/roads_3_-1.glb",
+      "terrainTriangles": 8192,
+      "roadTriangles": 1038,
+      "roadFeatureCount": 10,
+      "hasWater": false
+    },
+    "4_-1": {
+      "cx": 4,
+      "cz": -1,
+      "bounds": [
+        1024.0,
+        -256.0,
+        1280.0,
+        0.0
+      ],
+      "center": [
+        1152.0,
+        -128.0
+      ],
+      "terrainGlb": "chunks/terrain_4_-1.glb",
+      "roadsGlb": "chunks/roads_4_-1.glb",
+      "terrainTriangles": 8192,
+      "roadTriangles": 1128,
+      "roadFeatureCount": 9,
+      "hasWater": false
+    },
+    "5_-1": {
+      "cx": 5,
+      "cz": -1,
+      "bounds": [
+        1280.0,
+        -256.0,
+        1536.0,
+        0.0
+      ],
+      "center": [
+        1408.0,
+        -128.0
+      ],
+      "terrainGlb": "chunks/terrain_5_-1.glb",
+      "roadsGlb": "chunks/roads_5_-1.glb",
+      "terrainTriangles": 8192,
+      "roadTriangles": 228,
+      "roadFeatureCount": 4,
+      "hasWater": false
+    },
+    "-6_0": {
+      "cx": -6,
+      "cz": 0,
+      "bounds": [
+        -1536.0,
+        0.0,
+        -1280.0,
+        256.0
+      ],
+      "center": [
+        -1408.0,
+        128.0
+      ],
+      "terrainGlb": "chunks/terrain_-6_0.glb",
+      "roadsGlb": "chunks/roads_-6_0.glb",
+      "terrainTriangles": 8192,
+      "roadTriangles": 570,
+      "roadFeatureCount": 5,
+      "hasWater": false
+    },
+    "-5_0": {
+      "cx": -5,
+      "cz": 0,
+      "bounds": [
+        -1280.0,
+        0.0,
+        -1024.0,
+        256.0
+      ],
+      "center": [
+        -1152.0,
+        128.0
+      ],
+      "terrainGlb": "chunks/terrain_-5_0.glb",
+      "roadsGlb": "chunks/roads_-5_0.glb",
+      "terrainTriangles": 8456,
+      "roadTriangles": 3234,
+      "roadFeatureCount": 8,
+      "hasWater": true
+    },
+    "-4_0": {
+      "cx": -4,
+      "cz": 0,
+      "bounds": [
+        -1024.0,
+        0.0,
+        -768.0,
+        256.0
+      ],
+      "center": [
+        -896.0,
+        128.0
+      ],
+      "terrainGlb": "chunks/terrain_-4_0.glb",
+      "roadsGlb": "chunks/roads_-4_0.glb",
+      "terrainTriangles": 10336,
+      "roadTriangles": 4264,
+      "roadFeatureCount": 16,
+      "hasWater": true
+    },
+    "-3_0": {
+      "cx": -3,
+      "cz": 0,
+      "bounds": [
+        -768.0,
+        0.0,
+        -512.0,
+        256.0
+      ],
+      "center": [
+        -640.0,
+        128.0
+      ],
+      "terrainGlb": "chunks/terrain_-3_0.glb",
+      "roadsGlb": "chunks/roads_-3_0.glb",
+      "terrainTriangles": 9110,
+      "roadTriangles": 3648,
+      "roadFeatureCount": 17,
+      "hasWater": true
+    },
+    "-2_0": {
+      "cx": -2,
+      "cz": 0,
+      "bounds": [
+        -512.0,
+        0.0,
+        -256.0,
+        256.0
+      ],
+      "center": [
+        -384.0,
+        128.0
+      ],
+      "terrainGlb": "chunks/terrain_-2_0.glb",
+      "roadsGlb": "chunks/roads_-2_0.glb",
+      "terrainTriangles": 10122,
+      "roadTriangles": 2082,
+      "roadFeatureCount": 11,
+      "hasWater": true
+    },
+    "-1_0": {
+      "cx": -1,
+      "cz": 0,
+      "bounds": [
+        -256.0,
+        0.0,
+        0.0,
+        256.0
+      ],
+      "center": [
+        -128.0,
+        128.0
+      ],
+      "terrainGlb": "chunks/terrain_-1_0.glb",
+      "roadsGlb": "chunks/roads_-1_0.glb",
+      "terrainTriangles": 10712,
+      "roadTriangles": 1068,
+      "roadFeatureCount": 4,
+      "hasWater": true
+    },
+    "0_0": {
+      "cx": 0,
+      "cz": 0,
+      "bounds": [
+        0.0,
+        0.0,
+        256.0,
+        256.0
+      ],
+      "center": [
+        128.0,
+        128.0
+      ],
+      "terrainGlb": "chunks/terrain_0_0.glb",
+      "roadsGlb": "chunks/roads_0_0.glb",
+      "terrainTriangles": 8192,
+      "roadTriangles": 2012,
+      "roadFeatureCount": 7,
+      "hasWater": false
+    },
+    "1_0": {
+      "cx": 1,
+      "cz": 0,
+      "bounds": [
+        256.0,
+        0.0,
+        512.0,
+        256.0
+      ],
+      "center": [
+        384.0,
+        128.0
+      ],
+      "terrainGlb": "chunks/terrain_1_0.glb",
+      "roadsGlb": "chunks/roads_1_0.glb",
+      "terrainTriangles": 8192,
+      "roadTriangles": 2004,
+      "roadFeatureCount": 8,
+      "hasWater": false
+    },
+    "2_0": {
+      "cx": 2,
+      "cz": 0,
+      "bounds": [
+        512.0,
+        0.0,
+        768.0,
+        256.0
+      ],
+      "center": [
+        640.0,
+        128.0
+      ],
+      "terrainGlb": "chunks/terrain_2_0.glb",
+      "roadsGlb": "chunks/roads_2_0.glb",
+      "terrainTriangles": 8192,
+      "roadTriangles": 2604,
+      "roadFeatureCount": 9,
+      "hasWater": false
+    },
+    "3_0": {
+      "cx": 3,
+      "cz": 0,
+      "bounds": [
+        768.0,
+        0.0,
+        1024.0,
+        256.0
+      ],
+      "center": [
+        896.0,
+        128.0
+      ],
+      "terrainGlb": "chunks/terrain_3_0.glb",
+      "roadsGlb": "chunks/roads_3_0.glb",
+      "terrainTriangles": 8192,
+      "roadTriangles": 3346,
+      "roadFeatureCount": 13,
+      "hasWater": false
+    },
+    "4_0": {
+      "cx": 4,
+      "cz": 0,
+      "bounds": [
+        1024.0,
+        0.0,
+        1280.0,
+        256.0
+      ],
+      "center": [
+        1152.0,
+        128.0
+      ],
+      "terrainGlb": "chunks/terrain_4_0.glb",
+      "roadsGlb": "chunks/roads_4_0.glb",
+      "terrainTriangles": 8260,
+      "roadTriangles": 2790,
+      "roadFeatureCount": 11,
+      "hasWater": true
+    },
+    "5_0": {
+      "cx": 5,
+      "cz": 0,
+      "bounds": [
+        1280.0,
+        0.0,
+        1536.0,
+        256.0
+      ],
+      "center": [
+        1408.0,
+        128.0
+      ],
+      "terrainGlb": "chunks/terrain_5_0.glb",
+      "roadsGlb": "chunks/roads_5_0.glb",
+      "terrainTriangles": 8192,
+      "roadTriangles": 200,
+      "roadFeatureCount": 3,
+      "hasWater": false
+    },
+    "-6_1": {
+      "cx": -6,
+      "cz": 1,
+      "bounds": [
+        -1536.0,
+        256.0,
+        -1280.0,
+        512.0
+      ],
+      "center": [
+        -1408.0,
+        384.0
+      ],
+      "terrainGlb": "chunks/terrain_-6_1.glb",
+      "roadsGlb": "chunks/roads_-6_1.glb",
+      "terrainTriangles": 8192,
+      "roadTriangles": 246,
+      "roadFeatureCount": 4,
+      "hasWater": false
+    },
+    "-5_1": {
+      "cx": -5,
+      "cz": 1,
+      "bounds": [
+        -1280.0,
+        256.0,
+        -1024.0,
+        512.0
+      ],
+      "center": [
+        -1152.0,
+        384.0
+      ],
+      "terrainGlb": "chunks/terrain_-5_1.glb",
+      "roadsGlb": "chunks/roads_-5_1.glb",
+      "terrainTriangles": 8192,
+      "roadTriangles": 1938,
+      "roadFeatureCount": 12,
+      "hasWater": false
+    },
+    "-4_1": {
+      "cx": -4,
+      "cz": 1,
+      "bounds": [
+        -1024.0,
+        256.0,
+        -768.0,
+        512.0
+      ],
+      "center": [
+        -896.0,
+        384.0
+      ],
+      "terrainGlb": "chunks/terrain_-4_1.glb",
+      "roadsGlb": "chunks/roads_-4_1.glb",
+      "terrainTriangles": 10592,
+      "roadTriangles": 2856,
+      "roadFeatureCount": 10,
+      "hasWater": true
+    },
+    "-3_1": {
+      "cx": -3,
+      "cz": 1,
+      "bounds": [
+        -768.0,
+        256.0,
+        -512.0,
+        512.0
+      ],
+      "center": [
+        -640.0,
+        384.0
+      ],
+      "terrainGlb": "chunks/terrain_-3_1.glb",
+      "roadsGlb": "chunks/roads_-3_1.glb",
+      "terrainTriangles": 8816,
+      "roadTriangles": 1992,
+      "roadFeatureCount": 12,
+      "hasWater": true
+    },
+    "-2_1": {
+      "cx": -2,
+      "cz": 1,
+      "bounds": [
+        -512.0,
+        256.0,
+        -256.0,
+        512.0
+      ],
+      "center": [
+        -384.0,
+        384.0
+      ],
+      "terrainGlb": "chunks/terrain_-2_1.glb",
+      "roadsGlb": "chunks/roads_-2_1.glb",
+      "terrainTriangles": 8192,
+      "roadTriangles": 480,
+      "roadFeatureCount": 3,
+      "hasWater": false
+    },
+    "-1_1": {
+      "cx": -1,
+      "cz": 1,
+      "bounds": [
+        -256.0,
+        256.0,
+        0.0,
+        512.0
+      ],
+      "center": [
+        -128.0,
+        384.0
+      ],
+      "terrainGlb": "chunks/terrain_-1_1.glb",
+      "roadsGlb": "chunks/roads_-1_1.glb",
+      "terrainTriangles": 8192,
+      "roadTriangles": 1170,
+      "roadFeatureCount": 8,
+      "hasWater": false
+    },
+    "0_1": {
+      "cx": 0,
+      "cz": 1,
+      "bounds": [
+        0.0,
+        256.0,
+        256.0,
+        512.0
+      ],
+      "center": [
+        128.0,
+        384.0
+      ],
+      "terrainGlb": "chunks/terrain_0_1.glb",
+      "roadsGlb": "chunks/roads_0_1.glb",
+      "terrainTriangles": 8192,
+      "roadTriangles": 1812,
+      "roadFeatureCount": 9,
+      "hasWater": false
+    },
+    "1_1": {
+      "cx": 1,
+      "cz": 1,
+      "bounds": [
+        256.0,
+        256.0,
+        512.0,
+        512.0
+      ],
+      "center": [
+        384.0,
+        384.0
+      ],
+      "terrainGlb": "chunks/terrain_1_1.glb",
+      "roadsGlb": "chunks/roads_1_1.glb",
+      "terrainTriangles": 8192,
+      "roadTriangles": 870,
+      "roadFeatureCount": 7,
+      "hasWater": false
+    },
+    "2_1": {
+      "cx": 2,
+      "cz": 1,
+      "bounds": [
+        512.0,
+        256.0,
+        768.0,
+        512.0
+      ],
+      "center": [
+        640.0,
+        384.0
+      ],
+      "terrainGlb": "chunks/terrain_2_1.glb",
+      "roadsGlb": "chunks/roads_2_1.glb",
+      "terrainTriangles": 8192,
+      "roadTriangles": 954,
+      "roadFeatureCount": 7,
+      "hasWater": false
+    },
+    "3_1": {
+      "cx": 3,
+      "cz": 1,
+      "bounds": [
+        768.0,
+        256.0,
+        1024.0,
+        512.0
+      ],
+      "center": [
+        896.0,
+        384.0
+      ],
+      "terrainGlb": "chunks/terrain_3_1.glb",
+      "roadsGlb": "chunks/roads_3_1.glb",
+      "terrainTriangles": 8192,
+      "roadTriangles": 2058,
+      "roadFeatureCount": 10,
+      "hasWater": false
+    },
+    "4_1": {
+      "cx": 4,
+      "cz": 1,
+      "bounds": [
+        1024.0,
+        256.0,
+        1280.0,
+        512.0
+      ],
+      "center": [
+        1152.0,
+        384.0
+      ],
+      "terrainGlb": "chunks/terrain_4_1.glb",
+      "roadsGlb": "chunks/roads_4_1.glb",
+      "terrainTriangles": 8340,
+      "roadTriangles": 2394,
+      "roadFeatureCount": 20,
+      "hasWater": true
+    },
+    "5_1": {
+      "cx": 5,
+      "cz": 1,
+      "bounds": [
+        1280.0,
+        256.0,
+        1536.0,
+        512.0
+      ],
+      "center": [
+        1408.0,
+        384.0
+      ],
+      "terrainGlb": "chunks/terrain_5_1.glb",
+      "roadsGlb": null,
+      "terrainTriangles": 8192,
+      "roadTriangles": 0,
+      "roadFeatureCount": 0,
+      "hasWater": false
+    },
+    "-6_2": {
+      "cx": -6,
+      "cz": 2,
+      "bounds": [
+        -1536.0,
+        512.0,
+        -1280.0,
+        768.0
+      ],
+      "center": [
+        -1408.0,
+        640.0
+      ],
+      "terrainGlb": "chunks/terrain_-6_2.glb",
+      "roadsGlb": "chunks/roads_-6_2.glb",
+      "terrainTriangles": 8220,
+      "roadTriangles": 48,
+      "roadFeatureCount": 0,
+      "hasWater": true
+    },
+    "-5_2": {
+      "cx": -5,
+      "cz": 2,
+      "bounds": [
+        -1280.0,
+        512.0,
+        -1024.0,
+        768.0
+      ],
+      "center": [
+        -1152.0,
+        640.0
+      ],
+      "terrainGlb": "chunks/terrain_-5_2.glb",
+      "roadsGlb": "chunks/roads_-5_2.glb",
+      "terrainTriangles": 8512,
+      "roadTriangles": 1332,
+      "roadFeatureCount": 7,
+      "hasWater": true
+    },
+    "-4_2": {
+      "cx": -4,
+      "cz": 2,
+      "bounds": [
+        -1024.0,
+        512.0,
+        -768.0,
+        768.0
+      ],
+      "center": [
+        -896.0,
+        640.0
+      ],
+      "terrainGlb": "chunks/terrain_-4_2.glb",
+      "roadsGlb": "chunks/roads_-4_2.glb",
+      "terrainTriangles": 9022,
+      "roadTriangles": 1848,
+      "roadFeatureCount": 5,
+      "hasWater": true
+    },
+    "-3_2": {
+      "cx": -3,
+      "cz": 2,
+      "bounds": [
+        -768.0,
+        512.0,
+        -512.0,
+        768.0
+      ],
+      "center": [
+        -640.0,
+        640.0
+      ],
+      "terrainGlb": "chunks/terrain_-3_2.glb",
+      "roadsGlb": "chunks/roads_-3_2.glb",
+      "terrainTriangles": 10454,
+      "roadTriangles": 1466,
+      "roadFeatureCount": 3,
+      "hasWater": true
+    },
+    "-2_2": {
+      "cx": -2,
+      "cz": 2,
+      "bounds": [
+        -512.0,
+        512.0,
+        -256.0,
+        768.0
+      ],
+      "center": [
+        -384.0,
+        640.0
+      ],
+      "terrainGlb": "chunks/terrain_-2_2.glb",
+      "roadsGlb": "chunks/roads_-2_2.glb",
+      "terrainTriangles": 8192,
+      "roadTriangles": 1398,
+      "roadFeatureCount": 9,
+      "hasWater": false
+    },
+    "-1_2": {
+      "cx": -1,
+      "cz": 2,
+      "bounds": [
+        -256.0,
+        512.0,
+        0.0,
+        768.0
+      ],
+      "center": [
+        -128.0,
+        640.0
+      ],
+      "terrainGlb": "chunks/terrain_-1_2.glb",
+      "roadsGlb": "chunks/roads_-1_2.glb",
+      "terrainTriangles": 8192,
+      "roadTriangles": 1716,
+      "roadFeatureCount": 8,
+      "hasWater": false
+    },
+    "0_2": {
+      "cx": 0,
+      "cz": 2,
+      "bounds": [
+        0.0,
+        512.0,
+        256.0,
+        768.0
+      ],
+      "center": [
+        128.0,
+        640.0
+      ],
+      "terrainGlb": "chunks/terrain_0_2.glb",
+      "roadsGlb": "chunks/roads_0_2.glb",
+      "terrainTriangles": 8192,
+      "roadTriangles": 2160,
+      "roadFeatureCount": 8,
+      "hasWater": false
+    },
+    "1_2": {
+      "cx": 1,
+      "cz": 2,
+      "bounds": [
+        256.0,
+        512.0,
+        512.0,
+        768.0
+      ],
+      "center": [
+        384.0,
+        640.0
+      ],
+      "terrainGlb": "chunks/terrain_1_2.glb",
+      "roadsGlb": "chunks/roads_1_2.glb",
+      "terrainTriangles": 8192,
+      "roadTriangles": 912,
+      "roadFeatureCount": 7,
+      "hasWater": false
+    },
+    "2_2": {
+      "cx": 2,
+      "cz": 2,
+      "bounds": [
+        512.0,
+        512.0,
+        768.0,
+        768.0
+      ],
+      "center": [
+        640.0,
+        640.0
+      ],
+      "terrainGlb": "chunks/terrain_2_2.glb",
+      "roadsGlb": "chunks/roads_2_2.glb",
+      "terrainTriangles": 8360,
+      "roadTriangles": 744,
+      "roadFeatureCount": 4,
+      "hasWater": true
+    },
+    "3_2": {
+      "cx": 3,
+      "cz": 2,
+      "bounds": [
+        768.0,
+        512.0,
+        1024.0,
+        768.0
+      ],
+      "center": [
+        896.0,
+        640.0
+      ],
+      "terrainGlb": "chunks/terrain_3_2.glb",
+      "roadsGlb": "chunks/roads_3_2.glb",
+      "terrainTriangles": 8192,
+      "roadTriangles": 2342,
+      "roadFeatureCount": 14,
+      "hasWater": false
+    },
+    "4_2": {
+      "cx": 4,
+      "cz": 2,
+      "bounds": [
+        1024.0,
+        512.0,
+        1280.0,
+        768.0
+      ],
+      "center": [
+        1152.0,
+        640.0
+      ],
+      "terrainGlb": "chunks/terrain_4_2.glb",
+      "roadsGlb": "chunks/roads_4_2.glb",
+      "terrainTriangles": 8192,
+      "roadTriangles": 1368,
+      "roadFeatureCount": 9,
+      "hasWater": false
+    },
+    "5_2": {
+      "cx": 5,
+      "cz": 2,
+      "bounds": [
+        1280.0,
+        512.0,
+        1536.0,
+        768.0
+      ],
+      "center": [
+        1408.0,
+        640.0
+      ],
+      "terrainGlb": "chunks/terrain_5_2.glb",
+      "roadsGlb": null,
+      "terrainTriangles": 8192,
+      "roadTriangles": 0,
+      "roadFeatureCount": 0,
+      "hasWater": false
+    },
+    "-6_3": {
+      "cx": -6,
+      "cz": 3,
+      "bounds": [
+        -1536.0,
+        768.0,
+        -1280.0,
+        1024.0
+      ],
+      "center": [
+        -1408.0,
+        896.0
+      ],
+      "terrainGlb": "chunks/terrain_-6_3.glb",
+      "roadsGlb": null,
+      "terrainTriangles": 8198,
+      "roadTriangles": 0,
+      "roadFeatureCount": 0,
+      "hasWater": true
+    },
+    "-5_3": {
+      "cx": -5,
+      "cz": 3,
+      "bounds": [
+        -1280.0,
+        768.0,
+        -1024.0,
+        1024.0
+      ],
+      "center": [
+        -1152.0,
+        896.0
+      ],
+      "terrainGlb": "chunks/terrain_-5_3.glb",
+      "roadsGlb": "chunks/roads_-5_3.glb",
+      "terrainTriangles": 9696,
+      "roadTriangles": 2676,
+      "roadFeatureCount": 3,
+      "hasWater": true
+    },
+    "-4_3": {
+      "cx": -4,
+      "cz": 3,
+      "bounds": [
+        -1024.0,
+        768.0,
+        -768.0,
+        1024.0
+      ],
+      "center": [
+        -896.0,
+        896.0
+      ],
+      "terrainGlb": "chunks/terrain_-4_3.glb",
+      "roadsGlb": "chunks/roads_-4_3.glb",
+      "terrainTriangles": 10100,
+      "roadTriangles": 2832,
+      "roadFeatureCount": 7,
+      "hasWater": true
+    },
+    "-3_3": {
+      "cx": -3,
+      "cz": 3,
+      "bounds": [
+        -768.0,
+        768.0,
+        -512.0,
+        1024.0
+      ],
+      "center": [
+        -640.0,
+        896.0
+      ],
+      "terrainGlb": "chunks/terrain_-3_3.glb",
+      "roadsGlb": "chunks/roads_-3_3.glb",
+      "terrainTriangles": 11270,
+      "roadTriangles": 1460,
+      "roadFeatureCount": 6,
+      "hasWater": true
+    },
+    "-2_3": {
+      "cx": -2,
+      "cz": 3,
+      "bounds": [
+        -512.0,
+        768.0,
+        -256.0,
+        1024.0
+      ],
+      "center": [
+        -384.0,
+        896.0
+      ],
+      "terrainGlb": "chunks/terrain_-2_3.glb",
+      "roadsGlb": "chunks/roads_-2_3.glb",
+      "terrainTriangles": 8192,
+      "roadTriangles": 1746,
+      "roadFeatureCount": 9,
+      "hasWater": false
+    },
+    "-1_3": {
+      "cx": -1,
+      "cz": 3,
+      "bounds": [
+        -256.0,
+        768.0,
+        0.0,
+        1024.0
+      ],
+      "center": [
+        -128.0,
+        896.0
+      ],
+      "terrainGlb": "chunks/terrain_-1_3.glb",
+      "roadsGlb": "chunks/roads_-1_3.glb",
+      "terrainTriangles": 9348,
+      "roadTriangles": 1296,
+      "roadFeatureCount": 6,
+      "hasWater": true
+    },
+    "0_3": {
+      "cx": 0,
+      "cz": 3,
+      "bounds": [
+        0.0,
+        768.0,
+        256.0,
+        1024.0
+      ],
+      "center": [
+        128.0,
+        896.0
+      ],
+      "terrainGlb": "chunks/terrain_0_3.glb",
+      "roadsGlb": "chunks/roads_0_3.glb",
+      "terrainTriangles": 8910,
+      "roadTriangles": 1470,
+      "roadFeatureCount": 7,
+      "hasWater": true
+    },
+    "1_3": {
+      "cx": 1,
+      "cz": 3,
+      "bounds": [
+        256.0,
+        768.0,
+        512.0,
+        1024.0
+      ],
+      "center": [
+        384.0,
+        896.0
+      ],
+      "terrainGlb": "chunks/terrain_1_3.glb",
+      "roadsGlb": "chunks/roads_1_3.glb",
+      "terrainTriangles": 8192,
+      "roadTriangles": 1650,
+      "roadFeatureCount": 6,
+      "hasWater": false
+    },
+    "2_3": {
+      "cx": 2,
+      "cz": 3,
+      "bounds": [
+        512.0,
+        768.0,
+        768.0,
+        1024.0
+      ],
+      "center": [
+        640.0,
+        896.0
+      ],
+      "terrainGlb": "chunks/terrain_2_3.glb",
+      "roadsGlb": "chunks/roads_2_3.glb",
+      "terrainTriangles": 8390,
+      "roadTriangles": 2022,
+      "roadFeatureCount": 8,
+      "hasWater": true
+    },
+    "3_3": {
+      "cx": 3,
+      "cz": 3,
+      "bounds": [
+        768.0,
+        768.0,
+        1024.0,
+        1024.0
+      ],
+      "center": [
+        896.0,
+        896.0
+      ],
+      "terrainGlb": "chunks/terrain_3_3.glb",
+      "roadsGlb": "chunks/roads_3_3.glb",
+      "terrainTriangles": 8336,
+      "roadTriangles": 1352,
+      "roadFeatureCount": 9,
+      "hasWater": true
+    },
+    "4_3": {
+      "cx": 4,
+      "cz": 3,
+      "bounds": [
+        1024.0,
+        768.0,
+        1280.0,
+        1024.0
+      ],
+      "center": [
+        1152.0,
+        896.0
+      ],
+      "terrainGlb": "chunks/terrain_4_3.glb",
+      "roadsGlb": "chunks/roads_4_3.glb",
+      "terrainTriangles": 8192,
+      "roadTriangles": 132,
+      "roadFeatureCount": 2,
+      "hasWater": false
+    },
+    "5_3": {
+      "cx": 5,
+      "cz": 3,
+      "bounds": [
+        1280.0,
+        768.0,
+        1536.0,
+        1024.0
+      ],
+      "center": [
+        1408.0,
+        896.0
+      ],
+      "terrainGlb": "chunks/terrain_5_3.glb",
+      "roadsGlb": null,
+      "terrainTriangles": 8192,
+      "roadTriangles": 0,
+      "roadFeatureCount": 0,
+      "hasWater": false
+    },
+    "-6_4": {
+      "cx": -6,
+      "cz": 4,
+      "bounds": [
+        -1536.0,
+        1024.0,
+        -1280.0,
+        1280.0
+      ],
+      "center": [
+        -1408.0,
+        1152.0
+      ],
+      "terrainGlb": "chunks/terrain_-6_4.glb",
+      "roadsGlb": null,
+      "terrainTriangles": 8192,
+      "roadTriangles": 0,
+      "roadFeatureCount": 0,
+      "hasWater": false
+    },
+    "-5_4": {
+      "cx": -5,
+      "cz": 4,
+      "bounds": [
+        -1280.0,
+        1024.0,
+        -1024.0,
+        1280.0
+      ],
+      "center": [
+        -1152.0,
+        1152.0
+      ],
+      "terrainGlb": "chunks/terrain_-5_4.glb",
+      "roadsGlb": null,
+      "terrainTriangles": 8192,
+      "roadTriangles": 0,
+      "roadFeatureCount": 0,
+      "hasWater": false
+    },
+    "-4_4": {
+      "cx": -4,
+      "cz": 4,
+      "bounds": [
+        -1024.0,
+        1024.0,
+        -768.0,
+        1280.0
+      ],
+      "center": [
+        -896.0,
+        1152.0
+      ],
+      "terrainGlb": "chunks/terrain_-4_4.glb",
+      "roadsGlb": null,
+      "terrainTriangles": 8192,
+      "roadTriangles": 0,
+      "roadFeatureCount": 0,
+      "hasWater": false
+    },
+    "-3_4": {
+      "cx": -3,
+      "cz": 4,
+      "bounds": [
+        -768.0,
+        1024.0,
+        -512.0,
+        1280.0
+      ],
+      "center": [
+        -640.0,
+        1152.0
+      ],
+      "terrainGlb": "chunks/terrain_-3_4.glb",
+      "roadsGlb": null,
+      "terrainTriangles": 8192,
+      "roadTriangles": 0,
+      "roadFeatureCount": 0,
+      "hasWater": false
+    },
+    "-2_4": {
+      "cx": -2,
+      "cz": 4,
+      "bounds": [
+        -512.0,
+        1024.0,
+        -256.0,
+        1280.0
+      ],
+      "center": [
+        -384.0,
+        1152.0
+      ],
+      "terrainGlb": "chunks/terrain_-2_4.glb",
+      "roadsGlb": null,
+      "terrainTriangles": 8192,
+      "roadTriangles": 0,
+      "roadFeatureCount": 0,
+      "hasWater": false
+    },
+    "-1_4": {
+      "cx": -1,
+      "cz": 4,
+      "bounds": [
+        -256.0,
+        1024.0,
+        0.0,
+        1280.0
+      ],
+      "center": [
+        -128.0,
+        1152.0
+      ],
+      "terrainGlb": "chunks/terrain_-1_4.glb",
+      "roadsGlb": null,
+      "terrainTriangles": 8192,
+      "roadTriangles": 0,
+      "roadFeatureCount": 0,
+      "hasWater": false
+    },
+    "0_4": {
+      "cx": 0,
+      "cz": 4,
+      "bounds": [
+        0.0,
+        1024.0,
+        256.0,
+        1280.0
+      ],
+      "center": [
+        128.0,
+        1152.0
+      ],
+      "terrainGlb": "chunks/terrain_0_4.glb",
+      "roadsGlb": "chunks/roads_0_4.glb",
+      "terrainTriangles": 8192,
+      "roadTriangles": 6,
+      "roadFeatureCount": 1,
+      "hasWater": false
+    },
+    "1_4": {
+      "cx": 1,
+      "cz": 4,
+      "bounds": [
+        256.0,
+        1024.0,
+        512.0,
+        1280.0
+      ],
+      "center": [
+        384.0,
+        1152.0
+      ],
+      "terrainGlb": "chunks/terrain_1_4.glb",
+      "roadsGlb": null,
+      "terrainTriangles": 8192,
+      "roadTriangles": 0,
+      "roadFeatureCount": 0,
+      "hasWater": false
+    },
+    "2_4": {
+      "cx": 2,
+      "cz": 4,
+      "bounds": [
+        512.0,
+        1024.0,
+        768.0,
+        1280.0
+      ],
+      "center": [
+        640.0,
+        1152.0
+      ],
+      "terrainGlb": "chunks/terrain_2_4.glb",
+      "roadsGlb": null,
+      "terrainTriangles": 8192,
+      "roadTriangles": 0,
+      "roadFeatureCount": 0,
+      "hasWater": false
+    },
+    "3_4": {
+      "cx": 3,
+      "cz": 4,
+      "bounds": [
+        768.0,
+        1024.0,
+        1024.0,
+        1280.0
+      ],
+      "center": [
+        896.0,
+        1152.0
+      ],
+      "terrainGlb": "chunks/terrain_3_4.glb",
+      "roadsGlb": null,
+      "terrainTriangles": 8192,
+      "roadTriangles": 0,
+      "roadFeatureCount": 0,
+      "hasWater": false
+    },
+    "4_4": {
+      "cx": 4,
+      "cz": 4,
+      "bounds": [
+        1024.0,
+        1024.0,
+        1280.0,
+        1280.0
+      ],
+      "center": [
+        1152.0,
+        1152.0
+      ],
+      "terrainGlb": "chunks/terrain_4_4.glb",
+      "roadsGlb": null,
+      "terrainTriangles": 8192,
+      "roadTriangles": 0,
+      "roadFeatureCount": 0,
+      "hasWater": false
+    },
+    "5_4": {
+      "cx": 5,
+      "cz": 4,
+      "bounds": [
+        1280.0,
+        1024.0,
+        1536.0,
+        1280.0
+      ],
+      "center": [
+        1408.0,
+        1152.0
+      ],
+      "terrainGlb": "chunks/terrain_5_4.glb",
+      "roadsGlb": null,
+      "terrainTriangles": 8192,
+      "roadTriangles": 0,
+      "roadFeatureCount": 0,
+      "hasWater": false
+    }
+  }
+}

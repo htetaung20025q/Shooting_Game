@@ -27,6 +27,9 @@ const EngineSceneBridge: React.FC = () => {
 
   // Priority 1 gives our HDR MSAA + Bloom + CAS PostProcessingPipeline full render control
   useFrame((_, delta) => {
+    if (!gameEngineSingleton.hasSceneInitStarted && camera instanceof THREE.PerspectiveCamera) {
+      void gameEngineSingleton.initializeScene(scene, camera, gl);
+    }
     try {
       gameEngineSingleton.tickFrame(delta);
     } catch (err) {

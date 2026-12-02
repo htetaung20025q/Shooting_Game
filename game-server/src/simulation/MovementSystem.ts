@@ -1,7 +1,8 @@
 import { buildMapServerColliders, type ColliderBoxSpec } from '../../../shared/mapLayout.js';
 import {
   clampNumber,
-  getMapBoundsHalf,
+  getMapBoundsHalfX,
+  getMapBoundsHalfZ,
   sampleMapTerrainHeight,
   sampleMapWalkableHeight,
 } from '../../../shared/terrainMath.js';
@@ -91,18 +92,57 @@ export class MovementSystem {
       wishZ = -nx * sin + nz * cos;
     }
 
-    const wantsCrouch = cmd.crouch;
+    const prevStance = player.stance;
+    const rawWantsProne = Boolean(cmd.prone);
+    const wantsCrouchRaw = cmd.crouch && !rawWantsProne;
+    const desiredHeight = rawWantsProne
+      ? SIMULATION_CONSTANTS.PLAYER_PRONE_HEIGHT
+      : wantsCrouchRaw
+        ? SIMULATION_CONSTANTS.PLAYER_CROUCH_HEIGHT
+        : SIMULATION_CONSTANTS.PLAYER_STAND_HEIGHT;
+    const currentHeight =
+      prevStance === 'PRONE'
+        ? SIMULATION_CONSTANTS.PLAYER_PRONE_HEIGHT
+        : prevStance === 'CROUCH'
+          ? SIMULATION_CONSTANTS.PLAYER_CROUCH_HEIGHT
+          : SIMULATION_CONSTANTS.PLAYER_STAND_HEIGHT;
+
+    let wantsProne = rawWantsProne;
+    let wantsCrouch = wantsCrouchRaw;
+    if (desiredHeight > currentHeight + 0.05) {
+      if (!this.hasOverheadClearance(player.x, player.y, player.z, desiredHeight)) {
+        if (
+          prevStance === 'PRONE' &&
+          this.hasOverheadClearance(player.x, player.y, player.z, SIMULATION_CONSTANTS.PLAYER_CROUCH_HEIGHT)
+        ) {
+          wantsProne = false;
+          wantsCrouch = true;
+        } else if (prevStance === 'PRONE') {
+          wantsProne = true;
+          wantsCrouch = false;
+        } else {
+          wantsProne = false;
+          wantsCrouch = true;
+        }
+      }
+    }
+
     const forwardReq = cmd.forward || cmd.analogZ < -0.25;
     const touchAutoSprint = cmd.analogZ <= -0.82 && Math.abs(cmd.analogX) < 0.65;
     const canSprint =
       (cmd.sprint || touchAutoSprint) &&
       !wantsCrouch &&
+      !wantsProne &&
       !cmd.ads &&
       forwardReq &&
       rt.stamina > 6;
 
     let maxSpeed = SIMULATION_CONSTANTS.SPEED_STAND * weaponMoveSpeedMult;
-    if (wantsCrouch) {
+    if (wantsProne) {
+      player.stance = 'PRONE';
+      maxSpeed = SIMULATION_CONSTANTS.SPEED_PRONE * weaponMoveSpeedMult * Math.max(0.35, analogMag);
+      rt.stamina = Math.min(100, rt.stamina + 28 * dt);
+    } else if (wantsCrouch) {
       player.stance = 'CROUCH';
       maxSpeed = SIMULATION_CONSTANTS.SPEED_CROUCH * weaponMoveSpeedMult * Math.max(0.35, analogMag);
       rt.stamina = Math.min(100, rt.stamina + 24 * dt);
@@ -160,21 +200,24 @@ export class MovementSystem {
       vy = Math.max(-36, vy - SIMULATION_CONSTANTS.GRAVITY * dt);
     }
 
-    if (cmd.jump && rt.coyoteTimer > 0 && !wantsCrouch) {
+    if (cmd.jump && rt.coyoteTimer > 0 && !wantsCrouch && !wantsProne) {
       vy = SIMULATION_CONSTANTS.JUMP_VELOCITY;
       rt.coyoteTimer = 0;
       rt.grounded = false;
     }
 
-    // 4. Integrate & Resolve World Colliders + Map Bounds
-    const boundsHalf = getMapBoundsHalf(this.mapId);
-    let nextX = clampNumber(player.x + vx * dt, -boundsHalf, boundsHalf);
-    let nextZ = clampNumber(player.z + vz * dt, -boundsHalf, boundsHalf);
+    // 4. Integrate & Resolve World Colliders + Rectangular Map Bounds
+    const boundsHalfX = getMapBoundsHalfX(this.mapId);
+    const boundsHalfZ = getMapBoundsHalfZ(this.mapId);
+    let nextX = clampNumber(player.x + vx * dt, -boundsHalfX, boundsHalfX);
+    let nextZ = clampNumber(player.z + vz * dt, -boundsHalfZ, boundsHalfZ);
     let nextY = player.y + vy * dt;
 
-    const playerHeight = wantsCrouch
-      ? SIMULATION_CONSTANTS.PLAYER_CROUCH_HEIGHT
-      : SIMULATION_CONSTANTS.PLAYER_STAND_HEIGHT;
+    const playerHeight = wantsProne
+      ? SIMULATION_CONSTANTS.PLAYER_PRONE_HEIGHT
+      : wantsCrouch
+        ? SIMULATION_CONSTANTS.PLAYER_CROUCH_HEIGHT
+        : SIMULATION_CONSTANTS.PLAYER_STAND_HEIGHT;
     const radius = SIMULATION_CONSTANTS.PLAYER_CAPSULE_RADIUS;
 
     let floorY = Math.max(
@@ -223,8 +266,16 @@ export class MovementSystem {
           } else {
             pushLocalZ = localZ >= 0 ? penZ : -penZ;
           }
-          nextX = clampNumber(nextX + pushLocalX * cos + pushLocalZ * sin, -boundsHalf, boundsHalf);
-          nextZ = clampNumber(nextZ + -pushLocalX * sin + pushLocalZ * cos, -boundsHalf, boundsHalf);
+          nextX = clampNumber(
+            nextX + pushLocalX * cos + pushLocalZ * sin,
+            -boundsHalfX,
+            boundsHalfX
+          );
+          nextZ = clampNumber(
+            nextZ + -pushLocalX * sin + pushLocalZ * cos,
+            -boundsHalfZ,
+            boundsHalfZ
+          );
         }
       }
     };
@@ -273,5 +324,30 @@ export class MovementSystem {
     player.vy = vy;
     player.vz = vz;
     player.lastAckSeq = cmd.seq;
+  }
+
+  public hasOverheadClearance(x: number, feetY: number, z: number, targetHeight: number): boolean {
+    const radius = SIMULATION_CONSTANTS.PLAYER_CAPSULE_RADIUS * 0.92;
+    const minCeiling = feetY + targetHeight;
+    for (const col of this.colliders) {
+      const botY = col.pos[1] - col.halfExtents[1];
+      const topY = col.pos[1] + col.halfExtents[1];
+      // Only consider overhead geometry (e.g. covered dugout roofs above waist)
+      if (botY <= feetY + 0.5 || topY <= feetY + 0.6) continue;
+      if (botY >= minCeiling) continue;
+      const dx = x - col.pos[0];
+      const dz = z - col.pos[2];
+      const cos = Math.cos(col.rotY);
+      const sin = Math.sin(col.rotY);
+      const localX = dx * cos - dz * sin;
+      const localZ = dx * sin + dz * cos;
+      if (
+        Math.abs(localX) < col.halfExtents[0] + radius &&
+        Math.abs(localZ) < col.halfExtents[2] + radius
+      ) {
+        return false;
+      }
+    }
+    return true;
   }
 }

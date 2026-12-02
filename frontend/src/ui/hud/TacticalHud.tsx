@@ -20,6 +20,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { useHudTelemetry } from '../../store/useGameStore';
+import { isGisCityMap } from '../../../../shared/gisMapRegistry';
 import { gameEngineSingleton } from '../../engine/GameEngine';
 import { useMissionUi } from '../../engine/mission/MissionUIController';
 import { WEAPON_REGISTRY } from '../../engine/weapons/WeaponRegistry';
@@ -540,7 +541,35 @@ export const TacticalHud: React.FC = () => {
 
             <span className="text-surface-border">|</span>
 
-            {mHud ? (
+            {hud.zombieHud?.active ? (
+              <span className="inline-flex flex-wrap items-center gap-2 font-bold">
+                <span className="text-hostile text-[10px]">
+                  CITY {hud.zombieHud.cityStage}/4{' '}
+                  {hud.zombieHud.missionStyle === 'HOLDOUT_DEFENSE' ? 'HOLDOUT' : 'CONVOY'} • W{hud.zombieHud.wave}
+                </span>
+                {hud.zombieHud.missionStyle === 'HOLDOUT_DEFENSE' && (
+                  <span className="text-accent">
+                    BASE {Math.round((hud.zombieHud.holdoutHp / Math.max(1, hud.zombieHud.holdoutMaxHp)) * 100)}%
+                  </span>
+                )}
+                {hud.zombieHud.allySquadCount > 0 && (
+                  <span className="text-tatmadaw">
+                    TROOPS {hud.zombieHud.alliesAlive}
+                    {hud.zombieHud.alliesSeated > 0 ? ` (${hud.zombieHud.alliesSeated} IN TRUCKS)` : ''}
+                  </span>
+                )}
+                <span className="text-ally">
+                  RECON {hud.zombieHud.reconCompleted}/{hud.zombieHud.reconTotal}
+                </span>
+                <span className="text-success">
+                  CIV {hud.zombieHud.civiliansSaved}/{hud.zombieHud.civiliansTotal}
+                </span>
+                <span className="text-hostile">
+                  ZOM {hud.zombieHud.zombiesAlive} ({hud.zombieHud.zombiesKilled}/{hud.zombieHud.zombiesTotal})
+                </span>
+                <span className="text-text-primary">{formatClock(hud.matchTimerSec)}</span>
+              </span>
+            ) : mHud ? (
               <span className="inline-flex items-center gap-1.5 text-text-primary font-bold">
                 <span className={`w-2 h-2 rounded-full ${alertDotClass(mHud.alertState)}`} />
                 <span>{formatClock(mHud.remainingTimeSec)}</span>
@@ -568,8 +597,19 @@ export const TacticalHud: React.FC = () => {
             ) : hud.isMultiplayerConnected ? (
               <span className="inline-flex items-center gap-2 font-bold">
                 <span className="text-accent text-[10px]">
-                  {hud.mode === 'TDM' ? '5v5 TEAM' : '1v1 DUEL'}
+                  {hud.mode === 'TDM'
+                    ? '5v5 TEAM'
+                    : hud.mpRuleset === 'ELIMINATION_BO5'
+                      ? `R${hud.mpRoundNumber ?? 1}/5 BO5`
+                      : hud.mpRuleset === 'SECTOR_CONTROL'
+                        ? 'SECTOR CTRL'
+                        : '1v1 DUEL'}
                 </span>
+                {hud.mpSidesSwitched && (
+                  <span className="px-1 py-px rounded-xs bg-accent/20 border border-accent/60 text-accent text-[9px]">
+                    SWAPPED
+                  </span>
+                )}
                 <span className="text-tatmadaw">
                   MM {hud.tatmadawScore}/{hud.scoreLimit}
                 </span>
@@ -597,6 +637,91 @@ export const TacticalHud: React.FC = () => {
               </span>
             )}
           </div>
+
+          {/* Zombie Outbreak Military Truck Convoy & Battalion Order Hint */}
+          {hud.zombieHud?.active && hud.zombieHud.alliesAlive > 0 && (
+            <div className="bg-bg-primary/75 backdrop-blur-md border border-tatmadaw/60 px-3 py-1 rounded-xs font-mono text-[10px] text-text-primary flex items-center gap-2.5">
+              <span className="text-tatmadaw font-bold">
+                {hud.zombieHud.allySquadOrder === 'LOAD_TRUCKS'
+                  ? `CONVOY MODE (${hud.zombieHud.alliesSeated}/${hud.zombieHud.alliesAlive} IN TRUCKS)`
+                  : hud.zombieHud.allySquadOrder === 'DEFEND_HOLDOUT'
+                    ? 'DEFENDING SANCTUARY'
+                    : 'ASSAULT FOLLOW'}
+              </span>
+              <span className="text-surface-border">|</span>
+              <span className="text-accent">
+                {hud.zombieHud.allySquadOrder === 'LOAD_TRUCKS'
+                  ? '[G] DEPLOY SOLDIERS'
+                  : '[G] LOAD MILITARY TRUCKS'}
+              </span>
+              <span className="text-text-muted">• [J] DEFEND BASE</span>
+            </div>
+          )}
+
+          {/* Zombie Outbreak Active District Recon Scan Progress */}
+          {hud.zombieHud?.active && hud.zombieHud.activeReconName && (
+            <div className="bg-bg-primary/80 backdrop-blur-md border border-accent/70 px-3 py-1.5 rounded-xs w-64 space-y-1">
+              <div className="flex items-center justify-between font-mono text-[10px]">
+                <span className="text-accent font-semibold truncate">
+                  SCOUTING: {hud.zombieHud.activeReconName}
+                </span>
+                <span className="text-text-primary font-bold">
+                  {hud.zombieHud.activeReconProgressPct}%
+                </span>
+              </div>
+              <ProgressBar
+                value={hud.zombieHud.activeReconProgressPct}
+                max={100}
+                variant="ally"
+                size="sm"
+              />
+            </div>
+          )}
+
+          {/* 1v1 Sector Control Authoritative Capture Progress */}
+          {hud.isMultiplayerConnected && hud.mpRuleset === 'SECTOR_CONTROL' && (
+            <div className="bg-bg-primary/75 backdrop-blur-md border border-accent/60 px-3 py-1 rounded-xs w-64 space-y-1">
+              <div className="flex items-center justify-between font-mono text-[10px]">
+                <span className="text-text-primary font-semibold truncate">
+                  CENTRAL SECTOR{' '}
+                  {hud.mpCaptureOwner
+                    ? `• ${hud.mpCaptureOwner === 'TATMADAW' ? 'MM HELD' : 'EAO HELD'}`
+                    : ''}
+                </span>
+                <span
+                  className={
+                    hud.mpCaptureContested
+                      ? 'text-warning font-bold inline-flex items-center gap-1'
+                      : hud.mpCaptureOwner === hud.playerFaction
+                        ? 'text-ally font-bold'
+                        : hud.mpCaptureOwner
+                          ? 'text-hostile font-bold'
+                          : 'text-accent font-bold'
+                  }
+                >
+                  {hud.mpCaptureContested ? (
+                    <>
+                      <AlertTriangle className="w-3 h-3" /> CONTESTED
+                    </>
+                  ) : (
+                    `${Math.round(hud.mpCaptureProgress ?? 0)}%`
+                  )}
+                </span>
+              </div>
+              <ProgressBar
+                value={hud.mpCaptureProgress ?? 0}
+                max={100}
+                variant={
+                  hud.mpCaptureContested
+                    ? 'hostile'
+                    : (hud.mpCaptureOwner || hud.mpCaptureLeadingTeam) === hud.playerFaction
+                      ? 'ally'
+                      : 'hostile'
+                }
+                size="sm"
+              />
+            </div>
+          )}
 
           {/* Slim Contextual Bar ONLY when actively capturing / contesting a zone */}
           {activeCaptureZone && (
@@ -681,6 +806,12 @@ export const TacticalHud: React.FC = () => {
               </div>
             )}
           </div>
+
+          {hud.mapId && isGisCityMap(hud.mapId) && (
+            <div className="bg-bg-primary/55 backdrop-blur-sm border border-surface-border px-2 py-0.5 rounded-xs font-mono text-[9px] text-text-muted">
+              © OpenStreetMap (ODbL) • Copernicus DEM • MIMU
+            </div>
+          )}
 
           {hud.killFeed.slice(0, hud.isTouchActive ? 2 : 4).map((kf) => (
             <div
@@ -832,6 +963,15 @@ export const TacticalHud: React.FC = () => {
         </div>
       )}
 
+      {/* Center [E] Zombie Civilian Rescue Prompt */}
+      {hud.screen === 'IN_GAME' && hud.zombieHud?.nearbyRescuePrompt && (
+        <div className="fixed top-[58%] inset-x-0 flex flex-col items-center pointer-events-none">
+          <div className="bg-bg-primary/85 backdrop-blur-md px-4 py-1.5 rounded-xs border border-success font-mono text-xs text-success font-bold shadow-panel">
+            {hud.zombieHud.nearbyRescuePrompt}
+          </div>
+        </div>
+      )}
+
       {/* Center [E] Rescue Hold Prompt (desktop; MobileTouchControls provides touch button on mobile) */}
       {mHud?.vipPrompt?.canInteract && !hud.isTouchActive && (
         <div className="fixed top-[56%] inset-x-0 flex flex-col items-center">
@@ -857,16 +997,60 @@ export const TacticalHud: React.FC = () => {
         </div>
       )}
 
-      {hud.health <= 0 && (
-        <div className="fixed inset-0 flex items-center justify-center bg-bg-primary/55">
-          <Card variant="strong" size="lg" className="text-center">
-            <Skull className="w-10 h-10 text-hostile mx-auto mb-2" />
-            <div className="font-display text-2xl text-hostile uppercase">WOUNDED IN ACTION</div>
-            <div className="font-mono text-sm text-text-secondary mt-1">
-              REDEPLOYING AT {hud.playerFaction} FORWARD BASE IN {hud.respawnCountdownSec}s...
+      {/* 1v1 Best-of-5 PRE_ROUND / ROUND_END Banner */}
+      {hud.screen === 'IN_GAME' &&
+        hud.isMultiplayerConnected &&
+        hud.mpRuleset === 'ELIMINATION_BO5' &&
+        (hud.mpRoundPhase === 'PRE_ROUND' || hud.mpRoundPhase === 'ROUND_END') && (
+          <div className="fixed top-[20%] inset-x-0 flex flex-col items-center pointer-events-none">
+            <div className="bg-bg-primary/85 backdrop-blur-md border border-accent px-6 py-3 rounded-sm text-center shadow-panel space-y-1">
+              <div className="font-mono text-xs text-accent tracking-widest uppercase">
+                {hud.mpRoundPhase === 'PRE_ROUND'
+                  ? `ROUND ${hud.mpRoundNumber ?? 1} OF 5 // PREPARING`
+                  : `ROUND ${hud.mpRoundNumber ?? 1} COMPLETE`}
+              </div>
+              <div className="font-display text-2xl font-bold text-text-primary uppercase">
+                {hud.mpRoundPhase === 'PRE_ROUND'
+                  ? `WEAPONS HOT IN ${Math.max(1, Math.ceil(hud.mpRoundPhaseTimerSec ?? 0))}s`
+                  : hud.mpRoundWinnerTeam === 'DRAW'
+                    ? 'SIMULTANEOUS ELIMINATION — ROUND DRAW'
+                    : `${hud.mpRoundWinnerTeam === 'TATMADAW' ? 'MYANMAR ARMY' : 'EAO FORCES'} WINS THE ROUND`}
+              </div>
+              {hud.mpRoundPhase === 'PRE_ROUND' && hud.mpSidesSwitched && hud.mpRoundNumber === 4 && (
+                <div className="font-mono text-[11px] text-ally font-bold">
+                  SIDES SWITCHED — SPAWNING FROM OPPOSITE BASE
+                </div>
+              )}
             </div>
-          </Card>
-        </div>
+          </div>
+        )}
+
+      {hud.health <= 0 && (
+        hud.isMultiplayerConnected && hud.mpRuleset === 'ELIMINATION_BO5' ? (
+          <div className="fixed inset-x-0 bottom-16 flex flex-col items-center pointer-events-none px-4">
+            <div className="bg-bg-primary/85 backdrop-blur-md border border-hostile/75 px-5 py-2.5 rounded-sm text-center shadow-panel space-y-1">
+              <div className="inline-flex items-center gap-2 font-display text-lg text-hostile uppercase">
+                <Skull className="w-5 h-5" />
+                <span>ELIMINATED THIS ROUND — NO RESPAWN</span>
+              </div>
+              <div className="font-mono text-xs text-text-secondary">
+                {hud.spectatorTargetCallsign
+                  ? `SPECTATOR CAM // FOLLOWING ${hud.spectatorTargetCallsign} • MOVE MOUSE TO ORBIT`
+                  : 'WAITING FOR ROUND COMPLETION...'}
+              </div>
+            </div>
+          </div>
+        ) : (
+          <div className="fixed inset-0 flex items-center justify-center bg-bg-primary/55">
+            <Card variant="strong" size="lg" className="text-center">
+              <Skull className="w-10 h-10 text-hostile mx-auto mb-2" />
+              <div className="font-display text-2xl text-hostile uppercase">WOUNDED IN ACTION</div>
+              <div className="font-mono text-sm text-text-secondary mt-1">
+                REDEPLOYING AT {hud.playerFaction} FORWARD BASE IN {hud.respawnCountdownSec}s...
+              </div>
+            </Card>
+          </div>
+        )
       )}
 
       {scoreboardOpen && (
@@ -935,21 +1119,28 @@ export const TacticalHud: React.FC = () => {
               style={{ width: `${Math.max(0, Math.min(100, hud.stamina))}%` }}
             />
           </div>
-          <div className="flex items-center justify-between pt-0.5 border-t border-surface-border/70 font-mono text-[10px]">
-            <span className="inline-flex items-center gap-1 text-success font-bold">
-              <HeartPulse className="w-3 h-3" />
-              MEDKIT ×{hud.medkits}
-            </span>
-            <span
-              className={
-                hud.health < hud.maxHealth && hud.medkits > 0
-                  ? 'text-accent font-bold animate-pulse'
-                  : 'text-text-muted'
-              }
-            >
-              [H / 4] HEAL
-            </span>
-          </div>
+          {hud.mpRuleset === 'ELIMINATION_BO5' ? (
+            <div className="flex items-center justify-between pt-0.5 border-t border-surface-border/70 font-mono text-[10px]">
+              <span className="text-text-muted">TACTICAL NO-REGEN</span>
+              <span className="text-accent font-bold">R{hud.mpRoundNumber ?? 1}/5</span>
+            </div>
+          ) : (
+            <div className="flex items-center justify-between pt-0.5 border-t border-surface-border/70 font-mono text-[10px]">
+              <span className="inline-flex items-center gap-1 text-success font-bold">
+                <HeartPulse className="w-3 h-3" />
+                MEDKIT ×{hud.medkits}
+              </span>
+              <span
+                className={
+                  hud.health < hud.maxHealth && hud.medkits > 0
+                    ? 'text-accent font-bold animate-pulse'
+                    : 'text-text-muted'
+                }
+              >
+                [H / 4] HEAL
+              </span>
+            </div>
+          )}
         </div>
 
         {hud.vehicleCover && hud.vehicleCover.status !== 'NONE' && !hud.activeVehicle && hud.screen === 'IN_GAME' && (

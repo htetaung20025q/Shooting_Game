@@ -17,7 +17,10 @@ import {
   sampleMainRoadZ,
   sampleRiverCenterX,
 } from '../../engine/map/TerrainHeightfield';
+import { BAGO_EAST_BASES, getBagoEastServerBundle } from '../../../../shared/mapLayout';
 import {
+  BORDER_HIGHWAY_POINTS,
+  BORDER_TRENCH_SEGMENTS,
   CITY_DISTRICT_BRIDGES,
   HIGHLAND_VILLAGE_BRIDGE_ZS,
   sampleHighlandRiverCenterX,
@@ -84,6 +87,16 @@ export const FullScreenTacticalMap: React.FC = () => {
     origPanZ: 0,
   });
 
+  const pinchRef = useRef<{
+    active: boolean;
+    startDist: number;
+    origZoom: number;
+  }>({
+    active: false,
+    startDist: 0,
+    origZoom: 1.25,
+  });
+
   const liveRef = useRef({ hud, zoom, panWorld });
   liveRef.current = { hud, zoom, panWorld };
 
@@ -125,8 +138,18 @@ export const FullScreenTacticalMap: React.FC = () => {
       const w = canvas.width;
       const ht = canvas.height;
       const isOpenWorld = h.mode === 'OPEN_WORLD';
+      const isBagoEast = h.mapId === 'bago_east';
+      const is720Border = h.mapId === 'border_battlefield';
       const is640Arena = h.mapId === 'city_district' || h.mapId === 'highland_village';
-      const worldHalf = isOpenWorld ? OPEN_WORLD_HALF : is640Arena ? 320 : TERRAIN_HALF;
+      const worldHalf = isOpenWorld
+        ? OPEN_WORLD_HALF
+        : isBagoEast
+          ? 1080
+          : is720Border
+            ? 360
+            : is640Arena
+              ? 320
+              : TERRAIN_HALF;
       const scale = (Math.min(w, ht) / (worldHalf * 2)) * zm;
 
       const worldToPx = (wx: number, wz: number): [number, number] => [
@@ -231,6 +254,176 @@ export const FullScreenTacticalMap: React.FC = () => {
           const [lx, lz] = worldToPx(region.center[0], region.center[1]);
           ctx.fillStyle = colMuted;
           ctx.fillText(tCompact(region.name, region.nameMm, lang), lx, lz - 8);
+        }
+      } else if (isBagoEast) {
+        const bago = getBagoEastServerBundle();
+        // 2. Real Eastern Bago Waterways (Bago River, Historic Moat, Lake Pyar Kan, Canals)
+        ctx.fillStyle = colWater;
+        ctx.strokeStyle = colWater;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        for (const wItem of bago.water2d) {
+          if (wItem.pts.length < 2) continue;
+          ctx.beginPath();
+          wItem.pts.forEach(([wx, wz], idx) => {
+            const [sx, sz] = worldToPx(wx, wz);
+            if (idx === 0) ctx.moveTo(sx, sz);
+            else ctx.lineTo(sx, sz);
+          });
+          if (wItem.type === 'poly') {
+            ctx.closePath();
+            ctx.fill();
+          } else {
+            ctx.lineWidth = Math.max(4, (wItem.width ?? 16) * scale);
+            ctx.stroke();
+          }
+        }
+        // 3. Real OSM Road Network & Bridges
+        for (const road of bago.roads2d) {
+          if (road.pts.length < 2) continue;
+          const isArterial =
+            road.hw === 'trunk' ||
+            road.hw === 'primary' ||
+            road.hw === 'secondary' ||
+            road.hw === 'tertiary';
+          ctx.strokeStyle = road.bridge ? colBridge : isArterial ? colText : colBorder;
+          ctx.globalAlpha = road.bridge ? 0.95 : isArterial ? 0.65 : 0.45;
+          ctx.lineWidth = road.bridge
+            ? Math.max(4, 12 * scale)
+            : isArterial
+              ? Math.max(2.2, 9 * scale)
+              : Math.max(1.0, 4 * scale);
+          ctx.beginPath();
+          road.pts.forEach(([wx, wz], idx) => {
+            const [sx, sz] = worldToPx(wx, wz);
+            if (idx === 0) ctx.moveTo(sx, sz);
+            else ctx.lineTo(sx, sz);
+          });
+          ctx.stroke();
+        }
+        ctx.globalAlpha = 1;
+        // 4. Verified Eastern Bago Landmarks
+        ctx.font = '600 10px monospace';
+        ctx.textAlign = 'center';
+        for (const lm of bago.landmarks) {
+          const [lx, lz] = worldToPx(lm.pos[0], lm.pos[2]);
+          ctx.fillStyle = colAccent;
+          ctx.beginPath();
+          ctx.arc(lx, lz, 4.5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = colText;
+          ctx.fillText(tCompact(lm.name, lm.nameMy, lang), lx, lz - 9);
+        }
+
+        // 4B. Large Walled Myanmar Army Compound & Small EAO Outpost Perimeters
+        const colTatmadaw = styles.getPropertyValue('--faction-tatmadaw').trim();
+        const colEao = styles.getPropertyValue('--faction-eao').trim();
+        const tc = BAGO_EAST_BASES.TATMADAW_COMPOUND;
+        const [tcx, tcz] = worldToPx(tc.centerX, tc.centerZ);
+        const tcw = tc.halfX * 2 * scale;
+        const tch = tc.halfZ * 2 * scale;
+        ctx.fillStyle = colTatmadaw;
+        ctx.strokeStyle = colTatmadaw;
+        ctx.lineWidth = 2.2;
+        ctx.globalAlpha = 0.2;
+        ctx.fillRect(tcx - tcw * 0.5, tcz - tch * 0.5, tcw, tch);
+        ctx.globalAlpha = 1;
+        ctx.strokeRect(tcx - tcw * 0.5, tcz - tch * 0.5, tcw, tch);
+        ctx.font = '700 11px monospace';
+        ctx.fillStyle = colTatmadaw;
+        ctx.fillText(
+          tCompact('MYANMAR ARMY COMPOUND (WALLED)', 'မြန်မာစစ်တပ် တပ်ဝင်းကြီး', lang),
+          tcx,
+          tcz - tch * 0.5 - 6
+        );
+
+        const eo = BAGO_EAST_BASES.EAO_OUTPOST;
+        const [eox, eoz] = worldToPx(eo.centerX, eo.centerZ);
+        const eow = eo.halfX * 2 * scale;
+        const eoh = eo.halfZ * 2 * scale;
+        ctx.fillStyle = colEao;
+        ctx.strokeStyle = colEao;
+        ctx.lineWidth = 2.0;
+        ctx.globalAlpha = 0.22;
+        ctx.fillRect(eox - eow * 0.5, eoz - eoh * 0.5, eow, eoh);
+        ctx.globalAlpha = 1;
+        ctx.strokeRect(eox - eow * 0.5, eoz - eoh * 0.5, eow, eoh);
+        ctx.fillStyle = colEao;
+        ctx.fillText(
+          tCompact('EAO OUTPOST (SMALL)', 'EAO တပ်စခန်းငယ်', lang),
+          eox,
+          eoz - eoh * 0.5 - 6
+        );
+
+        // 4C. Live Local Civilians (ဒေသခံပြည်သူများ) & Civilian Cars / Motorcycles
+        const lifeMarkers = gameEngineSingleton.cityLife.getMapMarkers();
+        ctx.fillStyle = colText;
+        for (const m of lifeMarkers) {
+          const [mx, mz] = worldToPx(m.x, m.z);
+          ctx.globalAlpha = m.kind === 'CIVILIAN' ? 0.52 : 0.82;
+          const sz = m.kind === 'CAR' ? 4.2 : m.kind === 'MOTORCYCLE' ? 3.2 : 2.4;
+          ctx.fillRect(mx - sz * 0.5, mz - sz * 0.5, sz, sz);
+        }
+        ctx.globalAlpha = 1;
+        // 5. Required Open Data Attribution Banner (ODbL 1.0 / Copernicus DEM / MIMU)
+        ctx.textAlign = 'left';
+        ctx.font = '10px monospace';
+        ctx.fillStyle = colMuted;
+        ctx.fillText(
+          'GIS DATA: © OpenStreetMap contributors (ODbL) • Copernicus DEM GLO-30 (ESA/Airbus) • MIMU',
+          12,
+          ht - 10
+        );
+      } else if (h.mapId === 'border_battlefield') {
+        // Forest Flank zones
+        ctx.fillStyle = colForest;
+        for (const [fx, fz, rad] of [
+          [-95, -155, 65], [108, -148, 62], [-24, 118, 68], [82, 128, 65],
+        ] as const) {
+          const [rx, rz] = worldToPx(fx, fz);
+          ctx.beginPath();
+          ctx.arc(rx, rz, rad * scale, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        // Continuous Highway Corridor
+        ctx.strokeStyle = colBorder;
+        ctx.lineWidth = Math.max(4, 11 * scale);
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        BORDER_HIGHWAY_POINTS.forEach(([hx, hz], idx) => {
+          const [rx, rz] = worldToPx(hx, hz);
+          if (idx === 0) ctx.moveTo(rx, rz);
+          else ctx.lineTo(rx, rz);
+        });
+        ctx.stroke();
+
+        // Contested Trench Network
+        ctx.strokeStyle = colBridge;
+        ctx.lineWidth = Math.max(2, 3.8 * scale);
+        for (const seg of BORDER_TRENCH_SEGMENTS) {
+          const [ax, az] = worldToPx(seg.ax, seg.az);
+          const [bx, bz] = worldToPx(seg.bx, seg.bz);
+          ctx.beginPath();
+          ctx.moveTo(ax, az);
+          ctx.lineTo(bx, bz);
+          ctx.stroke();
+        }
+
+        // Border Labels
+        const borderLabels: ReadonlyArray<readonly [number, number, string, string]> = [
+          [-245, 24, 'TATMADAW FOB', 'တပ်မတော် စခန်း'],
+          [245, 12, 'EAO OUTPOST', 'EAO စခန်း'],
+          [-28, -96, 'BORDER CHECKPOINT', 'နယ်စပ်စစ်ဆေးရေးဂိတ်'],
+          [0, 8, 'CONTESTED TRENCHES', 'ကတုတ်ကျင်းဆုံ'],
+          [145, -62, 'WEIGH STATION', 'ကုန်တင်ဂိတ်'],
+          [0, 122, 'SOUTH FOREST FLANK', 'တောင်ပိုင်းတောအုပ်'],
+        ];
+        ctx.font = 'bold 11px sans-serif';
+        ctx.textAlign = 'center';
+        for (const [lx, lz, en, mm] of borderLabels) {
+          const [px, pz] = worldToPx(lx, lz);
+          ctx.fillStyle = colText;
+          ctx.fillText(tCompact(en, mm, lang), px, pz);
         }
       } else if (h.mapId === 'city_district') {
         // Urban Avenues & Boulevards
@@ -573,6 +766,32 @@ export const FullScreenTacticalMap: React.FC = () => {
         } else if (ent.type === 'OBJECTIVE') {
           ctx.fillStyle = colAccent;
           ctx.fillRect(ex - 6, ez - 6, 12, 12);
+        } else if (ent.type === 'RECON_ZONE') {
+          ctx.strokeStyle = colAccent;
+          ctx.lineWidth = 2;
+          ctx.setLineDash([5, 4]);
+          ctx.beginPath();
+          ctx.arc(ex, ez, 16, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.fillStyle = colAccent;
+          ctx.font = 'bold 10px monospace';
+          ctx.textAlign = 'center';
+          ctx.fillText(ent.label ?? 'RECON', ex, ez - 19);
+        } else if (ent.type === 'CIVILIAN') {
+          ctx.fillStyle = ent.label === 'SAFE' ? colSuccess : colRoute;
+          ctx.beginPath();
+          ctx.moveTo(ex, ez - 6);
+          ctx.lineTo(ex + 5, ez);
+          ctx.lineTo(ex, ez + 6);
+          ctx.lineTo(ex - 5, ez);
+          ctx.closePath();
+          ctx.fill();
+        } else if (ent.type === 'ZOMBIE') {
+          ctx.fillStyle = ent.label === 'ALPHA' ? colAccent : colHostile;
+          ctx.beginPath();
+          ctx.arc(ex, ez, ent.label === 'ALPHA' ? 7 : 3.8, 0, Math.PI * 2);
+          ctx.fill();
         } else if (ent.type === 'VEHICLE') {
           ctx.fillStyle = colHostile;
           ctx.fillRect(ex - 8, ez - 5, 16, 10);
@@ -647,22 +866,22 @@ export const FullScreenTacticalMap: React.FC = () => {
     };
   };
 
-  const pinchRef = useRef<{
-    active: boolean;
-    startDist: number;
-    origZoom: number;
-  }>({
-    active: false,
-    startDist: 0,
-    origZoom: 1.25,
-  });
+  const activeMapHalf =
+    hud.mode === 'OPEN_WORLD'
+      ? OPEN_WORLD_HALF
+      : hud.mapId === 'bago_east'
+        ? 1080
+        : hud.mapId === 'border_battlefield'
+          ? 360
+          : hud.mapId === 'city_district' || hud.mapId === 'highland_village'
+            ? 320
+            : TERRAIN_HALF;
 
   const handleMouseMove = (e: React.MouseEvent<HTMLCanvasElement>): void => {
     if (!dragStateRef.current.dragging || !canvasRef.current) return;
     const canvas = canvasRef.current;
-    const activeHalf = hud.mode === 'OPEN_WORLD' ? OPEN_WORLD_HALF : TERRAIN_HALF;
-    const maxPan = Math.round(activeHalf * 0.8);
-    const scale = (Math.min(canvas.width, canvas.height) / (activeHalf * 2)) * zoom;
+    const maxPan = Math.round(activeMapHalf * 0.8);
+    const scale = (Math.min(canvas.width, canvas.height) / (activeMapHalf * 2)) * zoom;
     const dxWorld = (e.clientX - dragStateRef.current.startClientX) / scale;
     const dzWorld = (e.clientY - dragStateRef.current.startClientY) / scale;
     setPanWorld({
@@ -711,9 +930,8 @@ export const FullScreenTacticalMap: React.FC = () => {
     }
     if (e.touches.length === 1 && dragStateRef.current.dragging && canvasRef.current) {
       const canvas = canvasRef.current;
-      const activeHalf = hud.mode === 'OPEN_WORLD' ? OPEN_WORLD_HALF : TERRAIN_HALF;
-      const maxPan = Math.round(activeHalf * 0.8);
-      const scale = (Math.min(canvas.width, canvas.height) / (activeHalf * 2)) * zoom;
+      const maxPan = Math.round(activeMapHalf * 0.8);
+      const scale = (Math.min(canvas.width, canvas.height) / (activeMapHalf * 2)) * zoom;
       const dxWorld = (e.touches[0].clientX - dragStateRef.current.startClientX) / scale;
       const dzWorld = (e.touches[0].clientY - dragStateRef.current.startClientY) / scale;
       setPanWorld({

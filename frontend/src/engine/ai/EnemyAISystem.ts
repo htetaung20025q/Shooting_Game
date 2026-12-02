@@ -12,11 +12,83 @@ import type {
   SquadRoleMemberStatus,
 } from '../../contracts/game.contracts';
 import { OperatorRigVisual } from '../combat/OperatorRigVisual';
+import { sampleMapWalkableHeight } from '../../../../shared/terrainMath';
+import { getBagoEastServerBundle } from '../../../../shared/mapLayout';
+import type { MultiplayerMapId } from '../../../../shared/multiplayerTypes';
 import {
   LANDMARKS,
   sampleRiverCenterX,
   sampleWalkableSurfaceHeight,
 } from '../map/TerrainHeightfield';
+
+function sampleAiGroundHeight(mapDef: TacticalMapDefinition, x: number, z: number): number {
+  const id = mapDef.id;
+  if (
+    id === 'bago_east' ||
+    id === 'border_battlefield' ||
+    id === 'city_district' ||
+    id === 'highland_village' ||
+    id === 'sector_zero'
+  ) {
+    return sampleMapWalkableHeight(id as MultiplayerMapId, x, z);
+  }
+  return sampleWalkableSurfaceHeight(x, z);
+}
+
+function getAiBounds(mapDef: TacticalMapDefinition): {
+  readonly minX: number;
+  readonly maxX: number;
+  readonly minZ: number;
+  readonly maxZ: number;
+} {
+  if (mapDef.id === 'sector_zero') {
+    return { minX: -135, maxX: 135, minZ: -118, maxZ: 135 };
+  }
+  const hx = Math.max(120, (mapDef.boundsHalfX ?? mapDef.boundsHalfExtent) - 14);
+  const hz = Math.max(120, (mapDef.boundsHalfZ ?? mapDef.boundsHalfExtent) - 14);
+  return { minX: -hx, maxX: hx, minZ: -hz, maxZ: hz };
+}
+
+let cachedBagoStreetNodes: ReadonlyArray<readonly [number, number]> | null = null;
+
+function getBagoStreetNodes(): ReadonlyArray<readonly [number, number]> {
+  if (cachedBagoStreetNodes) return cachedBagoStreetNodes;
+  const bundle = getBagoEastServerBundle();
+  const nodes: Array<readonly [number, number]> = [];
+  for (const r of bundle.roads2d) {
+    for (let i = 0; i < r.pts.length; i += 2) {
+      nodes.push(r.pts[i]);
+    }
+  }
+  cachedBagoStreetNodes = nodes;
+  return nodes;
+}
+
+function pickBestStreetStep(
+  bx: number,
+  bz: number,
+  gx: number,
+  gz: number
+): readonly [number, number] | null {
+  const nodes = getBagoStreetNodes();
+  const distGoal = Math.hypot(gx - bx, gz - bz);
+  if (distGoal < 24) return null;
+  let best: readonly [number, number] | null = null;
+  let bestScore = Infinity;
+  for (let i = 0; i < nodes.length; i++) {
+    const [nx, nz] = nodes[i];
+    const dBot = Math.hypot(nx - bx, nz - bz);
+    if (dBot < 10 || dBot > 62) continue;
+    const dGoal = Math.hypot(gx - nx, gz - nz);
+    if (dGoal >= distGoal - 4) continue;
+    const score = dGoal + dBot * 0.45;
+    if (score < bestScore) {
+      bestScore = score;
+      best = nodes[i];
+    }
+  }
+  return best;
+}
 
 export type AIState = 'PATROL' | 'INVESTIGATE' | 'SEEK_COVER' | 'ATTACK' | 'RELOAD' | 'DEAD';
 
@@ -50,6 +122,10 @@ export interface EnemyBot {
   marchInTimer: number;
   perceptionTimer: number;
   cachedTarget: PerceivedTarget | null;
+  avoidSide: 1 | -1;
+  avoidTimer: number;
+  stuckTimer: number;
+  readonly lastProgressPos: THREE.Vector3;
   kills: number;
   deaths: number;
 }
@@ -242,10 +318,19 @@ export class EnemyAISystem {
       const col = (localIdx % colsPerRow) - 2;
       const rank = Math.floor(localIdx / colsPerRow);
       // Spawn EVERY soldier cleanly at their own Faction Respawn Base in compact wave formation
+      const bounds = getAiBounds(mapDef);
       const offsetBack = faction === 'TATMADAW' ? rank * 2.4 : -rank * 2.4;
-      const rawX = THREE.MathUtils.clamp(sp.pos[0] + offsetBack + ((localIdx % 3) - 1) * 1.2, -135, 135);
-      const rawZ = THREE.MathUtils.clamp(sp.pos[2] + col * 2.4 + (rank % 2) * 0.8, -118, 135);
-      const groundY = sampleWalkableSurfaceHeight(rawX, rawZ);
+      const rawX = THREE.MathUtils.clamp(
+        sp.pos[0] + offsetBack + ((localIdx % 3) - 1) * 1.2,
+        bounds.minX,
+        bounds.maxX
+      );
+      const rawZ = THREE.MathUtils.clamp(
+        sp.pos[2] + col * 2.4 + (rank % 2) * 0.8,
+        bounds.minZ,
+        bounds.maxZ
+      );
+      const groundY = sampleAiGroundHeight(mapDef, rawX, rawZ);
       const startPos = new THREE.Vector3(rawX, groundY, rawZ);
 
       rig.root.position.copy(startPos);
@@ -297,6 +382,10 @@ export class EnemyAISystem {
         marchInTimer: isLargeScaleBattle ? 2.5 + (rank % 2) * 0.6 : 0,
         perceptionTimer: (i % 12) * 0.03,
         cachedTarget: null,
+        avoidSide: i % 2 === 0 ? 1 : -1,
+        avoidTimer: 0,
+        stuckTimer: 0,
+        lastProgressPos: startPos.clone(),
         kills: 0,
         deaths: 0,
       });
@@ -504,9 +593,10 @@ export class EnemyAISystem {
     const sp = spawns[Math.floor(Math.random() * spawns.length)] ?? mapDef.spawns[0];
     const jitterX = (Math.random() - 0.5) * 6.0;
     const jitterZ = (Math.random() - 0.5) * 6.0;
-    const rx = THREE.MathUtils.clamp(sp.pos[0] + jitterX, -135, 135);
-    const rz = THREE.MathUtils.clamp(sp.pos[2] + jitterZ, -118, 135);
-    const ry = sampleWalkableSurfaceHeight(rx, rz);
+    const bounds = getAiBounds(mapDef);
+    const rx = THREE.MathUtils.clamp(sp.pos[0] + jitterX, bounds.minX, bounds.maxX);
+    const rz = THREE.MathUtils.clamp(sp.pos[2] + jitterZ, bounds.minZ, bounds.maxZ);
+    const ry = sampleAiGroundHeight(mapDef, rx, rz);
 
     bot.pos.set(rx, ry, rz);
     bot.yaw = sp.yaw;
@@ -517,6 +607,9 @@ export class EnemyAISystem {
     bot.investigateTarget = null;
     bot.coverTarget = null;
     bot.cachedTarget = null;
+    bot.avoidTimer = 0;
+    bot.stuckTimer = 0;
+    bot.lastProgressPos.copy(bot.pos);
     bot.burstRemaining = 0;
     bot.reloadTimer = 0;
     bot.fireCooldown = 1.0 + Math.random() * 0.9;
@@ -644,12 +737,12 @@ export class EnemyAISystem {
             }
           }
           if (nearestHostile && nearestDistSq < 185 * 185) {
-            moveSpeed = this.steerToward(bot, nearestHostile.pos, 3.25, dt, physics);
+            moveSpeed = this.steerToward(bot, nearestHostile.pos, 3.25, dt, physics, mapDef);
             break;
           }
           const wp = bot.route.waypoints[bot.waypointIdx];
           const wpVec = new THREE.Vector3(wp[0], wp[1], wp[2]);
-          moveSpeed = this.steerToward(bot, wpVec, 3.1, dt, physics);
+          moveSpeed = this.steerToward(bot, wpVec, 3.1, dt, physics, mapDef);
           if (Math.hypot(bot.pos.x - wpVec.x, bot.pos.z - wpVec.z) < 1.8) {
             bot.waypointIdx = (bot.waypointIdx + 1) % bot.route.waypoints.length;
           }
@@ -667,7 +760,7 @@ export class EnemyAISystem {
             bot.state = 'PATROL';
             break;
           }
-          moveSpeed = this.steerToward(bot, bot.investigateTarget, 3.45, dt, physics);
+          moveSpeed = this.steerToward(bot, bot.investigateTarget, 3.45, dt, physics, mapDef);
           if (
             Math.hypot(bot.pos.x - bot.investigateTarget.x, bot.pos.z - bot.investigateTarget.z) <
             2.2
@@ -683,7 +776,7 @@ export class EnemyAISystem {
             bot.state = 'ATTACK';
             break;
           }
-          moveSpeed = this.steerToward(bot, bot.coverTarget, 4.2, dt, physics);
+          moveSpeed = this.steerToward(bot, bot.coverTarget, 4.2, dt, physics, mapDef);
           if (Math.hypot(bot.pos.x - bot.coverTarget.x, bot.pos.z - bot.coverTarget.z) < 1.5) {
             bot.crouched = bot.coverCrouch;
             if (bot.ammoInMag < 10) {
@@ -726,7 +819,7 @@ export class EnemyAISystem {
           bot.yaw = lerpAngle(bot.yaw, desiredYaw, Math.min(1, dt * 8.5));
 
           if (target.distance > 28) {
-            moveSpeed = this.steerToward(bot, bot.investigateTarget, 2.75, dt, physics);
+            moveSpeed = this.steerToward(bot, bot.investigateTarget, 2.75, dt, physics, mapDef);
           } else if (target.distance > 9.0 && bot.hp < 75) {
             bot.crouched = true;
           } else if (target.distance >= 8.0 && target.distance <= 36.0) {
@@ -739,7 +832,7 @@ export class EnemyAISystem {
               bot.pos.y,
               bot.pos.z + (dx / len) * strafeSign * 3.0
             );
-            moveSpeed = this.steerToward(bot, strafeGoal, 2.15, dt, physics);
+            moveSpeed = this.steerToward(bot, strafeGoal, 2.15, dt, physics, mapDef);
           } else {
             bot.crouched = false;
           }
@@ -813,7 +906,7 @@ export class EnemyAISystem {
         }
       }
 
-      const targetGroundY = sampleWalkableSurfaceHeight(bot.pos.x, bot.pos.z);
+      const targetGroundY = sampleAiGroundHeight(mapDef, bot.pos.x, bot.pos.z);
       bot.pos.y = THREE.MathUtils.damp(bot.pos.y, targetGroundY, 18.0, dt);
 
       const distToPlayerSq = bot.pos.distanceToSquared(playerEyePos);
@@ -836,25 +929,43 @@ export class EnemyAISystem {
     target: THREE.Vector3,
     speed: number,
     dt: number,
-    physics: PhysicsWorld
+    physics: PhysicsWorld,
+    mapDef: TacticalMapDefinition
   ): number {
     let goalX = target.x;
     let goalZ = target.z;
 
-    const riverAtBot = sampleRiverCenterX(bot.pos.z);
-    const riverAtTarget = sampleRiverCenterX(goalZ);
-    const botSide = bot.pos.x - riverAtBot;
-    const targetSide = goalX - riverAtTarget;
-    if (botSide * targetSide < -12) {
-      const northDist = Math.abs(bot.pos.z - LANDMARKS.NORTH_BRIDGE_Z);
-      const southDist = Math.abs(bot.pos.z - LANDMARKS.SOUTH_BRIDGE_Z);
-      const bridgeZ = northDist < southDist ? LANDMARKS.NORTH_BRIDGE_Z : LANDMARKS.SOUTH_BRIDGE_Z;
-      if (
-        Math.abs(bot.pos.z - bridgeZ) > 2.4 ||
-        Math.abs(bot.pos.x - sampleRiverCenterX(bridgeZ)) > 8.5
-      ) {
-        goalX = sampleRiverCenterX(bridgeZ);
-        goalZ = bridgeZ;
+    if (mapDef.id === 'sector_zero') {
+      const riverAtBot = sampleRiverCenterX(bot.pos.z);
+      const riverAtTarget = sampleRiverCenterX(goalZ);
+      const botSide = bot.pos.x - riverAtBot;
+      const targetSide = goalX - riverAtTarget;
+      if (botSide * targetSide < -12) {
+        const northDist = Math.abs(bot.pos.z - LANDMARKS.NORTH_BRIDGE_Z);
+        const southDist = Math.abs(bot.pos.z - LANDMARKS.SOUTH_BRIDGE_Z);
+        const bridgeZ = northDist < southDist ? LANDMARKS.NORTH_BRIDGE_Z : LANDMARKS.SOUTH_BRIDGE_Z;
+        if (
+          Math.abs(bot.pos.z - bridgeZ) > 2.4 ||
+          Math.abs(bot.pos.x - sampleRiverCenterX(bridgeZ)) > 8.5
+        ) {
+          goalX = sampleRiverCenterX(bridgeZ);
+          goalZ = bridgeZ;
+        }
+      }
+    } else if (mapDef.id === 'bago_east' && bot.avoidTimer <= 0) {
+      // Guide urban squads along real Eastern Bago OSM road intersections when navigating long distances
+      const directDist = Math.hypot(goalX - bot.pos.x, goalZ - bot.pos.z);
+      if (directDist > 36) {
+        const directDir = new THREE.Vector3(goalX - bot.pos.x, 0, goalZ - bot.pos.z).normalize();
+        const lookOrigin = new THREE.Vector3(bot.pos.x, bot.pos.y + 1.0, bot.pos.z);
+        const blockedAhead = physics.castWorldRay(lookOrigin, directDir, 14.0);
+        if (blockedAhead !== null && blockedAhead.normal.y < 0.55) {
+          const streetPt = pickBestStreetStep(bot.pos.x, bot.pos.z, goalX, goalZ);
+          if (streetPt) {
+            goalX = streetPt[0];
+            goalZ = streetPt[1];
+          }
+        }
       }
     }
 
@@ -863,21 +974,119 @@ export class EnemyAISystem {
     if (dist < 0.08) return 0;
     toTarget.divideScalar(dist);
 
-    const desiredYaw = Math.atan2(-toTarget.x, -toTarget.z);
-    bot.yaw = lerpAngle(bot.yaw, desiredYaw, Math.min(1, dt * 8.0));
+    bot.avoidTimer = Math.max(0, bot.avoidTimer - dt);
 
-    const probeOrigin = new THREE.Vector3(bot.pos.x, bot.pos.y + 1.05, bot.pos.z);
-    let moveDir = toTarget;
-    const hit = physics.castWorldRay(probeOrigin, moveDir, 1.05);
-    if (hit !== null && hit.normal.y < 0.55) {
-      moveDir = new THREE.Vector3(-toTarget.z, 0, toTarget.x);
-      const sideHit = physics.castWorldRay(probeOrigin, moveDir, 1.05);
-      if (sideHit !== null && sideHit.normal.y < 0.55) {
-        moveDir.negate();
+    // Stuck detector: if bot moved < 0.45m over 0.85s, flip persistent avoid side and break free
+    bot.stuckTimer += dt;
+    if (bot.stuckTimer >= 0.85) {
+      const movedSq =
+        (bot.pos.x - bot.lastProgressPos.x) * (bot.pos.x - bot.lastProgressPos.x) +
+        (bot.pos.z - bot.lastProgressPos.z) * (bot.pos.z - bot.lastProgressPos.z);
+      if (movedSq < 0.45 * 0.45) {
+        bot.avoidSide = bot.avoidSide === 1 ? -1 : 1;
+        bot.avoidTimer = 1.9;
+      }
+      bot.lastProgressPos.copy(bot.pos);
+      bot.stuckTimer = 0;
+    }
+
+    const probeOrigin = new THREE.Vector3(bot.pos.x, bot.pos.y + 0.98, bot.pos.z);
+    const probeDist = 2.35;
+    const rotateY = (v: THREE.Vector3, ang: number): THREE.Vector3 => {
+      const c = Math.cos(ang);
+      const s = Math.sin(ang);
+      return new THREE.Vector3(v.x * c - v.z * s, 0, v.x * s + v.z * c);
+    };
+
+    const fwdHit = physics.castWorldRay(probeOrigin, toTarget, probeDist);
+    let moveDir = toTarget.clone();
+
+    if (fwdHit !== null && fwdHit.normal.y < 0.55) {
+      // Compute wall-sliding tangent perpendicular to hit surface normal
+      const nx = fwdHit.normal.x;
+      const nz = fwdHit.normal.z;
+      const nLen = Math.hypot(nx, nz);
+      const tA = nLen > 0.01 ? new THREE.Vector3(-nz / nLen, 0, nx / nLen) : rotateY(toTarget, Math.PI * 0.5);
+      const tB = tA.clone().negate();
+
+      // Choose preferred tangent aligned with persistent avoidSide (or clearer side when avoidTimer expired)
+      const hitA = physics.castWorldRay(probeOrigin, tA, probeDist);
+      const hitB = physics.castWorldRay(probeOrigin, tB, probeDist);
+      const clearA = hitA === null || hitA.normal.y >= 0.55;
+      const clearB = hitB === null || hitB.normal.y >= 0.55;
+
+      if (bot.avoidTimer <= 0) {
+        const dotA = tA.dot(toTarget);
+        const dotB = tB.dot(toTarget);
+        if (clearA && !clearB) bot.avoidSide = 1;
+        else if (clearB && !clearA) bot.avoidSide = -1;
+        else bot.avoidSide = dotA >= dotB ? 1 : -1;
+        bot.avoidTimer = 1.45;
+      }
+
+      moveDir = bot.avoidSide === 1 ? (clearA ? tA : clearB ? tB : tA) : (clearB ? tB : clearA ? tA : tB);
+
+      // Maintain clean 0.75m standoff from building facade so soldier never rubs against the wall
+      if (fwdHit.distance < 0.85 && nLen > 0.01) {
+        moveDir.x += (nx / nLen) * 0.45;
+        moveDir.z += (nz / nLen) * 0.45;
+        moveDir.normalize();
+      }
+    } else if (bot.avoidTimer > 0) {
+      // While clearing a corner, check angled whiskers (±32 deg) so bot doesn't clip corner edges
+      const sideAngle = bot.avoidSide * 0.52;
+      const angled = rotateY(toTarget, sideAngle);
+      const angHit = physics.castWorldRay(probeOrigin, angled, 1.8);
+      if (angHit === null || angHit.normal.y >= 0.55) {
+        moveDir = toTarget.clone().lerp(angled, 0.35).normalize();
+      }
+    } else {
+      // Subtle whisker deflection on narrow alleys so soldiers stay centered between walls
+      const leftW = rotateY(toTarget, 0.48);
+      const rightW = rotateY(toTarget, -0.48);
+      const lHit = physics.castWorldRay(probeOrigin, leftW, 1.35);
+      const rHit = physics.castWorldRay(probeOrigin, rightW, 1.35);
+      if (lHit !== null && lHit.normal.y < 0.55 && (rHit === null || rHit.normal.y >= 0.55)) {
+        moveDir.lerp(rightW, 0.45).normalize();
+      } else if (rHit !== null && rHit.normal.y < 0.55 && (lHit === null || lHit.normal.y >= 0.55)) {
+        moveDir.lerp(leftW, 0.45).normalize();
       }
     }
 
-    bot.pos.addScaledVector(moveDir, speed * dt);
+    const stepDist = speed * dt;
+    // Hard Pre-Step Rapier Wall Guard: NEVER walk into or penetrate a solid wall!
+    const stepGuard = physics.castWorldRay(probeOrigin, moveDir, stepDist + 0.58);
+    if (stepGuard !== null && stepGuard.normal.y < 0.55) {
+      // Try opposite wall tangent or bounce cleanly back along surface normal
+      const altDir = moveDir.clone().negate();
+      const altGuard = physics.castWorldRay(probeOrigin, altDir, stepDist + 0.58);
+      if (altGuard === null || altGuard.normal.y >= 0.55) {
+        moveDir = altDir;
+        bot.avoidSide = bot.avoidSide === 1 ? -1 : 1;
+        bot.avoidTimer = 1.6;
+      } else {
+        const escDir = new THREE.Vector3(stepGuard.normal.x, 0, stepGuard.normal.z);
+        if (escDir.lengthSq() > 0.001) {
+          escDir.normalize();
+          const escGuard = physics.castWorldRay(probeOrigin, escDir, stepDist + 0.5);
+          if (escGuard === null || escGuard.normal.y >= 0.55) {
+            moveDir = escDir;
+          } else {
+            return 0; // Fully boxed in: halt cleanly instead of clipping into wall
+          }
+        } else {
+          return 0;
+        }
+      }
+    }
+
+    const desiredYaw = Math.atan2(-moveDir.x, -moveDir.z);
+    bot.yaw = lerpAngle(bot.yaw, desiredYaw, Math.min(1, dt * 8.5));
+
+    bot.pos.addScaledVector(moveDir, stepDist);
+    const bounds = getAiBounds(mapDef);
+    bot.pos.x = THREE.MathUtils.clamp(bot.pos.x, bounds.minX, bounds.maxX);
+    bot.pos.z = THREE.MathUtils.clamp(bot.pos.z, bounds.minZ, bounds.maxZ);
     return speed;
   }
 

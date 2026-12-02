@@ -42,10 +42,15 @@ import {
   TERRAIN_SIZE,
 } from '../map/TerrainHeightfield';
 import type { MultiplayerMapId } from '../../../../shared/multiplayerTypes';
+import { isGisCityMap } from '../../../../shared/gisMapRegistry';
+import type { GisCityMapStreamer, GisStreamingStats } from '../map/GisCityMapStreamer';
 import {
   getMapSegments,
   getMapSize,
   isCityAsphaltRoad,
+  sampleBorderBattlefieldTerrainHeight,
+  sampleBorderHighwayDistance,
+  sampleBorderTrenchProfile,
   sampleCityDistrictTerrainHeight,
   sampleHighlandRiverCenterX,
   sampleHighlandVillageTerrainHeight,
@@ -131,6 +136,7 @@ export class MapRenderer {
   private readonly windTimeUniform = { value: 0 };
   private skyDome: THREE.Mesh | null = null;
   private foliageGroup: THREE.Group | null = null;
+  private foliageCullChunks: THREE.InstancedMesh[] = [];
 
   private readonly decalMeshes: THREE.Mesh[] = [];
   private decalCursor = 0;
@@ -163,6 +169,7 @@ export class MapRenderer {
   private activeScene: THREE.Scene | null = null;
   private isOpenWorldMap = false;
   private activeMapId: string = 'sector_zero';
+  private gisCityStreamer: GisCityMapStreamer | null = null;
   private explosionFlash!: THREE.PointLight;
   private rocketLight!: THREE.PointLight;
   private explosionFlashAge = 99;
@@ -316,27 +323,30 @@ export class MapRenderer {
     this.activeScene = scene;
     this.activeMapId = mapDef.id;
     this.isOpenWorldMap = mapDef.id === 'bago_open_world';
+    const isGisCity = isGisCityMap(mapDef.id);
     const isLargeArena = mapDef.boundsHalfExtent > 250;
     scene.add(this.root);
 
     // 1. Natural Myanmar Highland Sky Dome & Humid Rainforest Atmospheric Fog
-    this.skyDome = createAtmosphericSkyDome(this.isOpenWorldMap ? 960 : isLargeArena ? 760 : 520);
+    this.skyDome = createAtmosphericSkyDome(
+      isGisCity ? 1680 : this.isOpenWorldMap ? 960 : isLargeArena ? 760 : 520
+    );
     this.root.add(this.skyDome);
-    scene.background = new THREE.Color(0x6d8e9c);
+    scene.background = new THREE.Color(isGisCity ? 0x8fb3c9 : 0x6d8e9c);
     scene.fog = new THREE.FogExp2(
-      0x9fb8aa,
-      this.isOpenWorldMap ? 0.0018 : isLargeArena ? 0.0024 : 0.0042
+      isGisCity ? 0xc2d5df : 0x9fb8aa,
+      isGisCity ? 0.00048 : this.isOpenWorldMap ? 0.0018 : isLargeArena ? 0.0024 : 0.0042
     );
 
     // 2. Physically-Accurate Tropical Sunlight + Emerald Canopy Sky/Ground Bounce
     this.hemiLight = new THREE.HemisphereLight(
-      0xc4dce8,
-      0x2a3b22,
-      this.quality.fastShaders ? 1.38 : 1.06
+      isGisCity ? 0xd4e8f7 : 0xc4dce8,
+      isGisCity ? 0x4b4636 : 0x2a3b22,
+      this.quality.fastShaders ? 1.38 : isGisCity ? 1.18 : 1.06
     );
     this.root.add(this.hemiLight);
 
-    this.sunLight = new THREE.DirectionalLight(0xffeed0, 2.85);
+    this.sunLight = new THREE.DirectionalLight(isGisCity ? 0xffe4b8 : 0xffeed0, isGisCity ? 3.1 : 2.85);
     this.sunLight.position.set(82, 96, -74);
     this.sunLight.castShadow = this.quality.shadowsEnabled;
     this.sunLight.shadow.mapSize.set(this.quality.shadowMapSize, this.quality.shadowMapSize);
@@ -351,31 +361,53 @@ export class MapRenderer {
     this.sunLight.shadow.normalBias = 0.024;
     this.root.add(this.sunLight, this.sunLight.target);
 
+    // Subtle sky-tinted ambient bounce fill softens flat shadow undersides without extra directional passes
+    const ambientBounce = new THREE.AmbientLight(0xaec4d4, 0.24);
+    this.root.add(ambientBounce);
+
     this.explosionFlash = new THREE.PointLight(0xff6b1a, 0, 28, 1.4);
     this.rocketLight = new THREE.PointLight(0xff7b1c, 0, 14, 1.8);
     this.root.add(this.explosionFlash, this.rocketLight);
 
-    // 3. Continuous Multi-Biome World-Space PBR Terrain (360m Sector Zero, 640m City/Village, or 1080m Open-World)
+    // 3. Continuous Multi-Biome World-Space PBR Terrain (skipped for manifest-streamed GIS cities whose chunks provide DEM terrain + water)
     const compiledTerrain =
       sharedTerrain ??
       (this.isOpenWorldMap
         ? buildOpenWorldCompiledTerrain()
-        : mapDef.id === 'city_district' || mapDef.id === 'highland_village'
-          ? buildCompiledMapTerrain(mapDef.id)
+        : mapDef.id === 'border_battlefield' ||
+            mapDef.id === 'city_district' ||
+            mapDef.id === 'highland_village' ||
+            isGisCity
+          ? buildCompiledMapTerrain(mapDef.id as MultiplayerMapId)
           : buildCompiledTerrain());
-    const terrainMat = this.assets.createTiledMaterial('forest_floor', 1, 1).clone();
-    terrainMat.vertexColors = true;
-    terrainMat.roughness = 0.9;
-    terrainMat.metalness = 0.02;
-    terrainMat.normalScale.set(1.45, 1.45);
-    this.terrainFastModeUniform.value = this.quality.fastShaders ? 1.0 : 0.0;
-    enhanceRealisticTerrainMaterial(terrainMat, RIVER_WATER_Y, this.terrainFastModeUniform);
-    const terrainMesh = new THREE.Mesh(compiledTerrain.geometry, terrainMat);
-    terrainMesh.receiveShadow = true;
-    terrainMesh.castShadow = false;
-    terrainMesh.matrixAutoUpdate = false;
-    terrainMesh.updateMatrix();
-    this.root.add(terrainMesh);
+    if (!isGisCity) {
+      const terrainMat = this.assets.createTiledMaterial('forest_floor', 1, 1).clone();
+      terrainMat.vertexColors = true;
+      terrainMat.roughness = 0.9;
+      terrainMat.metalness = 0.02;
+      terrainMat.normalScale.set(1.45, 1.45);
+      this.terrainFastModeUniform.value = this.quality.fastShaders ? 1.0 : 0.0;
+      enhanceRealisticTerrainMaterial(terrainMat, RIVER_WATER_Y, this.terrainFastModeUniform);
+      if (compiledTerrain.chunks && compiledTerrain.chunks.length > 0) {
+        for (const chunk of compiledTerrain.chunks) {
+          const chunkMesh = new THREE.Mesh(chunk.geometry, terrainMat);
+          chunkMesh.name = chunk.id;
+          chunkMesh.receiveShadow = true;
+          chunkMesh.castShadow = false;
+          chunkMesh.frustumCulled = true;
+          chunkMesh.matrixAutoUpdate = false;
+          chunkMesh.updateMatrix();
+          this.root.add(chunkMesh);
+        }
+      } else {
+        const terrainMesh = new THREE.Mesh(compiledTerrain.geometry, terrainMat);
+        terrainMesh.receiveShadow = true;
+        terrainMesh.castShadow = false;
+        terrainMesh.matrixAutoUpdate = false;
+        terrainMesh.updateMatrix();
+        this.root.add(terrainMesh);
+      }
+    }
 
     // 4. Flowing Reflective Waterways (Open-World River, City Canal, Highland Stream, or Sector Zero River)
     if (this.isOpenWorldMap) {
@@ -385,7 +417,7 @@ export class MapRenderer {
       this.buildCityCanalWater(compiledTerrain);
     } else if (mapDef.id === 'highland_village') {
       this.buildHighlandRiver(compiledTerrain);
-    } else {
+    } else if (mapDef.id === 'sector_zero') {
       this.buildRiverAndWaterfall(compiledTerrain);
     }
 
@@ -487,14 +519,14 @@ export class MapRenderer {
       this.root.add(mesh);
     }
 
-    // 8. High-Detail 3D GLB Buildings, Bridges, Vehicles & Props with Recognizable Silhouette LOD1
+    // 8. High-Detail 3D GLB Buildings, Bridges, Vehicles & Props with Shaped Silhouette LODs & Clutter Culling
     for (const prop of mapDef.props) {
       const lod = new THREE.LOD();
       const hiDetail = this.assets.cloneModel(prop.modelPath);
       applyPropArchitecturalVariation(hiDetail, prop.id, prop.modelPath);
       lod.addLevel(hiDetail, 0);
 
-      // Keep iconic hero bridges always rendered at full architectural detail; give other props a shaped LOD1 silhouette (never a raw box!)
+      // Keep iconic hero bridges always rendered at full architectural detail; give other props a shaped LOD1 silhouette
       if (!prop.modelPath.includes('wooden_bridge')) {
         const lowGroup = buildPropSilhouetteLod(prop);
         lod.addLevel(lowGroup, this.quality.lodFarMeters);
@@ -541,10 +573,16 @@ export class MapRenderer {
       });
     }
 
-    // 9. GPU InstancedMesh Dense Tropical Ecosystem (per map biome)
-    if (this.isOpenWorldMap) {
+    // 9. GPU InstancedMesh Dense Tropical Ecosystem (per map biome; skipped on real-world GIS city maps)
+    if (isGisCity) {
+      // Real GIS city chunks & landmarks are streamed via attachGisCityStreamer()
+    } else if (this.isOpenWorldMap) {
       this.rebuildOpenWorldInstancedFoliage();
-    } else if (this.activeMapId === 'city_district' || this.activeMapId === 'highland_village') {
+    } else if (
+      this.activeMapId === 'border_battlefield' ||
+      this.activeMapId === 'city_district' ||
+      this.activeMapId === 'highland_village'
+    ) {
       this.rebuildMultiArenaFoliage(this.activeMapId);
     } else {
       this.rebuildInstancedRainforestFoliage();
@@ -1297,13 +1335,23 @@ export class MapRenderer {
   }
 
   private disposeFoliageGroup(): void {
+    this.foliageCullChunks = [];
     if (!this.foliageGroup) return;
     this.root.remove(this.foliageGroup);
+    const disposedGeos = new Set<THREE.BufferGeometry>();
+    const disposedMats = new Set<THREE.Material>();
     this.foliageGroup.traverse((o) => {
       if (o instanceof THREE.Mesh) {
-        o.geometry.dispose();
+        if (!disposedGeos.has(o.geometry)) {
+          disposedGeos.add(o.geometry);
+          o.geometry.dispose();
+        }
         const mats = Array.isArray(o.material) ? o.material : [o.material];
         for (const m of mats) {
+          if (disposedMats.has(m)) continue;
+          disposedMats.add(m);
+          // Never dispose shared cached materials/textures owned by AssetRegistry!
+          if (m.userData?.sharedCached === true) continue;
           if (m instanceof THREE.MeshStandardMaterial) {
             m.map?.dispose();
             m.normalMap?.dispose();
@@ -1315,6 +1363,74 @@ export class MapRenderer {
       }
     });
     this.foliageGroup = null;
+  }
+
+  /**
+   * Splits an instanced vegetation layer into spatial grid chunks so frustum culling
+   * and distance culling never draw or skip an entire map in one monolithic batch.
+   */
+  private appendChunkedInstancedLayer(
+    parent: THREE.Group,
+    geometry: THREE.BufferGeometry,
+    material: THREE.Material,
+    matrices: readonly THREE.Matrix4[],
+    colors: readonly THREE.Color[] | null,
+    chunkSizeMeters: number,
+    maxCullDistMeters: number,
+    options: { castShadow?: boolean; receiveShadow?: boolean } = {}
+  ): void {
+    if (matrices.length === 0) return;
+    const buckets = new Map<
+      string,
+      { cxSum: number; czSum: number; items: number[] }
+    >();
+    for (let i = 0; i < matrices.length; i++) {
+      const m = matrices[i].elements;
+      const px = m[12];
+      const pz = m[14];
+      const gx = Math.floor(px / chunkSizeMeters);
+      const gz = Math.floor(pz / chunkSizeMeters);
+      const key = `${gx}:${gz}`;
+      let bucket = buckets.get(key);
+      if (!bucket) {
+        bucket = { cxSum: 0, czSum: 0, items: [] };
+        buckets.set(key, bucket);
+      }
+      bucket.cxSum += px;
+      bucket.czSum += pz;
+      bucket.items.push(i);
+    }
+
+    const cullDistSq = maxCullDistMeters * maxCullDistMeters;
+    const castShadow = options.castShadow === true;
+    const receiveShadow = options.receiveShadow !== false;
+
+    for (const bucket of buckets.values()) {
+      const inst = new THREE.InstancedMesh(geometry, material, bucket.items.length);
+      inst.castShadow = castShadow;
+      inst.userData.castsShadow = castShadow;
+      inst.receiveShadow = receiveShadow;
+      inst.matrixAutoUpdate = false;
+      inst.frustumCulled = true;
+
+      for (let k = 0; k < bucket.items.length; k++) {
+        const idx = bucket.items[k];
+        inst.setMatrixAt(k, matrices[idx]);
+        if (colors) {
+          inst.setColorAt(k, colors[idx]);
+        }
+      }
+      inst.count = bucket.items.length;
+      inst.instanceMatrix.needsUpdate = true;
+      if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
+      inst.updateMatrix();
+      inst.computeBoundingSphere();
+      inst.userData.maxCullDistSq = cullDistSq;
+      inst.userData.chunkCenterX = bucket.cxSum / bucket.items.length;
+      inst.userData.chunkCenterZ = bucket.czSum / bucket.items.length;
+      parent.add(inst);
+      this.foliageCullChunks.push(inst);
+    }
   }
 
   private rebuildInstancedRainforestFoliage(): void {
@@ -1527,21 +1643,18 @@ export class MapRenderer {
     shrubInst.updateMatrix();
     group.add(shrubInst);
 
-    // 6. Natural Fine-Blade Tropical Meadow & Rainforest Grass Carpet (Single Draw Call)
+    // 6. Natural Fine-Blade Tropical Meadow & Rainforest Grass Carpet (Spatial Chunked + Distance Culled)
     const grassCount = Math.round(3400 * density);
     const grassGeo = buildLushGrassClumpGeometry(13, 0.54, 0.48, 0.026);
     const grassMat = createLushGrassMaterial(0xffffff, 0.68, 0.135, this.windTimeUniform);
-    const grassInst = new THREE.InstancedMesh(grassGeo, grassMat, grassCount);
-    grassInst.castShadow = false;
-    grassInst.receiveShadow = true;
-    grassInst.matrixAutoUpdate = false;
+    const grassMats: THREE.Matrix4[] = [];
+    const grassCols: THREE.Color[] = [];
 
     const southBrgX = sampleRiverCenterX(LANDMARKS.SOUTH_BRIDGE_Z);
     const northBrgX = sampleRiverCenterX(LANDMARKS.NORTH_BRIDGE_Z);
 
-    let placedGrass = 0;
     guard = 0;
-    while (placedGrass < grassCount && guard < grassCount * 6) {
+    while (grassMats.length < grassCount && guard < grassCount * 6) {
       guard++;
       const scenicBias = rand() < 0.38;
       const x = scenicBias ? (rand() - 0.5) * 168 : (rand() - 0.5) * 316;
@@ -1569,21 +1682,15 @@ export class MapRenderer {
       const sY = 0.65 + rand() * 0.82;
       dummy.scale.set(sXZ, sY, sXZ);
       dummy.updateMatrix();
-      grassInst.setMatrixAt(placedGrass, dummy.matrix);
+      grassMats.push(dummy.matrix.clone());
       // Natural earthy olive/sage/emerald wild grass tones (NEVER neon plastic green!)
       const nearMoisture = riverDist < 18 ? 0.02 : 0;
       const hue = 0.235 + nearMoisture + (rand() - 0.5) * 0.05;
       const sat = 0.36 + rand() * 0.16;
-      const lit = 0.30 + rand() * 0.14;
-      color.setHSL(hue, sat, lit);
-      grassInst.setColorAt(placedGrass, color);
-      placedGrass++;
+      const lit = 0.3 + rand() * 0.14;
+      grassCols.push(new THREE.Color().setHSL(hue, sat, lit));
     }
-    grassInst.count = placedGrass;
-    grassInst.instanceMatrix.needsUpdate = true;
-    if (grassInst.instanceColor) grassInst.instanceColor.needsUpdate = true;
-    grassInst.updateMatrix();
-    group.add(grassInst);
+    this.appendChunkedInstancedLayer(group, grassGeo, grassMat, grassMats, grassCols, 90, 95);
 
     // 6B. Tall Swaying Riverbank Reeds & Golden-Olive Tropical Plume Grass (Single Draw Call)
     const reedCount = Math.round(880 * density);
@@ -1680,25 +1787,45 @@ export class MapRenderer {
     this.root.add(group);
 
     const density = this.quality.vegetationDensityMultiplier;
-    const rand = seededRand(mapId === 'city_district' ? 20261211 : 20261212);
+    const rand = seededRand(
+      mapId === 'border_battlefield'
+        ? 20261215
+        : mapId === 'city_district'
+          ? 20261211
+          : 20261212
+    );
     const dummy = new THREE.Object3D();
-    const color = new THREE.Color();
+    const chunkSize = 90;
 
     const sampleY = (x: number, z: number): number =>
-      mapId === 'city_district'
-        ? sampleCityDistrictTerrainHeight(x, z)
-        : sampleHighlandVillageTerrainHeight(x, z);
+      mapId === 'border_battlefield'
+        ? sampleBorderBattlefieldTerrainHeight(x, z)
+        : mapId === 'city_district'
+          ? sampleCityDistrictTerrainHeight(x, z)
+          : sampleHighlandVillageTerrainHeight(x, z);
 
-    const isClearSpot = (x: number, z: number): boolean => {
+    const isClearSpot = (x: number, z: number, roadBuf = 9.0): boolean => {
+      if (mapId === 'border_battlefield') {
+        if (Math.abs(x) > 338 || Math.abs(z) > 248) return false;
+        const hwy = sampleBorderHighwayDistance(x, z);
+        if (hwy.dist < hwy.halfWidth + roadBuf) return false;
+        // Clear Zone A Checkpoint, Zone D Contested Trench Plateau, Zone E Opposing Bases & Weigh Station
+        if (Math.hypot(x + 28, z + 82) < 34) return false;
+        if (Math.hypot(x, z - 8) < 58) return false;
+        if (Math.hypot(x + 245, z - 24) < 38) return false;
+        if (Math.hypot(x - 245, z - 12) < 38) return false;
+        if (Math.hypot(x - 145, z + 52) < 28) return false;
+        const trench = sampleBorderTrenchProfile(x, z);
+        if (trench.cutDepth > 0.08) return false;
+        return true;
+      }
       if (mapId === 'city_district') {
-        if (Math.abs(z) < 15.5) return false; // Canal corridor
+        if (Math.abs(z) < 15.5) return false;
         if (isCityAsphaltRoad(x, z)) return false;
-        // Keep paved core buildings & downtown courtyards clear of forest trees
         if (Math.abs(x) < 145 && Math.abs(z) < 148) return false;
         if (Math.hypot(x + 198, z) < 38 || Math.hypot(x - 198, z) < 38) return false;
         return true;
       }
-      // Highland Village exclusions: river channel, 5 settlements & rice paddies
       if (Math.abs(x - sampleHighlandRiverCenterX(z)) < 14.5) return false;
       const villageHubs: ReadonlyArray<readonly [number, number, number]> = [
         [-110, -95, 42],
@@ -1714,79 +1841,197 @@ export class MapRenderer {
       return true;
     };
 
-    const treeCount = Math.round((mapId === 'city_district' ? 320 : 480) * density);
+    const spanX = mapId === 'border_battlefield' ? 670 : 580;
+    const spanZ = mapId === 'border_battlefield' ? 490 : 580;
+
+    // 1. Chunked Dipterocarp Canopy Trees & Trunks
+    const treeCount = Math.round(
+      (mapId === 'border_battlefield' ? 540 : mapId === 'city_district' ? 320 : 480) * density
+    );
     const trunkGeo = buildDipterocarpTreeTrunkGeometry();
     const trunkMat = this.assets.createTiledMaterial('timber', 1, 5, 0x625543);
     trunkMat.roughness = 0.94;
     const crownGeo = buildLayeredRainforestCrownGeometry();
     const crownMat = createCanopyFoliageMaterial(0.042, this.windTimeUniform);
 
-    const trunkInst = new THREE.InstancedMesh(trunkGeo, trunkMat, treeCount);
-    const crownInst = new THREE.InstancedMesh(crownGeo, crownMat, treeCount);
-    trunkInst.castShadow = this.quality.shadowsEnabled;
-    trunkInst.userData.castsShadow = true;
-    trunkInst.receiveShadow = true;
-    crownInst.castShadow = false;
-    crownInst.receiveShadow = true;
-    trunkInst.matrixAutoUpdate = false;
-    crownInst.matrixAutoUpdate = false;
-
-    let placedTrees = 0;
+    const treeMatrices: THREE.Matrix4[] = [];
+    const treeColors: THREE.Color[] = [];
     let guard = 0;
-    while (placedTrees < treeCount && guard < treeCount * 10) {
+    while (treeMatrices.length < treeCount && guard < treeCount * 12) {
       guard++;
-      const x = (rand() - 0.5) * 580;
-      const z = (rand() - 0.5) * 580;
-      if (!isClearSpot(x, z)) continue;
+      let x = (rand() - 0.5) * spanX;
+      let z = (rand() - 0.5) * spanZ;
+      if (mapId === 'border_battlefield' && rand() < 0.72) {
+        // Focus lush trees along North Forest Ridge & South Tropical Forest Flank
+        z = rand() < 0.48 ? -240 + rand() * 135 : 58 + rand() * 182;
+        x = (rand() - 0.5) * 640;
+      }
+      if (!isClearSpot(x, z, 9.5)) continue;
       const y = sampleY(x, z);
-      if (y < 0.3) continue;
+      if (y < 0.35 || y > 16.5) continue;
 
-      const s = 0.92 + rand() * 0.72;
-      const hScale = s * (0.9 + rand() * 0.45);
-      const yaw = rand() * Math.PI * 2;
-      dummy.position.set(x, y - 0.2, z);
-      dummy.rotation.set((rand() - 0.5) * 0.04, yaw, (rand() - 0.5) * 0.04);
+      const s = 0.9 + rand() * 0.68;
+      const hScale = s * (0.88 + rand() * 0.45);
+      dummy.position.set(x, y - 0.16, z);
+      dummy.rotation.set((rand() - 0.5) * 0.05, rand() * Math.PI * 2, (rand() - 0.5) * 0.05);
       dummy.scale.set(s, hScale, s);
       dummy.updateMatrix();
-      trunkInst.setMatrixAt(placedTrees, dummy.matrix);
-
-      dummy.position.set(x, y + 6.9 * hScale, z);
-      dummy.scale.set(s * 1.1, s * 0.95, s * 1.1);
-      dummy.updateMatrix();
-      crownInst.setMatrixAt(placedTrees, dummy.matrix);
-      color.setHSL(0.24 + (rand() - 0.5) * 0.04, 0.42 + rand() * 0.14, 0.26 + rand() * 0.1);
-      crownInst.setColorAt(placedTrees, color);
-      placedTrees++;
+      treeMatrices.push(dummy.matrix.clone());
+      treeColors.push(
+        new THREE.Color().setHSL(
+          0.25 + (rand() - 0.5) * 0.05,
+          0.46 + rand() * 0.16,
+          0.28 + rand() * 0.12
+        )
+      );
     }
-    trunkInst.count = placedTrees;
-    crownInst.count = placedTrees;
-    trunkInst.instanceMatrix.needsUpdate = true;
-    crownInst.instanceMatrix.needsUpdate = true;
-    if (crownInst.instanceColor) crownInst.instanceColor.needsUpdate = true;
-    group.add(trunkInst, crownInst);
 
+    this.appendChunkedInstancedLayer(
+      group,
+      trunkGeo,
+      trunkMat,
+      treeMatrices,
+      null,
+      chunkSize,
+      360,
+      { castShadow: this.quality.shadowsEnabled, receiveShadow: true }
+    );
+    this.appendChunkedInstancedLayer(
+      group,
+      crownGeo,
+      crownMat,
+      treeMatrices,
+      treeColors,
+      chunkSize,
+      360,
+      { castShadow: false, receiveShadow: true }
+    );
+
+    if (mapId === 'border_battlefield') {
+      // 2. Bamboo Culm Groves in North/South Forest Belts
+      const bambooCount = Math.round(360 * density);
+      const bambooGeo = buildBambooCulmWithLeavesGeometry();
+      const bambooMat = createWindVegetationMaterial(0xffffff, 0.62, 0.055, this.windTimeUniform);
+      bambooMat.vertexColors = true;
+      const bambooMats: THREE.Matrix4[] = [];
+      const bambooCols: THREE.Color[] = [];
+      guard = 0;
+      while (bambooMats.length < bambooCount && guard < bambooCount * 12) {
+        guard++;
+        const x = (rand() - 0.5) * 620;
+        const z = rand() < 0.5 ? -235 + rand() * 125 : 62 + rand() * 170;
+        if (!isClearSpot(x, z, 8.0)) continue;
+        const y = sampleY(x, z);
+        if (y < 0.4 || y > 14.5) continue;
+        dummy.position.set(x, y - 0.14, z);
+        dummy.rotation.set((rand() - 0.5) * 0.12, rand() * Math.PI * 2, (rand() - 0.5) * 0.12);
+        dummy.scale.set(1, 0.78 + rand() * 0.6, 1);
+        dummy.updateMatrix();
+        bambooMats.push(dummy.matrix.clone());
+        bambooCols.push(new THREE.Color().setHSL(0.24 + rand() * 0.05, 0.48, 0.31 + rand() * 0.11));
+      }
+      this.appendChunkedInstancedLayer(
+        group,
+        bambooGeo,
+        bambooMat,
+        bambooMats,
+        bambooCols,
+        chunkSize,
+        210
+      );
+
+      // 3. Multi-Frond Ferns & Understory Shrubs (culled beyond 120m)
+      const fernCount = Math.round(560 * density);
+      const fernGeo = buildRealisticFernGeometry(1.15, 0.56, 10);
+      const fernMat = createLushGrassMaterial(0xffffff, 0.68, 0.09, this.windTimeUniform);
+      const fernMats: THREE.Matrix4[] = [];
+      const fernCols: THREE.Color[] = [];
+      guard = 0;
+      while (fernMats.length < fernCount && guard < fernCount * 10) {
+        guard++;
+        const x = (rand() - 0.5) * 630;
+        const z = (rand() - 0.5) * 460;
+        if (!isClearSpot(x, z, 6.2)) continue;
+        const y = sampleY(x, z);
+        if (y < 0.4 || y > 13.0) continue;
+        dummy.position.set(x, y - 0.05, z);
+        dummy.rotation.set((rand() - 0.5) * 0.08, rand() * Math.PI * 2, (rand() - 0.5) * 0.08);
+        const sc = 0.72 + rand() * 0.48;
+        dummy.scale.set(sc, sc * (0.85 + rand() * 0.25), sc);
+        dummy.updateMatrix();
+        fernMats.push(dummy.matrix.clone());
+        fernCols.push(
+          new THREE.Color().setHSL(0.25 + (rand() - 0.5) * 0.04, 0.42 + rand() * 0.14, 0.3 + rand() * 0.12)
+        );
+      }
+      this.appendChunkedInstancedLayer(
+        group,
+        fernGeo,
+        fernMat,
+        fernMats,
+        fernCols,
+        chunkSize,
+        125
+      );
+
+      // 4. Stratified Mossy Boulders along ridge outcrops & flanks
+      const rockCount = Math.round(220 * density);
+      const rockGeo = buildStratifiedRockGeometry();
+      rockGeo.scale(1.22, 0.76, 1.02);
+      const rockMat = this.assets.createTiledMaterial('forest_floor', 2, 2, 0x6f7d62);
+      rockMat.vertexColors = true;
+      const rockMats: THREE.Matrix4[] = [];
+      guard = 0;
+      while (rockMats.length < rockCount && guard < rockCount * 10) {
+        guard++;
+        const x = (rand() - 0.5) * 640;
+        const z = (rand() - 0.5) * 470;
+        if (!isClearSpot(x, z, 6.8)) continue;
+        const y = sampleY(x, z);
+        dummy.position.set(x, y - 0.12, z);
+        dummy.rotation.set(rand() * 0.32, rand() * Math.PI * 2, rand() * 0.32);
+        const rs = 0.65 + rand() * 0.95;
+        dummy.scale.set(rs * 1.25, rs * 0.72, rs);
+        dummy.updateMatrix();
+        rockMats.push(dummy.matrix.clone());
+      }
+      this.appendChunkedInstancedLayer(group, rockGeo, rockMat, rockMats, null, chunkSize, 200);
+    }
+
+    // 5. Chunked Grass Carpet (distance culled beyond 95m)
     const grassScale = this.quality.fastShaders ? 0.25 : 1.0;
     const grassCount = Math.max(
       40,
-      Math.round((mapId === 'city_district' ? 1400 : 2600) * density * grassScale)
+      Math.round(
+        (mapId === 'border_battlefield' ? 2800 : mapId === 'city_district' ? 1400 : 2600) *
+          density *
+          grassScale
+      )
     );
     const grassGeo = buildLushGrassClumpGeometry(7, 0.54, 0.38, 0.028);
     const grassMat = createLushGrassMaterial(0xffffff, 0.55, 0.18, this.windTimeUniform);
-    const grassInst = new THREE.InstancedMesh(grassGeo, grassMat, grassCount);
-    grassInst.castShadow = false;
-    grassInst.receiveShadow = true;
-    grassInst.matrixAutoUpdate = false;
-
-    let placedGrass = 0;
+    const grassMats: THREE.Matrix4[] = [];
+    const grassCols: THREE.Color[] = [];
     guard = 0;
-    while (placedGrass < grassCount && guard < grassCount * 6) {
+    while (grassMats.length < grassCount && guard < grassCount * 6) {
       guard++;
-      const x = (rand() - 0.5) * 560;
-      const z = (rand() - 0.5) * 560;
-      if (mapId === 'city_district' && (Math.abs(z) < 13 || isCityAsphaltRoad(x, z) || (Math.abs(x) < 135 && Math.abs(z) < 135))) {
+      const x = (rand() - 0.5) * (spanX - 20);
+      const z = (rand() - 0.5) * (spanZ - 20);
+      if (mapId === 'border_battlefield') {
+        const hwy = sampleBorderHighwayDistance(x, z);
+        if (hwy.dist < hwy.halfWidth + 2.4) continue;
+        if (Math.hypot(x + 28, z + 82) < 28) continue;
+        if (Math.hypot(x + 245, z - 24) < 24 || Math.hypot(x - 245, z - 12) < 24) continue;
+        if (sampleBorderTrenchProfile(x, z).cutDepth > 0.05) continue;
+      } else if (
+        mapId === 'city_district' &&
+        (Math.abs(z) < 13 || isCityAsphaltRoad(x, z) || (Math.abs(x) < 135 && Math.abs(z) < 135))
+      ) {
         continue;
-      }
-      if (mapId === 'highland_village' && Math.abs(x - sampleHighlandRiverCenterX(z)) < 11.5) {
+      } else if (
+        mapId === 'highland_village' &&
+        Math.abs(x - sampleHighlandRiverCenterX(z)) < 11.5
+      ) {
         continue;
       }
       const y = sampleY(x, z);
@@ -1796,22 +2041,12 @@ export class MapRenderer {
       const s = 0.8 + rand() * 0.8;
       dummy.scale.set(s, 0.7 + rand() * 0.75, s);
       dummy.updateMatrix();
-      grassInst.setMatrixAt(placedGrass, dummy.matrix);
-      color.setHSL(0.235 + (rand() - 0.5) * 0.05, 0.36 + rand() * 0.16, 0.31 + rand() * 0.13);
-      grassInst.setColorAt(placedGrass, color);
-      placedGrass++;
+      grassMats.push(dummy.matrix.clone());
+      grassCols.push(
+        new THREE.Color().setHSL(0.235 + (rand() - 0.5) * 0.05, 0.36 + rand() * 0.16, 0.31 + rand() * 0.13)
+      );
     }
-    grassInst.count = placedGrass;
-    grassInst.instanceMatrix.needsUpdate = true;
-    if (grassInst.instanceColor) grassInst.instanceColor.needsUpdate = true;
-    group.add(grassInst);
-
-    group.traverse((child) => {
-      if (child instanceof THREE.InstancedMesh) {
-        child.frustumCulled = true;
-        child.computeBoundingSphere();
-      }
-    });
+    this.appendChunkedInstancedLayer(group, grassGeo, grassMat, grassMats, grassCols, chunkSize, 95);
   }
 
   private rebuildOpenWorldInstancedFoliage(): void {
@@ -2302,7 +2537,11 @@ export class MapRenderer {
     if (Math.abs(prevDensity - profile.vegetationDensityMultiplier) > 0.05 && this.foliageGroup) {
       if (this.isOpenWorldMap) {
         this.rebuildOpenWorldInstancedFoliage();
-      } else if (this.activeMapId === 'city_district' || this.activeMapId === 'highland_village') {
+      } else if (
+        this.activeMapId === 'border_battlefield' ||
+        this.activeMapId === 'city_district' ||
+        this.activeMapId === 'highland_village'
+      ) {
         this.rebuildMultiArenaFoliage(this.activeMapId);
       } else {
         this.rebuildInstancedRainforestFoliage();
@@ -2355,7 +2594,7 @@ export class MapRenderer {
   public spawnBulletDecal(
     point: THREE.Vector3,
     normal: THREE.Vector3,
-    surfaceType: 'concrete' | 'metal' | 'dirt' = 'concrete'
+    surfaceType: 'concrete' | 'metal' | 'dirt' | 'wood' = 'concrete'
   ): void {
     if (this.decalMeshes.length === 0) return;
     const mesh = this.decalMeshes[this.decalCursor % this.decalMeshes.length];
@@ -2369,13 +2608,18 @@ export class MapRenderer {
     mesh.scale.set(s, s, 1);
     mesh.visible = true;
 
-    for (let i = 0; i < 2; i++) {
+    const splinterCount = surfaceType === 'wood' ? 3 : 2;
+    for (let i = 0; i < splinterCount; i++) {
       const chip = this.debrisPool.acquire();
-      chip.mesh.scale.setScalar(0.18);
+      if (surfaceType === 'wood') {
+        chip.mesh.scale.set(0.28, 0.09, 0.46);
+      } else {
+        chip.mesh.scale.setScalar(0.18);
+      }
       chip.mesh.position.copy(point).addScaledVector(normal, 0.04);
       chip.vel
         .copy(normal)
-        .multiplyScalar(2.4 + Math.random() * 2.2)
+        .multiplyScalar((surfaceType === 'wood' ? 3.0 : 2.4) + Math.random() * 2.2)
         .add(
           new THREE.Vector3(
             (Math.random() - 0.5) * 2.5,
@@ -2389,7 +2633,10 @@ export class MapRenderer {
     }
 
     if (surfaceType !== 'metal' && this.rocketSmokePool.activeItems.size < this.quality.maxSmokeParticles) {
-      this.spawnRocketSmokePuff(point.clone().addScaledVector(normal, 0.14), 0.28);
+      this.spawnRocketSmokePuff(
+        point.clone().addScaledVector(normal, 0.14),
+        surfaceType === 'dirt' ? 0.34 : 0.25
+      );
     }
   }
 
@@ -2704,7 +2951,28 @@ export class MapRenderer {
     }
   }
 
+  public attachGisCityStreamer(streamer: GisCityMapStreamer): void {
+    this.disposeGisCityStreamer();
+    this.gisCityStreamer = streamer;
+    this.root.add(streamer.root);
+  }
+
+  public disposeGisCityStreamer(): void {
+    if (!this.gisCityStreamer) return;
+    this.root.remove(this.gisCityStreamer.root);
+    this.gisCityStreamer.dispose();
+    this.gisCityStreamer = null;
+  }
+
+  public getGisStreamingStats(): GisStreamingStats | null {
+    return this.gisCityStreamer ? this.gisCityStreamer.getStreamingStats() : null;
+  }
+
   public update(dt: number, elapsedSec: number, camera: THREE.Camera): void {
+    if (this.gisCityStreamer) {
+      this.gisCityStreamer.update(camera.position.x, camera.position.z);
+      this.gisCityStreamer.updateMaterials(elapsedSec);
+    }
     if (this.smokeMaterial.uniforms.uTime) {
       this.smokeMaterial.uniforms.uTime.value = elapsedSec;
     }
@@ -2718,6 +2986,24 @@ export class MapRenderer {
       this.sunShaftMaterial.uniforms.uTime.value = elapsedSec;
     }
     this.windTimeUniform.value = elapsedSec;
+
+    if (this.foliageCullChunks.length > 0) {
+      const camX = camera.position.x;
+      const camZ = camera.position.z;
+      const distMult =
+        this.quality.preset === 'LOW'
+          ? 0.68
+          : this.quality.preset === 'MEDIUM'
+            ? 0.85
+            : 1.0;
+      for (let i = 0; i < this.foliageCullChunks.length; i++) {
+        const chunk = this.foliageCullChunks[i];
+        const maxSq = (chunk.userData.maxCullDistSq as number | undefined) ?? 1e8;
+        const dx = camX - ((chunk.userData.chunkCenterX as number | undefined) ?? 0);
+        const dz = camZ - ((chunk.userData.chunkCenterZ as number | undefined) ?? 0);
+        chunk.visible = dx * dx + dz * dz <= maxSq * distMult * distMult;
+      }
+    }
 
     if (this.skyDome) {
       this.skyDome.position.set(camera.position.x, 0, camera.position.z);
@@ -3332,12 +3618,19 @@ function buildPropSilhouetteLod(prop: PropPlacement): THREE.Group {
   }
 
   if (prop.modelPath.includes('stilt_house') || prop.modelPath.includes('military_tent')) {
-    const body = new THREE.Mesh(new THREE.BoxGeometry(hx * 1.85, hy * 1.1, hz * 1.85), LOD_SILHOUETTE_MATS.timber);
-    body.position.set(ox, Math.max(1.2, oy * 0.8), oz);
-    const roof = new THREE.Mesh(new THREE.CylinderGeometry(0.08, Math.max(hx, hz) * 1.35, hy * 0.9, 4), LOD_SILHOUETTE_MATS.roof);
+    const body = new THREE.Mesh(
+      new THREE.CylinderGeometry(hx * 0.92, hx * 1.15, hy * 1.05, 4),
+      LOD_SILHOUETTE_MATS.timber
+    );
+    body.rotation.y = Math.PI * 0.25;
+    body.scale.set(1.15, 1.0, hz / Math.max(0.5, hx));
+    body.position.set(ox, Math.max(1.2, oy * 0.82), oz);
+    const roof = new THREE.Mesh(
+      new THREE.ConeGeometry(Math.max(hx, hz) * 1.32, hy * 0.9, 4),
+      LOD_SILHOUETTE_MATS.roof
+    );
     roof.rotation.y = Math.PI * 0.25;
-    roof.scale.set(1.1, 1.0, 1.0);
-    roof.position.set(ox, oy + hy * 0.85, oz);
+    roof.position.set(ox, oy + hy * 0.88, oz);
     g.add(body, roof);
     return g;
   }
@@ -3353,12 +3646,69 @@ function buildPropSilhouetteLod(prop: PropPlacement): THREE.Group {
     return g;
   }
 
-  const lowMesh = new THREE.Mesh(
-    new THREE.BoxGeometry(hx * 1.9, hy * 1.8, hz * 1.9),
+  if (prop.modelPath.includes('jersey_barrier')) {
+    const rail = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.14, hx * 1.05, hy * 1.85, 4),
+      LOD_SILHOUETTE_MATS.concrete
+    );
+    rail.rotation.y = Math.PI * 0.25;
+    rail.scale.set(1.0, 1.0, (hz * 1.9) / Math.max(0.25, hx));
+    rail.position.set(ox, oy, oz);
+    g.add(rail);
+    return g;
+  }
+
+  if (prop.modelPath.includes('sandbag_bunker')) {
+    const mound = new THREE.Mesh(
+      new THREE.CylinderGeometry(hx * 0.72, hx * 0.98, hy * 1.65, 6),
+      LOD_SILHOUETTE_MATS.timber
+    );
+    mound.scale.set(1.0, 1.0, (hz * 1.3) / Math.max(0.4, hx));
+    mound.position.set(ox, oy, oz);
+    g.add(mound);
+    return g;
+  }
+
+  if (prop.modelPath.includes('explosive_barrel') || prop.modelPath.includes('stone_well')) {
+    const drum = new THREE.Mesh(
+      new THREE.CylinderGeometry(hx * 0.9, hx * 0.95, hy * 1.9, 8),
+      prop.modelPath.includes('barrel') ? LOD_SILHOUETTE_MATS.roof : LOD_SILHOUETTE_MATS.concrete
+    );
+    drum.position.set(ox, oy, oz);
+    g.add(drum);
+    return g;
+  }
+
+  if (
+    prop.modelPath.includes('ford_raptor') ||
+    prop.modelPath.includes('military_truck') ||
+    prop.modelPath.includes('apc_vehicle')
+  ) {
+    const hull = new THREE.Mesh(
+      new THREE.CylinderGeometry(hx * 0.85, hx * 1.0, hz * 1.85, 6),
+      LOD_SILHOUETTE_MATS.roof
+    );
+    hull.rotation.x = Math.PI * 0.5;
+    hull.scale.set(1.0, 1.0, hy / Math.max(0.4, hx));
+    hull.position.set(ox, oy * 0.75, oz);
+    const cab = new THREE.Mesh(
+      new THREE.CylinderGeometry(hx * 0.55, hx * 0.82, hy * 0.95, 4),
+      LOD_SILHOUETTE_MATS.roof
+    );
+    cab.rotation.y = Math.PI * 0.25;
+    cab.position.set(ox, oy * 1.25, oz - hz * 0.18);
+    g.add(hull, cab);
+    return g;
+  }
+
+  const taperedHull = new THREE.Mesh(
+    new THREE.CylinderGeometry(hx * 0.88, hx * 1.05, hy * 1.8, 4),
     prop.modelPath.includes('shipping_container') ? LOD_SILHOUETTE_MATS.roof : LOD_SILHOUETTE_MATS.concrete
   );
-  lowMesh.position.set(ox, oy, oz);
-  g.add(lowMesh);
+  taperedHull.rotation.y = Math.PI * 0.25;
+  taperedHull.scale.set(1.1, 1.0, (hz * 1.4) / Math.max(0.4, hx));
+  taperedHull.position.set(ox, oy, oz);
+  g.add(taperedHull);
   return g;
 }
 

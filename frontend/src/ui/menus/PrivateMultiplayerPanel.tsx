@@ -14,11 +14,13 @@ import {
 import {
   MULTIPLAYER_MAP_SPECS,
   SIMULATION_CONSTANTS,
+  type DuelRuleset,
   type MultiplayerMapId,
   type MultiplayerMode,
   type PlayerMatchHistoryItem,
   type TeamSide,
 } from '../../../../shared/multiplayerTypes';
+import { ZOMBIE_CITY_ORDER, ZOMBIE_CITY_STAGES } from '../../../../shared/zombieOutbreak';
 import type { FactionId, LanguageMode } from '../../contracts/game.contracts';
 import { gameEngineSingleton } from '../../engine/GameEngine';
 import type { PrivateLobbyPlayerView } from '../../engine/net/ColyseusMultiplayerManager';
@@ -31,6 +33,7 @@ interface PrivateMultiplayerPanelProps {
   readonly onSelectFaction: (faction: FactionId) => void;
   readonly lang: LanguageMode;
   readonly engineReady: boolean;
+  readonly engineInitError?: string | null;
 }
 
 const DURATION_OPTIONS: ReadonlyArray<{ readonly label: string; readonly sec: number }> = [
@@ -41,9 +44,37 @@ const DURATION_OPTIONS: ReadonlyArray<{ readonly label: string; readonly sec: nu
 ];
 
 const ARENA_MAP_ORDER: readonly MultiplayerMapId[] = [
+  'bago_east',
+  'border_battlefield',
   'city_district',
   'highland_village',
   'sector_zero',
+];
+
+const DUEL_RULESET_OPTIONS: ReadonlyArray<{
+  readonly id: DuelRuleset;
+  readonly label: string;
+  readonly shortLabel: string;
+  readonly desc: string;
+}> = [
+  {
+    id: 'ELIMINATION_BO5',
+    label: 'TACTICAL ELIMINATION (BO5)',
+    shortLabel: 'BO5 ELIM',
+    desc: 'Best of 5 rounds • 8 min/round • No respawn • No regen • Side switch after R3',
+  },
+  {
+    id: 'SECTOR_CONTROL',
+    label: 'SECTOR CONTROL (CENTRAL OBJ)',
+    shortLabel: 'SECTOR CTRL',
+    desc: 'Capture & hold central highway/trench sector to 100 pts • Server-authoritative',
+  },
+  {
+    id: 'DEATHMATCH',
+    label: 'SKIRMISH DEATHMATCH',
+    shortLabel: 'DEATHMATCH',
+    desc: 'Classic kill-limit duel with 4s respawn & tactical vehicles',
+  },
 ];
 
 export const PrivateMultiplayerPanel: React.FC<PrivateMultiplayerPanelProps> = ({
@@ -51,14 +82,16 @@ export const PrivateMultiplayerPanel: React.FC<PrivateMultiplayerPanelProps> = (
   onSelectFaction,
   lang,
   engineReady,
+  engineInitError,
 }) => {
   const lobby = useLobbyState();
   const privateLobby = lobby.privateLobby;
 
   const [selectedMode, setSelectedMode] = useState<MultiplayerMode>('DUEL_1V1');
-  const [selectedMapId, setSelectedMapId] = useState<MultiplayerMapId>('city_district');
+  const [selectedRuleset, setSelectedRuleset] = useState<DuelRuleset>('ELIMINATION_BO5');
+  const [selectedMapId, setSelectedMapId] = useState<MultiplayerMapId>('border_battlefield');
   const [matchDurationSec, setMatchDurationSec] = useState<number>(
-    SIMULATION_CONSTANTS.DEFAULT_MATCH_DURATION_SEC
+    SIMULATION_CONSTANTS.DUEL_ROUND_DURATION_SEC
   );
   const [duelScoreLimit, setDuelScoreLimit] = useState<number>(
     SIMULATION_CONSTANTS.DUEL_DEFAULT_SCORE_LIMIT
@@ -66,10 +99,20 @@ export const PrivateMultiplayerPanel: React.FC<PrivateMultiplayerPanelProps> = (
   const [teamScoreLimit, setTeamScoreLimit] = useState<number>(
     SIMULATION_CONSTANTS.TEAM_DEFAULT_SCORE_LIMIT
   );
+  const [allySquadCount, setAllySquadCount] = useState<number>(
+    SIMULATION_CONSTANTS.ZOMBIE_DEFAULT_ALLY_SQUAD
+  );
   const [joinCodeInput, setJoinCodeInput] = useState('');
   const [copiedCode, setCopiedCode] = useState(false);
 
-  const activeScoreLimit = selectedMode === 'DUEL_1V1' ? duelScoreLimit : teamScoreLimit;
+  const activeScoreLimit =
+    selectedMode === 'DUEL_1V1'
+      ? selectedRuleset === 'ELIMINATION_BO5'
+        ? SIMULATION_CONSTANTS.DUEL_BO5_ROUNDS_TO_WIN
+        : selectedRuleset === 'SECTOR_CONTROL'
+          ? SIMULATION_CONSTANTS.SECTOR_CONTROL_SCORE_LIMIT
+          : duelScoreLimit
+      : teamScoreLimit;
 
   const handleCopyCode = async (code: string): Promise<void> => {
     try {
@@ -124,13 +167,23 @@ export const PrivateMultiplayerPanel: React.FC<PrivateMultiplayerPanelProps> = (
               <Wifi className="w-3.5 h-3.5" />
               <span>
                 PRIVATE AUTHORITATIVE LOBBY //{' '}
-                {privateLobby.mode === 'DUEL_1V1' ? '1v1 DUEL' : '5v5 TEAM BATTLE'}
+                {privateLobby.mode === 'DUEL_1V1'
+                  ? '1v1 DUEL'
+                  : privateLobby.mode === 'ZOMBIE_COOP'
+                    ? `ZOMBIE OUTBREAK (1–${privateLobby.maxPlayers} CO-OP + BATTALION)`
+                    : '5v5 TEAM BATTLE'}
               </span>
             </div>
             <h2 className="font-display text-2xl uppercase tracking-wider text-text-primary mt-0.5 font-myanmar">
               {privateLobby.mode === 'DUEL_1V1'
                 ? tText('1v1 TACTICAL DUEL ROOM', '၁ ယောက်ချင်း ယှဉ်ပြိုင်ခန်း', lang)
-                : tText('5v5 SQUAD BATTLE ROOM', '၅ ယောက်ချင်း အဖွဲ့လိုက် တိုက်ပွဲခန်း', lang)}
+                : privateLobby.mode === 'ZOMBIE_COOP'
+                  ? tText(
+                      'ZOMBIE OUTBREAK // CITY LIBERATION ROOM',
+                      'ဇွန်ဘီ ရှင်းလင်းရေးနှင့် မြို့ပြန်သိမ်းခန်း',
+                      lang
+                    )
+                  : tText('5v5 SQUAD BATTLE ROOM', '၅ ယောက်ချင်း အဖွဲ့လိုက် တိုက်ပွဲခန်း', lang)}
             </h2>
           </div>
 
@@ -169,7 +222,8 @@ export const PrivateMultiplayerPanel: React.FC<PrivateMultiplayerPanelProps> = (
         {privateLobby.status === 'COUNTDOWN' && (
           <div className="p-4 rounded-sm bg-accent-muted border border-accent text-center space-y-1">
             <div className="font-mono text-xs text-accent uppercase tracking-widest">
-              ALL OPERATORS READY — DEPLOYING TO SECTOR ZERO
+              ALL OPERATORS READY — DEPLOYING TO{' '}
+              {MULTIPLAYER_MAP_SPECS[privateLobby.mapId]?.name ?? 'BATTLEFIELD'}
             </div>
             <div className="font-display text-4xl font-bold text-text-primary">
               {Math.max(1, Math.ceil(privateLobby.countdownSec))}
@@ -190,64 +244,115 @@ export const PrivateMultiplayerPanel: React.FC<PrivateMultiplayerPanelProps> = (
           </div>
         )}
 
-        {/* Team Roster Columns */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <Card variant="muted" size="md" className="space-y-3 border-tatmadaw/40">
-            <div className="flex items-center justify-between">
+        {privateLobby.mode === 'ZOMBIE_COOP' ? (
+          <Card variant="muted" size="md" className="space-y-3 border-hostile/50">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="font-display text-lg uppercase text-tatmadaw">
-                MYANMAR ARMY ({tatmadawPlayers.length}/{maxPerTeam})
+                SURVIVOR RESCUE SQUAD ({tatmadawPlayers.length}/{privateLobby.maxPlayers})
               </div>
-              <Button
-                variant={selfView?.team === 'TATMADAW' ? 'primary' : 'secondary'}
-                size="sm"
-                disabled={
-                  privateLobby.status !== 'LOBBY' ||
-                  selfView?.team === 'TATMADAW' ||
-                  tatmadawPlayers.length >= maxPerTeam
-                }
-                onClick={() => gameEngineSingleton.colyseusMp.sendSelectTeam('TATMADAW')}
-              >
-                {selfView?.team === 'TATMADAW' ? 'ASSIGNED' : 'JOIN TATMADAW'}
-              </Button>
+              <Badge variant="hostile">
+                SOLO OK OR CO-OP • {ZOMBIE_CITY_STAGES[privateLobby.mapId]?.name ?? 'INFESTED CITY'}
+              </Badge>
             </div>
-            <div className="space-y-1.5 min-h-24">
+            <p className="text-xs text-text-secondary font-myanmar">
+              {tText(
+                'Defend the civilian sanctuary, press [G] to load soldiers into the 3 Military Trucks & reclaim every city from zombies!',
+                'မြို့တွင်းပြည်သူ့ကာကွယ်ရေးစခန်းကို ခုခံကာကွယ်၍ [G] နှိပ်ကာ Military Truck ၃ စီးပေါ် စစ်သားများတင်ဆောင်ပြီး တခြားမြို့များကို ပြန်လည်သိမ်းပိုက်ပါ။',
+                lang
+              )}
+            </p>
+            <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-xs bg-bg-elevated border border-surface-border font-mono text-xs">
+              <span className="text-text-muted">
+                ALLIED AI SOLDIERS:{' '}
+                <strong className="text-tatmadaw">{privateLobby.allySquadCount ?? 12} SOLDIERS</strong>{' '}
+                • 3× MILITARY TRUCKS (24 SEATS)
+              </span>
+              {isHost && privateLobby.status === 'LOBBY' && (
+                <div className="inline-flex flex-wrap gap-1">
+                  {[0, 6, 12, 18, 24].map((cnt) => (
+                    <Button
+                      key={cnt}
+                      variant={(privateLobby.allySquadCount ?? 12) === cnt ? 'primary' : 'ghost'}
+                      size="sm"
+                      onClick={() =>
+                        gameEngineSingleton.colyseusMp.sendHostUpdateConfig(
+                          undefined,
+                          undefined,
+                          undefined,
+                          undefined,
+                          cnt
+                        )
+                      }
+                    >
+                      {cnt}
+                    </Button>
+                  ))}
+                </div>
+              )}
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               {tatmadawPlayers.map(renderPlayerRow)}
-              {tatmadawPlayers.length === 0 && (
-                <div className="p-3 rounded-xs border border-dashed border-surface-border text-center font-mono text-2xs text-text-muted">
-                  Waiting for operator...
-                </div>
-              )}
             </div>
           </Card>
-
-          <Card variant="muted" size="md" className="space-y-3 border-eao/40">
-            <div className="flex items-center justify-between">
-              <div className="font-display text-lg uppercase text-eao">
-                EAO FORCES ({eaoPlayers.length}/{maxPerTeam})
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <Card variant="muted" size="md" className="space-y-3 border-tatmadaw/40">
+              <div className="flex items-center justify-between">
+                <div className="font-display text-lg uppercase text-tatmadaw">
+                  MYANMAR ARMY ({tatmadawPlayers.length}/{maxPerTeam})
+                </div>
+                <Button
+                  variant={selfView?.team === 'TATMADAW' ? 'primary' : 'secondary'}
+                  size="sm"
+                  disabled={
+                    privateLobby.status !== 'LOBBY' ||
+                    selfView?.team === 'TATMADAW' ||
+                    tatmadawPlayers.length >= maxPerTeam
+                  }
+                  onClick={() => gameEngineSingleton.colyseusMp.sendSelectTeam('TATMADAW')}
+                >
+                  {selfView?.team === 'TATMADAW' ? 'ASSIGNED' : 'JOIN TATMADAW'}
+                </Button>
               </div>
-              <Button
-                variant={selfView?.team === 'EAO' ? 'primary' : 'secondary'}
-                size="sm"
-                disabled={
-                  privateLobby.status !== 'LOBBY' ||
-                  selfView?.team === 'EAO' ||
-                  eaoPlayers.length >= maxPerTeam
-                }
-                onClick={() => gameEngineSingleton.colyseusMp.sendSelectTeam('EAO')}
-              >
-                {selfView?.team === 'EAO' ? 'ASSIGNED' : 'JOIN EAO'}
-              </Button>
-            </div>
-            <div className="space-y-1.5 min-h-24">
-              {eaoPlayers.map(renderPlayerRow)}
-              {eaoPlayers.length === 0 && (
-                <div className="p-3 rounded-xs border border-dashed border-surface-border text-center font-mono text-2xs text-text-muted">
-                  Waiting for challenger...
+              <div className="space-y-1.5 min-h-24">
+                {tatmadawPlayers.map(renderPlayerRow)}
+                {tatmadawPlayers.length === 0 && (
+                  <div className="p-3 rounded-xs border border-dashed border-surface-border text-center font-mono text-2xs text-text-muted">
+                    Waiting for operator...
+                  </div>
+                )}
+              </div>
+            </Card>
+
+            <Card variant="muted" size="md" className="space-y-3 border-eao/40">
+              <div className="flex items-center justify-between">
+                <div className="font-display text-lg uppercase text-eao">
+                  EAO FORCES ({eaoPlayers.length}/{maxPerTeam})
                 </div>
-              )}
-            </div>
-          </Card>
-        </div>
+                <Button
+                  variant={selfView?.team === 'EAO' ? 'primary' : 'secondary'}
+                  size="sm"
+                  disabled={
+                    privateLobby.status !== 'LOBBY' ||
+                    selfView?.team === 'EAO' ||
+                    eaoPlayers.length >= maxPerTeam
+                  }
+                  onClick={() => gameEngineSingleton.colyseusMp.sendSelectTeam('EAO')}
+                >
+                  {selfView?.team === 'EAO' ? 'ASSIGNED' : 'JOIN EAO'}
+                </Button>
+              </div>
+              <div className="space-y-1.5 min-h-24">
+                {eaoPlayers.map(renderPlayerRow)}
+                {eaoPlayers.length === 0 && (
+                  <div className="p-3 rounded-xs border border-dashed border-surface-border text-center font-mono text-2xs text-text-muted">
+                    Waiting for challenger...
+                  </div>
+                )}
+              </div>
+            </Card>
+          </div>
+        )}
 
         {/* Host Controls + Ready Action Bar */}
         <div className="p-3.5 rounded-sm bg-surface-muted border border-surface-border flex flex-wrap items-center justify-between gap-4">
@@ -265,12 +370,17 @@ export const PrivateMultiplayerPanel: React.FC<PrivateMultiplayerPanelProps> = (
                         gameEngineSingleton.colyseusMp.sendHostUpdateConfig(undefined, undefined, mId)
                       }
                     >
-                      {MULTIPLAYER_MAP_SPECS[mId].sizeMeters}M •{' '}
-                      {mId === 'city_district'
-                        ? 'CITY'
-                        : mId === 'highland_village'
-                          ? 'VILLAGE'
-                          : 'VALLEY'}
+                      {mId === 'bago_east'
+                        ? 'EASTERN BAGO (GIS)'
+                        : mId === 'border_battlefield'
+                          ? '720×540M BORDER'
+                          : `${MULTIPLAYER_MAP_SPECS[mId].sizeMeters}M • ${
+                              mId === 'city_district'
+                                ? 'CITY'
+                                : mId === 'highland_village'
+                                  ? 'VILLAGE'
+                                  : 'VALLEY'
+                            }`}
                     </Button>
                   ))}
                 </div>
@@ -280,6 +390,38 @@ export const PrivateMultiplayerPanel: React.FC<PrivateMultiplayerPanelProps> = (
                 </span>
               )}
             </div>
+
+            {privateLobby.mode === 'DUEL_1V1' && (
+              <div>
+                <span className="text-text-muted mr-1.5">RULESET:</span>
+                {isHost && privateLobby.status === 'LOBBY' ? (
+                  <div className="inline-flex flex-wrap gap-1">
+                    {DUEL_RULESET_OPTIONS.map((r) => (
+                      <Button
+                        key={r.id}
+                        variant={privateLobby.ruleset === r.id ? 'primary' : 'ghost'}
+                        size="sm"
+                        onClick={() =>
+                          gameEngineSingleton.colyseusMp.sendHostUpdateConfig(
+                            undefined,
+                            undefined,
+                            undefined,
+                            r.id
+                          )
+                        }
+                      >
+                        {r.shortLabel}
+                      </Button>
+                    ))}
+                  </div>
+                ) : (
+                  <span className="text-accent font-bold">
+                    {DUEL_RULESET_OPTIONS.find((r) => r.id === privateLobby.ruleset)?.shortLabel ??
+                      privateLobby.ruleset}
+                  </span>
+                )}
+              </div>
+            )}
 
             <div>
               <span className="text-text-muted mr-1.5">TIMER:</span>
@@ -306,8 +448,18 @@ export const PrivateMultiplayerPanel: React.FC<PrivateMultiplayerPanelProps> = (
             </div>
 
             <div>
-              <span className="text-text-muted mr-1.5">TARGET KILLS:</span>
-              {isHost && privateLobby.status === 'LOBBY' ? (
+              <span className="text-text-muted mr-1.5">
+                {privateLobby.ruleset === 'ELIMINATION_BO5'
+                  ? 'FORMAT:'
+                  : privateLobby.ruleset === 'SECTOR_CONTROL'
+                    ? 'CAPTURE TARGET:'
+                    : 'TARGET KILLS:'}
+              </span>
+              {privateLobby.ruleset === 'ELIMINATION_BO5' ? (
+                <span className="text-accent font-bold">BEST OF 5 (FIRST TO 3)</span>
+              ) : privateLobby.ruleset === 'SECTOR_CONTROL' ? (
+                <span className="text-accent font-bold">{privateLobby.scoreLimit} PTS</span>
+              ) : isHost && privateLobby.status === 'LOBBY' ? (
                 <div className="inline-flex gap-1">
                   {(privateLobby.mode === 'DUEL_1V1' ? [5, 10, 15] : [25, 50, 75]).map((lim) => (
                     <Button
@@ -329,7 +481,7 @@ export const PrivateMultiplayerPanel: React.FC<PrivateMultiplayerPanelProps> = (
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
-            {isHost && privateLobby.status === 'LOBBY' && (
+            {isHost && privateLobby.status === 'LOBBY' && privateLobby.mode !== 'ZOMBIE_COOP' && (
               <Button
                 variant={hasTestBot ? 'danger' : 'secondary'}
                 size="md"
@@ -367,7 +519,13 @@ export const PrivateMultiplayerPanel: React.FC<PrivateMultiplayerPanelProps> = (
                 onClick={() => gameEngineSingleton.colyseusMp.sendHostStartMatch()}
               >
                 <Play className="w-4 h-4" />
-                <span>{engineReady ? 'HOST: START MATCH' : 'LOADING 3D ASSETS...'}</span>
+                <span>
+                  {engineReady
+                    ? 'HOST: START MATCH'
+                    : engineInitError
+                      ? `ENGINE ERR: ${engineInitError}`
+                      : 'LOADING 3D ASSETS...'}
+                </span>
               </Button>
             )}
           </div>
@@ -423,7 +581,7 @@ export const PrivateMultiplayerPanel: React.FC<PrivateMultiplayerPanelProps> = (
         {/* Mode Selection + Create / Join Private Room */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
           {/* Left 7: Mode Selection */}
-          <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-3 gap-3">
             <button
               type="button"
               onClick={() => setSelectedMode('DUEL_1V1')}
@@ -438,14 +596,19 @@ export const PrivateMultiplayerPanel: React.FC<PrivateMultiplayerPanelProps> = (
                   <Badge variant="accent">MODE A // 2 MAX</Badge>
                   <Swords className="w-4 h-4 text-accent" />
                 </div>
-                <h3 className="font-display text-xl uppercase text-text-primary">1v1 DUEL</h3>
+                <h3 className="font-display text-lg uppercase text-text-primary">
+                  1v1 TACTICAL DUEL
+                </h3>
                 <p className="text-xs text-text-secondary">
-                  Private 2-player head-to-head showdown across large 640m City District, Highland
-                  Village, or Valley arenas. First to {duelScoreLimit} kills wins.
+                  Competitive 2-player tactical warfare across 720m Border Battlefield or urban/village arenas.
                 </p>
               </div>
               <div className="font-mono text-2xs text-accent">
-                FIRST TO 10 KILLS • 4s RESPAWN • SCOREBOARD
+                {selectedRuleset === 'ELIMINATION_BO5'
+                  ? 'BEST OF 5 • NO RESPAWN'
+                  : selectedRuleset === 'SECTOR_CONTROL'
+                    ? 'SECTOR CTRL • 100 PTS'
+                    : `FIRST TO ${duelScoreLimit} KILLS`}
               </div>
             </button>
 
@@ -463,16 +626,49 @@ export const PrivateMultiplayerPanel: React.FC<PrivateMultiplayerPanelProps> = (
                   <Badge variant="ally">MODE B // 10 MAX</Badge>
                   <Users className="w-4 h-4 text-ally" />
                 </div>
-                <h3 className="font-display text-xl uppercase text-text-primary">
+                <h3 className="font-display text-lg uppercase text-text-primary">
                   5v5 TEAM BATTLE
                 </h3>
                 <p className="text-xs text-text-secondary">
-                  Private 5v5 squad warfare (Myanmar Army vs EAO Forces). Team assignment, live kill
-                  feed, respawn, and team scoreboard.
+                  Private 5v5 squad warfare (Myanmar Army vs EAO Forces). Vehicles, kill feed & scoreboard.
                 </p>
               </div>
               <div className="font-mono text-2xs text-ally">
-                5 PLAYERS / TEAM • TARGET {teamScoreLimit} • TEAM SCORE
+                5 / TEAM • TARGET {teamScoreLimit}
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedMode('ZOMBIE_COOP');
+                setSelectedMapId('city_district');
+                setMatchDurationSec(900);
+              }}
+              className={`text-left p-4 rounded-sm border transition-all cursor-pointer flex flex-col justify-between gap-3 ${
+                selectedMode === 'ZOMBIE_COOP'
+                  ? 'bg-hostile-muted border-hostile shadow-glow'
+                  : 'bg-surface-muted border-surface-border hover:border-text-muted'
+              }`}
+            >
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <Badge variant="hostile">MODE C // 1–10 CO-OP</Badge>
+                  <Shield className="w-4 h-4 text-hostile" />
+                </div>
+                <h3 className="font-display text-lg uppercase text-text-primary font-myanmar">
+                  ZOMBIE OUTBREAK
+                </h3>
+                <p className="text-xs text-text-secondary font-myanmar">
+                  {tText(
+                    'Defend the last holdout city with civilians & up to 24 allied soldiers, then roll Military Trucks to reclaim all 4 cities.',
+                    'ပြည်သူများနှင့် စစ်သား ၂၄ ဦးအထိ ပါဝင်ကာ နောက်ဆုံးမြို့ကို ကာကွယ်ပြီး Military Truck များဖြင့် တခြားမြို့များကို ပြန်သိမ်းပါ။',
+                    lang
+                  )}
+                </p>
+              </div>
+              <div className="font-mono text-2xs text-hostile">
+                1–10 PLAYERS • 0–24 SOLDIERS • 3× TRUCKS
               </div>
             </button>
           </div>
@@ -484,14 +680,90 @@ export const PrivateMultiplayerPanel: React.FC<PrivateMultiplayerPanelProps> = (
                 <span className="font-display text-base uppercase text-accent inline-flex items-center gap-1.5">
                   <Plus className="w-4 h-4" /> CREATE PRIVATE ROOM
                 </span>
-                <Badge variant={selectedMode === 'DUEL_1V1' ? 'accent' : 'ally'}>
-                  {selectedMode === 'DUEL_1V1' ? '1v1 DUEL' : '5v5 TEAM'}
+                <Badge
+                  variant={
+                    selectedMode === 'DUEL_1V1'
+                      ? 'accent'
+                      : selectedMode === 'ZOMBIE_COOP'
+                        ? 'hostile'
+                        : 'ally'
+                  }
+                >
+                  {selectedMode === 'DUEL_1V1'
+                    ? '1v1 DUEL'
+                    : selectedMode === 'ZOMBIE_COOP'
+                      ? 'ZOMBIE CO-OP'
+                      : '5v5 TEAM'}
                 </Badge>
               </div>
 
-              <div className="space-y-1.5">
+              {selectedMode === 'ZOMBIE_COOP' ? (
+                <div className="space-y-1.5">
+                  <span className="block font-mono text-2xs text-text-muted">
+                    CITY LIBERATION CAMPAIGN ({lobby.zombieProgress.length}/4 LIBERATED)
+                  </span>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {ZOMBIE_CITY_ORDER.map((cityId) => {
+                      const stage = ZOMBIE_CITY_STAGES[cityId];
+                      const active = selectedMapId === cityId;
+                      const cleared = lobby.zombieProgress.some((p) => p.cityId === cityId && p.liberatedCount > 0);
+                      return (
+                        <button
+                          key={cityId}
+                          type="button"
+                          onClick={() => setSelectedMapId(cityId)}
+                          className={`p-2 rounded-xs border text-left transition-colors cursor-pointer ${
+                            active
+                              ? 'bg-hostile-muted border-hostile text-text-primary'
+                              : 'bg-bg-elevated border-surface-border text-text-secondary hover:border-text-muted'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-1 font-mono text-2xs font-bold">
+                            <span>CITY {stage.stageOrder}</span>
+                            <span className={cleared ? 'text-success' : 'text-hostile'}>
+                              {cleared ? 'LIBERATED' : 'INFESTED'}
+                            </span>
+                          </div>
+                          <div className="font-mono text-2xs text-text-muted truncate font-myanmar">
+                            {tText(stage.name, stage.nameMm, lang)}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <p className="text-2xs text-text-secondary font-myanmar">
+                    {tText(
+                      ZOMBIE_CITY_STAGES[selectedMapId].subtitle,
+                      ZOMBIE_CITY_STAGES[selectedMapId].subtitleMm,
+                      lang
+                    )}
+                  </p>
+                  <div className="space-y-1 pt-1">
+                    <span className="block font-mono text-2xs text-text-muted">
+                      ALLIED AI SOLDIERS (BATTALION • 3× MILITARY TRUCKS)
+                    </span>
+                    <div className="grid grid-cols-5 gap-1">
+                      {[0, 6, 12, 18, 24].map((cnt) => (
+                        <button
+                          key={cnt}
+                          type="button"
+                          onClick={() => setAllySquadCount(cnt)}
+                          className={`py-1.5 rounded-xs border font-mono text-2xs font-bold transition-colors cursor-pointer ${
+                            allySquadCount === cnt
+                              ? 'bg-tatmadaw/25 border-tatmadaw text-text-primary'
+                              : 'bg-bg-elevated border-surface-border text-text-secondary hover:border-text-muted'
+                          }`}
+                        >
+                          {cnt}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-1.5">
                 <span className="block font-mono text-2xs text-text-muted">BATTLEFIELD ARENA</span>
-                <div className="grid grid-cols-3 gap-1.5">
+                <div className="grid grid-cols-2 gap-1.5">
                   {ARENA_MAP_ORDER.map((mId) => {
                     const spec = MULTIPLAYER_MAP_SPECS[mId];
                     const active = selectedMapId === mId;
@@ -507,14 +779,18 @@ export const PrivateMultiplayerPanel: React.FC<PrivateMultiplayerPanelProps> = (
                         }`}
                       >
                         <div className="font-mono text-2xs font-bold truncate">
-                          {mId === 'city_district'
-                            ? tText('CITY', 'မြို့ပြ', lang)
-                            : mId === 'highland_village'
-                              ? tText('VILLAGE', 'ကျေးရွာ', lang)
-                              : tText('VALLEY', 'တောတောင်', lang)}
+                          {mId === 'bago_east'
+                            ? tText('BAGO EAST', 'ပဲခူးအရှေ့ပိုင်း', lang)
+                            : mId === 'border_battlefield'
+                              ? tText('BORDER', 'နယ်စပ်တိုက်ပွဲ', lang)
+                              : mId === 'city_district'
+                                ? tText('CITY', 'မြို့ပြ', lang)
+                                : mId === 'highland_village'
+                                  ? tText('VILLAGE', 'ကျေးရွာ', lang)
+                                  : tText('VALLEY', 'တောတောင်', lang)}
                         </div>
                         <div className="font-mono text-2xs text-accent">
-                          {spec.sizeMeters}M × {spec.sizeMeters}M
+                          {spec.sizeMetersX ?? spec.sizeMeters}M × {spec.sizeMetersZ ?? spec.sizeMeters}M
                         </div>
                       </button>
                     );
@@ -528,10 +804,45 @@ export const PrivateMultiplayerPanel: React.FC<PrivateMultiplayerPanelProps> = (
                   )}
                 </p>
               </div>
+              )}
+
+              {selectedMode === 'DUEL_1V1' && (
+                <div className="space-y-1.5">
+                  <span className="block font-mono text-2xs text-text-muted">1V1 RULESET</span>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {DUEL_RULESET_OPTIONS.map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => {
+                          setSelectedRuleset(opt.id);
+                          if (opt.id === 'ELIMINATION_BO5') {
+                            setMatchDurationSec(SIMULATION_CONSTANTS.DUEL_ROUND_DURATION_SEC);
+                          }
+                        }}
+                        className={`px-2 py-1.5 rounded-xs border font-mono text-2xs font-bold transition-colors cursor-pointer ${
+                          selectedRuleset === opt.id
+                            ? 'bg-accent-muted border-accent text-text-primary'
+                            : 'bg-bg-elevated border-surface-border text-text-secondary hover:border-text-muted'
+                        }`}
+                      >
+                        {opt.shortLabel}
+                      </button>
+                    ))}
+                  </div>
+                  <p className="text-2xs text-text-secondary">
+                    {DUEL_RULESET_OPTIONS.find((o) => o.id === selectedRuleset)?.desc}
+                  </p>
+                </div>
+              )}
 
               <div className="grid grid-cols-2 gap-2 font-mono text-2xs">
                 <div>
-                  <label className="block text-text-muted mb-1">MATCH TIMER</label>
+                  <label className="block text-text-muted mb-1">
+                    {selectedMode === 'DUEL_1V1' && selectedRuleset === 'ELIMINATION_BO5'
+                      ? 'ROUND TIMER'
+                      : 'MATCH TIMER'}
+                  </label>
                   <select
                     value={matchDurationSec}
                     onChange={(e) => setMatchDurationSec(Number(e.target.value))}
@@ -545,22 +856,42 @@ export const PrivateMultiplayerPanel: React.FC<PrivateMultiplayerPanelProps> = (
                   </select>
                 </div>
                 <div>
-                  <label className="block text-text-muted mb-1">KILL TARGET</label>
-                  <select
-                    value={activeScoreLimit}
-                    onChange={(e) => {
-                      const val = Number(e.target.value);
-                      if (selectedMode === 'DUEL_1V1') setDuelScoreLimit(val);
-                      else setTeamScoreLimit(val);
-                    }}
-                    className="w-full px-2.5 py-1.5 rounded-xs bg-bg-elevated border border-surface-border text-text-primary"
-                  >
-                    {(selectedMode === 'DUEL_1V1' ? [5, 10, 15] : [25, 50, 75]).map((lim) => (
-                      <option key={lim} value={lim}>
-                        {lim} KILLS
-                      </option>
-                    ))}
-                  </select>
+                  <label className="block text-text-muted mb-1">
+                    {selectedMode === 'ZOMBIE_COOP'
+                      ? 'OBJECTIVE'
+                      : selectedMode === 'DUEL_1V1' && selectedRuleset === 'ELIMINATION_BO5'
+                        ? 'MATCH FORMAT'
+                        : selectedMode === 'DUEL_1V1' && selectedRuleset === 'SECTOR_CONTROL'
+                          ? 'SCORE TARGET'
+                          : 'KILL TARGET'}
+                  </label>
+                  {selectedMode === 'ZOMBIE_COOP' ? (
+                    <div className="w-full px-2.5 py-1.5 rounded-xs bg-bg-elevated border border-surface-border text-hostile font-bold">
+                      RECON + RESCUE + CLEAR
+                    </div>
+                  ) : selectedMode === 'DUEL_1V1' && selectedRuleset !== 'DEATHMATCH' ? (
+                    <div className="w-full px-2.5 py-1.5 rounded-xs bg-bg-elevated border border-surface-border text-accent font-bold">
+                      {selectedRuleset === 'ELIMINATION_BO5'
+                        ? 'BEST OF 5 (3 WINS)'
+                        : '100 CAPTURE PTS'}
+                    </div>
+                  ) : (
+                    <select
+                      value={activeScoreLimit}
+                      onChange={(e) => {
+                        const val = Number(e.target.value);
+                        if (selectedMode === 'DUEL_1V1') setDuelScoreLimit(val);
+                        else setTeamScoreLimit(val);
+                      }}
+                      className="w-full px-2.5 py-1.5 rounded-xs bg-bg-elevated border border-surface-border text-text-primary"
+                    >
+                      {(selectedMode === 'DUEL_1V1' ? [5, 10, 15] : [25, 50, 75]).map((lim) => (
+                        <option key={lim} value={lim}>
+                          {lim} KILLS
+                        </option>
+                      ))}
+                    </select>
+                  )}
                 </div>
               </div>
 
@@ -569,21 +900,33 @@ export const PrivateMultiplayerPanel: React.FC<PrivateMultiplayerPanelProps> = (
                 size="md"
                 className="w-full"
                 loading={lobby.mpBusy}
-                disabled={!engineReady}
                 onClick={() =>
                   void lobbyStore.createPrivateMultiplayerRoom({
                     mode: selectedMode,
                     mapId: selectedMapId,
+                    ruleset: selectedMode === 'DUEL_1V1' ? selectedRuleset : 'DEATHMATCH',
                     matchDurationSec,
                     scoreLimit: activeScoreLimit,
                     preferredTeam: selectedFaction as TeamSide,
+                    allySquadCount: selectedMode === 'ZOMBIE_COOP' ? allySquadCount : undefined,
                   })
                 }
               >
-                {engineReady
-                  ? `CREATE ${selectedMode === 'DUEL_1V1' ? '1v1 DUEL' : '5v5 TEAM'} ROOM`
-                  : 'LOADING 3D ASSETS...'}
+                {`CREATE ${
+                  selectedMode === 'DUEL_1V1'
+                    ? '1v1 DUEL'
+                    : selectedMode === 'ZOMBIE_COOP'
+                      ? 'ZOMBIE OUTBREAK'
+                      : '5v5 TEAM'
+                } ROOM`}
               </Button>
+              {!engineReady && (
+                <div className="font-mono text-2xs text-text-muted text-center">
+                  {engineInitError
+                    ? `3D Engine Error: ${engineInitError}`
+                    : '3D Battlefield assets warming in background...'}
+                </div>
+              )}
             </Card>
 
             <Card variant="muted" size="md" className="space-y-2.5">
@@ -604,7 +947,7 @@ export const PrivateMultiplayerPanel: React.FC<PrivateMultiplayerPanelProps> = (
                   variant="secondary"
                   size="md"
                   loading={lobby.mpBusy}
-                  disabled={!engineReady || joinCodeInput.trim().length < 8}
+                  disabled={joinCodeInput.trim().length < 8}
                   onClick={() =>
                     void lobbyStore.joinPrivateMultiplayerRoom({
                       roomCode: joinCodeInput,
@@ -654,9 +997,9 @@ export const PrivateMultiplayerPanel: React.FC<PrivateMultiplayerPanelProps> = (
               <div className="text-sm font-bold text-hostile">{lobby.mpStats.totalHeadshots}</div>
             </div>
             <div className="p-2.5 rounded-xs bg-surface-muted border border-surface-border">
-              <div className="text-2xs text-text-muted">MATCHES</div>
-              <div className="text-sm font-bold text-text-primary">
-                {lobby.mpStats.totalMatches}
+              <div className="text-2xs text-text-muted">ZOMBIE CITIES</div>
+              <div className="text-sm font-bold text-hostile">
+                {lobby.mpStats.citiesLiberated ?? 0} CLEARED ({lobby.mpStats.zombieKills ?? 0} K)
               </div>
             </div>
           </div>
@@ -670,7 +1013,12 @@ export const PrivateMultiplayerPanel: React.FC<PrivateMultiplayerPanelProps> = (
             {
               key: 'mode',
               header: 'MODE',
-              render: (r) => (r.mode === 'DUEL_1V1' ? '1v1 DUEL' : '5v5 TEAM'),
+              render: (r) =>
+                r.mode === 'DUEL_1V1'
+                  ? '1v1 DUEL'
+                  : r.mode === 'ZOMBIE_COOP'
+                    ? 'ZOMBIE CO-OP'
+                    : '5v5 TEAM',
             },
             {
               key: 'result',

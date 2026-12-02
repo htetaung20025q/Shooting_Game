@@ -13,6 +13,7 @@ import {
   missionUiController,
   useMissionUi,
 } from '../../engine/mission/MissionUIController';
+import { ZOMBIE_CITY_STAGES } from '../../../../shared/zombieOutbreak';
 import { tText } from '../../i18n/localization';
 import { lobbyStore, useHudTelemetry, useLobbyState } from '../../store/useGameStore';
 import { Badge, Button, Card, DataTable } from '../primitives/Atoms';
@@ -430,6 +431,19 @@ export const GameOverlays: React.FC = () => {
                 >
                   {hud.winnerText ?? tText('MATCH COMPLETE', 'တိုက်ပွဲ ပြီးဆုံးပြီ', lang)}
                 </h2>
+                {hud.zombieHud?.active && (
+                  <div className="mt-2 inline-flex flex-wrap items-center justify-center gap-3 px-3 py-1.5 rounded-xs bg-surface-muted border border-surface-border font-mono text-xs">
+                    <span className="text-ally">
+                      RECON {hud.zombieHud.reconCompleted}/{hud.zombieHud.reconTotal}
+                    </span>
+                    <span className="text-success">
+                      CIVILIANS SAVED {hud.zombieHud.civiliansSaved}/{hud.zombieHud.civiliansTotal}
+                    </span>
+                    <span className="text-hostile">
+                      ZOMBIES CLEARED {hud.zombieHud.zombiesKilled}/{hud.zombieHud.zombiesTotal}
+                    </span>
+                  </div>
+                )}
               </div>
 
               {/* Team Score Banner + Local Operator Summary */}
@@ -535,9 +549,29 @@ export const GameOverlays: React.FC = () => {
                   >
                     {tText('LEAVE PRIVATE ROOM', 'Private Room မှ ထွက်မည်', lang)}
                   </Button>
-                  {isPrivateHost && (
+                  {isPrivateHost && hud.zombieHud?.active && hud.zombieHud.nextCityMapId && isVictory && (
                     <Button
                       variant="primary"
+                      size="md"
+                      onClick={() => {
+                        gameEngineSingleton.colyseusMp.sendHostAdvanceZombieCity(
+                          hud.zombieHud!.nextCityMapId!
+                        );
+                      }}
+                    >
+                      <Play className="w-4 h-4" />
+                      <span className="font-myanmar">
+                        {tText(
+                          `NEXT CITY: ${ZOMBIE_CITY_STAGES[hud.zombieHud.nextCityMapId]?.name ?? 'INFESTED SECTOR'}`,
+                          `နောက်မြို့သို့: ${ZOMBIE_CITY_STAGES[hud.zombieHud.nextCityMapId]?.nameMm ?? 'ဇွန်ဘီမြို့'}`,
+                          lang
+                        )}
+                      </span>
+                    </Button>
+                  )}
+                  {isPrivateHost && (
+                    <Button
+                      variant={hud.zombieHud?.active && hud.zombieHud.nextCityMapId && isVictory ? 'secondary' : 'primary'}
                       size="md"
                       onClick={() => {
                         gameEngineSingleton.colyseusMp.sendHostReturnToLobby();

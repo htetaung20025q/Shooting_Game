@@ -1,7 +1,11 @@
 import {
+  BORDER_HIGHWAY_POINTS,
   CITY_DISTRICT_BRIDGES,
   HIGHLAND_VILLAGE_BRIDGE_ZS,
   LANDMARKS,
+  sampleBagoEastWalkableHeight,
+  sampleBorderBattlefieldTerrainHeight,
+  sampleBorderBattlefieldWalkableHeight,
   sampleCityDistrictTerrainHeight,
   sampleCityDistrictWalkableHeight,
   sampleHighlandRiverCenterX,
@@ -12,6 +16,229 @@ import {
   sampleWalkableSurfaceHeight,
 } from './terrainMath.js';
 import type { MultiplayerMapId, SharedVehicleTypeId, TeamSide } from './multiplayerTypes.js';
+import type { GisServerMapBundle } from './gisMapRegistry.js';
+import { BAGO_EAST_V1_SERVER_BUNDLE } from './generated/bagoEastServerData.js';
+
+export function getBagoEastServerBundle(): GisServerMapBundle {
+  return BAGO_EAST_V1_SERVER_BUNDLE;
+}
+
+/**
+ * Verified zero-OSM-building-overlap tactical base coordinates inside Eastern Bago (`bago_east`):
+ *  - Large Walled Myanmar Army Military Compound (104m x 78m): center (-250, -260)
+ *  - Small Compact EAO Forward Outpost (34m x 26m): center (-80, +20)
+ * Distance between bases: ~327.6m across central Eastern Bago streets.
+ */
+export const BAGO_EAST_BASES = {
+  TATMADAW_COMPOUND: {
+    centerX: -250,
+    centerZ: -260,
+    halfX: 52, // 104m wide walled compound
+    halfZ: 39, // 78m deep walled compound
+    gateHalfWidth: 8.5, // 17m wide fortified main gate for trucks & armor
+  },
+  EAO_OUTPOST: {
+    centerX: -80,
+    centerZ: 20,
+    halfX: 17, // 34m compact guerrilla outpost
+    halfZ: 13, // 26m deep
+  },
+} as const;
+
+let cachedBagoEastMilitaryBlueprint: SharedArenaBlueprint | null = null;
+
+/**
+ * Shared 1:1 blueprint for Eastern Bago's asymmetric bases:
+ *  1) Large fortified walled Myanmar Army compound (perimeter walls, gatehouse arch, 4 watchtowers,
+ *     HQ hall, 2 long barracks, parade courtyard, helipad, bunkers & motor pool)
+ *  2) Compact small-scale EAO forward outpost (low sandbag/timber barricades, 2 tents, 1 watch-post)
+ */
+export function buildBagoEastMilitaryBlueprint(): SharedArenaBlueprint {
+  if (cachedBagoEastMilitaryBlueprint) return cachedBagoEastMilitaryBlueprint;
+
+  const blocks: BlueprintBoxSpec[] = [];
+  const props: BlueprintPropSpec[] = [];
+  let seq = 0;
+
+  const yG = (x: number, z: number): number => sampleBagoEastWalkableHeight(x, z);
+
+  const pushBox = (
+    x: number,
+    yCenter: number,
+    z: number,
+    sx: number,
+    sy: number,
+    sz: number,
+    surface: BlueprintSurface,
+    serverSurfaceType: ServerSurfaceType,
+    rotY = 0,
+    tintHex?: number
+  ): void => {
+    blocks.push({
+      id: `bago_mil_blk_${++seq}`,
+      pos: [x, yCenter, z],
+      size: [sx, sy, sz],
+      rotY,
+      surface,
+      serverSurfaceType,
+      ...(tintHex !== undefined ? { tintHex } : {}),
+    });
+  };
+
+  const pushProp = (
+    modelPath: string,
+    x: number,
+    z: number,
+    rotY: number,
+    colliderHalfExtents: readonly [number, number, number],
+    colliderCenterOffset: readonly [number, number, number],
+    serverSurfaceType: ServerSurfaceType,
+    destructible?: BlueprintPropSpec['destructible']
+  ): void => {
+    props.push({
+      id: `bago_mil_prop_${++seq}`,
+      modelPath,
+      pos: [x, yG(x, z), z],
+      rotY,
+      colliderHalfExtents,
+      colliderCenterOffset,
+      serverSurfaceType,
+      ...(destructible ? { destructible } : {}),
+    });
+  };
+
+  // ============================================================================
+  // 1. LARGE WALLED MYANMAR ARMY COMPOUND (104m x 78m @ -250, -260)
+  // ============================================================================
+  const tc = BAGO_EAST_BASES.TATMADAW_COMPOUND;
+  const cx = tc.centerX;
+  const cz = tc.centerZ;
+  const hx = tc.halfX;
+  const hz = tc.halfZ;
+  const wallH = 3.4;
+  const wallT = 0.65;
+  const baseY = yG(cx, cz);
+
+  // Flat concrete parade/courtyard pad & motor pool apron
+  pushBox(cx, baseY - 0.14, cz, hx * 2 - 2.0, 0.32, hz * 2 - 2.0, 'concrete', 'concrete', 0, 0x9b968a);
+
+  // North Perimeter Wall (segmented to hug gentle DEM slope cleanly)
+  for (let s = 0; s < 4; s++) {
+    const segLen = (hx * 2) / 4;
+    const wx = cx - hx + segLen * (s + 0.5);
+    const wy = yG(wx, cz - hz);
+    pushBox(wx, wy + wallH * 0.5, cz - hz, segLen + 0.2, wallH, wallT, 'brick', 'concrete', 0, 0x9b8e78);
+    // Concrete coping & top security rail
+    pushBox(wx, wy + wallH + 0.18, cz - hz, segLen + 0.2, 0.24, wallT + 0.2, 'concrete', 'concrete', 0, 0x6f6c64);
+  }
+
+  // West Perimeter Wall (continuous 78m)
+  for (let s = 0; s < 3; s++) {
+    const segLen = (hz * 2) / 3;
+    const wz = cz - hz + segLen * (s + 0.5);
+    const wy = yG(cx - hx, wz);
+    pushBox(cx - hx, wy + wallH * 0.5, wz, wallT, wallH, segLen + 0.2, 'brick', 'concrete', 0, 0x9b8e78);
+    pushBox(cx - hx, wy + wallH + 0.18, wz, wallT + 0.2, 0.24, segLen + 0.2, 'concrete', 'concrete', 0, 0x6f6c64);
+  }
+
+  // East Perimeter Wall (with 12m side tactical exit gate for vehicles/infantry)
+  const eastTopLen = 33;
+  const eastBotLen = 33;
+  const eastTopZ = cz - hz + eastTopLen * 0.5;
+  const eastBotZ = cz + hz - eastBotLen * 0.5;
+  pushBox(cx + hx, yG(cx + hx, eastTopZ) + wallH * 0.5, eastTopZ, wallT, wallH, eastTopLen, 'brick', 'concrete', 0, 0x9b8e78);
+  pushBox(cx + hx, yG(cx + hx, eastBotZ) + wallH * 0.5, eastBotZ, wallT, wallH, eastBotLen, 'brick', 'concrete', 0, 0x9b8e78);
+
+  // South Perimeter Wall with Wide 17m Fortified Main Gatehouse facing Central Eastern Bago
+  const southSegLen = hx - tc.gateHalfWidth; // 43.5m each side
+  const southLeftX = cx - hx + southSegLen * 0.5;
+  const southRightX = cx + hx - southSegLen * 0.5;
+  const southZ = cz + hz;
+  pushBox(southLeftX, yG(southLeftX, southZ) + wallH * 0.5, southZ, southSegLen, wallH, wallT, 'brick', 'concrete', 0, 0x9b8e78);
+  pushBox(southRightX, yG(southRightX, southZ) + wallH * 0.5, southZ, southSegLen, wallH, wallT, 'brick', 'concrete', 0, 0x9b8e78);
+
+  // Fortified Main Gate Pillars, Overhead Gate Archway (5.8m clearance) & Twin Sentry Booths
+  const gateY = yG(cx, southZ);
+  pushBox(cx - tc.gateHalfWidth - 0.8, gateY + 3.2, southZ, 1.8, 6.4, 1.8, 'concrete', 'concrete', 0, 0x4c5a3f);
+  pushBox(cx + tc.gateHalfWidth + 0.8, gateY + 3.2, southZ, 1.8, 6.4, 1.8, 'concrete', 'concrete', 0, 0x4c5a3f);
+  pushBox(cx, gateY + 6.1, southZ, tc.gateHalfWidth * 2 + 3.4, 1.25, 1.5, 'concrete', 'concrete', 0, 0x3b4a32);
+  // Twin sentry guardhouses flanking the main gate
+  pushBox(cx - tc.gateHalfWidth - 3.6, gateY + 1.65, southZ - 2.6, 3.8, 3.3, 3.6, 'concrete', 'concrete', 0, 0x8d8876);
+  pushBox(cx + tc.gateHalfWidth + 3.6, gateY + 1.65, southZ - 2.6, 3.8, 3.3, 3.6, 'concrete', 'concrete', 0, 0x8d8876);
+
+  // 4 Corner Perimeter Watchtowers
+  pushProp('/assets/models/watchtower.glb', cx - hx + 4.5, cz - hz + 4.5, Math.PI * 0.25, [1.8, 3.2, 1.8], [0, 3.2, 0], 'wood');
+  pushProp('/assets/models/watchtower.glb', cx + hx - 4.5, cz - hz + 4.5, -Math.PI * 0.25, [1.8, 3.2, 1.8], [0, 3.2, 0], 'wood');
+  pushProp('/assets/models/watchtower.glb', cx - hx + 4.5, cz + hz - 4.5, Math.PI * 0.75, [1.8, 3.2, 1.8], [0, 3.2, 0], 'wood');
+  pushProp('/assets/models/watchtower.glb', cx + hx - 4.5, cz + hz - 4.5, -Math.PI * 0.75, [1.8, 3.2, 1.8], [0, 3.2, 0], 'wood');
+
+  // Battalion Command HQ Building (North-Center inside compound, 26m x 12m x 7.4m)
+  const hqX = cx;
+  const hqZ = cz - 23;
+  const hqY = yG(hqX, hqZ);
+  pushBox(hqX, hqY + 3.5, hqZ, 26.0, 7.0, 12.0, 'concrete', 'concrete', 0, 0xc7bea4);
+  pushBox(hqX, hqY + 7.4, hqZ, 27.2, 0.9, 13.2, 'corrugated', 'metal', 0, 0x3b5241);
+
+  // Two Long Infantry Barracks (West Wing & East Wing)
+  const barW_X = cx - 34;
+  const barW_Z = cz - 4;
+  const barW_Y = yG(barW_X, barW_Z);
+  pushBox(barW_X, barW_Y + 2.3, barW_Z, 11.0, 4.6, 28.0, 'concrete', 'concrete', 0, 0xbdb49a);
+  pushBox(barW_X, barW_Y + 4.9, barW_Z, 12.0, 0.65, 29.0, 'corrugated', 'metal', 0, 0x5c362a);
+
+  const barE_X = cx + 34;
+  const barE_Z = cz - 14;
+  const barE_Y = yG(barE_X, barE_Z);
+  pushBox(barE_X, barE_Y + 2.3, barE_Z, 11.0, 4.6, 24.0, 'concrete', 'concrete', 0, 0xbdb49a);
+  pushBox(barE_X, barE_Y + 4.9, barE_Z, 12.0, 0.65, 25.0, 'corrugated', 'metal', 0, 0x5c362a);
+
+  // Concrete Helipad Apron (SW interior quadrant)
+  const heliX = cx - 32;
+  const heliZ = cz + 22;
+  pushBox(heliX, yG(heliX, heliZ) + 0.08, heliZ, 18.0, 0.22, 18.0, 'asphalt', 'concrete', 0, 0x3a3e40);
+
+  // Compound Props: Flagpole, Military Tents, Shipping Containers, Sandbag Bunkers & Jersey Barriers
+  pushProp('/assets/models/flagpole_myanmar.glb', cx, cz - 6, 0, [0.4, 3.5, 0.4], [0, 3.5, 0], 'metal');
+  pushProp('/assets/models/military_tent.glb', cx + 22, cz + 18, 0, [2.6, 1.5, 3.6], [0, 1.5, 0], 'dirt');
+  pushProp('/assets/models/military_tent.glb', cx + 32, cz + 18, 0, [2.6, 1.5, 3.6], [0, 1.5, 0], 'dirt');
+  pushProp('/assets/models/shipping_container.glb', cx - 18, cz - 26, Math.PI * 0.5, [1.25, 1.32, 3.05], [0, 1.32, 0], 'metal');
+  pushProp('/assets/models/shipping_container.glb', cx + 20, cz - 26, Math.PI * 0.5, [1.25, 1.32, 3.05], [0, 1.32, 0], 'metal');
+  pushProp('/assets/models/sandbag_bunker.glb', cx - 13, southZ + 4.5, 0, [2.1, 0.75, 1.05], [0, 0.75, 0], 'dirt');
+  pushProp('/assets/models/sandbag_bunker.glb', cx + 13, southZ + 4.5, 0, [2.1, 0.75, 1.05], [0, 0.75, 0], 'dirt');
+  pushProp('/assets/models/jersey_barrier.glb', cx - 9.5, southZ + 6.5, 0.25, [1.5, 0.55, 0.42], [0, 0.55, 0], 'concrete');
+  pushProp('/assets/models/jersey_barrier.glb', cx + 9.5, southZ + 6.5, -0.25, [1.5, 0.55, 0.42], [0, 0.55, 0], 'concrete');
+
+  // ============================================================================
+  // 2. SMALL COMPACT EAO FORWARD OUTPOST (34m x 26m @ -80, +20 — 328m away!)
+  // ============================================================================
+  const eo = BAGO_EAST_BASES.EAO_OUTPOST;
+  const ex = eo.centerX;
+  const ez = eo.centerZ;
+  const ehx = eo.halfX;
+  const ehz = eo.halfZ;
+  const barH = 1.25; // Low agile sandbag/timber cover wall (modest small guerrilla outpost)
+
+  // Low segmented perimeter timber/sandbag barricades with open tactical flanks
+  pushBox(ex - 9, yG(ex - 9, ez - ehz) + barH * 0.5, ez - ehz, 12.0, barH, 0.55, 'timber', 'wood', 0, 0x6f593f);
+  pushBox(ex + 9, yG(ex + 9, ez - ehz) + barH * 0.5, ez - ehz, 12.0, barH, 0.55, 'timber', 'wood', 0, 0x6f593f);
+  pushBox(ex - ehx, yG(ex - ehx, ez) + barH * 0.5, ez, 0.55, barH, 16.0, 'timber', 'wood', 0, 0x6f593f);
+  pushBox(ex + ehx, yG(ex + ehx, ez) + barH * 0.5, ez, 0.55, barH, 16.0, 'timber', 'wood', 0, 0x6f593f);
+  pushBox(ex, yG(ex, ez + ehz) + barH * 0.5, ez + ehz, 22.0, barH, 0.55, 'timber', 'wood', 0, 0x6f593f);
+
+  // Small EAO Camp Props: 2 Field Tents, 1 Timber Lookout Post, Sandbag Bunker, Crates & EAO Flag
+  pushProp('/assets/models/flagpole_eao.glb', ex, ez, 0, [0.4, 3.5, 0.4], [0, 3.5, 0], 'metal');
+  pushProp('/assets/models/military_tent.glb', ex - 8.5, ez + 5.5, 0.15, [2.6, 1.5, 3.6], [0, 1.5, 0], 'dirt');
+  pushProp('/assets/models/military_tent.glb', ex + 8.5, ez + 5.5, -0.15, [2.6, 1.5, 3.6], [0, 1.5, 0], 'dirt');
+  pushProp('/assets/models/watchtower.glb', ex + 11.5, ez - 7.5, -Math.PI * 0.75, [1.8, 3.2, 1.8], [0, 3.2, 0], 'wood');
+  pushProp('/assets/models/sandbag_bunker.glb', ex - 5.5, ez - 9.5, Math.PI, [2.1, 0.75, 1.05], [0, 0.75, 0], 'dirt');
+  pushProp('/assets/models/destructible_crate.glb', ex - 2.5, ez + 6.5, 0.3, [0.75, 0.65, 0.75], [0, 0.65, 0], 'wood', { hp: 85, explosive: false });
+  pushProp('/assets/models/destructible_crate.glb', ex + 3.0, ez + 6.0, -0.2, [0.75, 0.65, 0.75], [0, 0.65, 0], 'wood', { hp: 85, explosive: false });
+
+  cachedBagoEastMilitaryBlueprint = { blocks, props };
+  return cachedBagoEastMilitaryBlueprint;
+}
+
+export type ServerSurfaceType = 'concrete' | 'metal' | 'dirt' | 'wood';
 
 export type BlueprintSurface =
   | 'concrete'
@@ -31,7 +258,7 @@ export interface BlueprintBoxSpec {
   readonly size: readonly [number, number, number];
   readonly rotY: number;
   readonly surface: BlueprintSurface;
-  readonly serverSurfaceType: 'concrete' | 'metal' | 'dirt';
+  readonly serverSurfaceType: ServerSurfaceType;
   readonly tintHex?: number;
   readonly castShadow?: boolean;
   readonly invisible?: boolean;
@@ -44,7 +271,7 @@ export interface BlueprintPropSpec {
   readonly rotY: number;
   readonly colliderHalfExtents: readonly [number, number, number];
   readonly colliderCenterOffset: readonly [number, number, number];
-  readonly serverSurfaceType: 'concrete' | 'metal' | 'dirt';
+  readonly serverSurfaceType: ServerSurfaceType;
   readonly destructible?: {
     readonly hp: number;
     readonly explosive: boolean;
@@ -63,7 +290,7 @@ export interface ColliderBoxSpec {
   readonly pos: readonly [number, number, number];
   readonly halfExtents: readonly [number, number, number];
   readonly rotY: number;
-  readonly surfaceType: 'concrete' | 'metal' | 'dirt';
+  readonly surfaceType: ServerSurfaceType;
 }
 
 export interface MultiplayerSpawnSpec {
@@ -380,9 +607,10 @@ export function buildSectorZeroServerColliders(): readonly ColliderBoxSpec[] {
   return colliders;
 }
 
-function toServerSurface(surface: BlueprintSurface): 'concrete' | 'metal' | 'dirt' {
+function toServerSurface(surface: BlueprintSurface): ServerSurfaceType {
+  if (surface === 'timber') return 'wood';
   if (surface === 'gunmetal' || surface === 'corrugated') return 'metal';
-  if (surface === 'laterite' || surface === 'forest_floor' || surface === 'timber') return 'dirt';
+  if (surface === 'laterite' || surface === 'forest_floor') return 'dirt';
   return 'concrete';
 }
 
@@ -741,11 +969,372 @@ export function buildHighlandVillageBlueprint(): SharedArenaBlueprint {
   return { blocks, props };
 }
 
+export function buildBorderBattlefieldBlueprint(): SharedArenaBlueprint {
+  const blocks: BlueprintBoxSpec[] = [];
+  const props: BlueprintPropSpec[] = [];
+  let blkSeq = 0;
+  let propSeq = 0;
+
+  const addBlock = (
+    pos: readonly [number, number, number],
+    size: readonly [number, number, number],
+    surface: BlueprintSurface,
+    tintHex?: number,
+    rotY = 0,
+    invisible = false
+  ): void => {
+    blocks.push({
+      id: `border_blk_${++blkSeq}`,
+      pos,
+      size,
+      rotY,
+      surface,
+      serverSurfaceType: toServerSurface(surface),
+      tintHex,
+      castShadow: surface !== 'water' && surface !== 'glass' && !invisible,
+      invisible,
+    });
+  };
+
+  const addPropOnGround = (
+    modelPath: string,
+    x: number,
+    z: number,
+    rotY: number,
+    colliderHalfExtents: readonly [number, number, number],
+    colliderCenterOffset: readonly [number, number, number],
+    serverSurfaceType: ServerSurfaceType,
+    destructible?: BlueprintPropSpec['destructible']
+  ): void => {
+    const gy = sampleBorderBattlefieldTerrainHeight(x, z);
+    props.push({
+      id: `border_prop_${++propSeq}`,
+      modelPath,
+      pos: [x, gy, z],
+      rotY,
+      colliderHalfExtents,
+      colliderCenterOffset,
+      serverSurfaceType,
+      destructible,
+    });
+  };
+
+  const barrierHit = { hp: 145, explosive: false } as const;
+  const crateHit = { hp: 85, explosive: false } as const;
+  const barrelHit = { hp: 48, explosive: true, explosionRadius: 7.5, explosionDamage: 115 } as const;
+  const truckHit = { hp: 165, explosive: true, explosionRadius: 10.5, explosionDamage: 150 } as const;
+
+  // ============================================================================
+  // ZONE B: Continuous 720m Border Highway Corridor + Roadside Weigh Station
+  // ============================================================================
+  for (let i = 0; i < BORDER_HIGHWAY_POINTS.length - 1; i++) {
+    const [ax, az] = BORDER_HIGHWAY_POINTS[i];
+    const [bx, bz] = BORDER_HIGHWAY_POINTS[i + 1];
+    const dx = bx - ax;
+    const dz = bz - az;
+    const len = Math.hypot(dx, dz) + 2.5;
+    const rotY = -Math.atan2(dz, dx);
+    const midX = (ax + bx) * 0.5;
+    const midZ = (az + bz) * 0.5;
+    const midY = 1.56;
+    // Paved 2-lane asphalt slab flush on graded roadbed
+    addBlock([midX, midY, midZ], [len, 0.1, 10.6], 'asphalt', 0x2f3338, rotY, false);
+    // Dashed centerline markings
+    const steps = Math.max(2, Math.floor(len / 14));
+    for (let s = 0; s < steps; s++) {
+      const t = (s + 0.5) / steps;
+      const sx = ax + dx * t;
+      const sz = az + dz * t;
+      addBlock([sx, midY + 0.055, sz], [5.8, 0.02, 0.22], 'concrete', 0xd8a82e, rotY, false);
+    }
+  }
+
+  // Highway K-Rail Guard Barriers & Damaged Convoy Wrecks (Cover along road)
+  addPropOnGround('/assets/models/military_truck.glb', -168, -42, 0.42, [1.28, 1.45, 3.15], [0, 1.45, 0], 'metal', truckHit);
+  addPropOnGround('/assets/models/ford_raptor.glb', -96, -66, -0.35, [1.14, 0.98, 2.86], [0, 0.98, 0], 'metal', truckHit);
+  addPropOnGround('/assets/models/apc_vehicle.glb', 84, -67, 1.24, [1.35, 1.18, 3.25], [0, 1.18, 0], 'metal', truckHit);
+  addPropOnGround('/assets/models/ford_raptor.glb', 196, -37, -1.9, [1.14, 0.98, 2.86], [0, 0.98, 0], 'metal', truckHit);
+
+  for (const [bx, bz, rot] of [
+    [-198, -22, 0.22], [-152, -46, 0.35], [-114, -61, 0.28],
+    [16, -79, -0.05], [64, -74, -0.18], [116, -59, -0.22], [182, -41, -0.24],
+  ] as const) {
+    addPropOnGround('/assets/models/jersey_barrier.glb', bx, bz, rot, [0.35, 0.54, 1.45], [0, 0.54, 0], 'concrete', barrierHit);
+  }
+
+  // East Highway Weigh Station & Abandoned Roadside Building ([+145, -52], plateau y = 1.6m)
+  const wsY = 1.6;
+  addBlock([148, wsY + 0.14, -64], [12.8, 0.28, 8.8], 'concrete', 0x6f7377); // Weigh floor
+  addBlock([148, wsY + 1.9, -68.2], [12.4, 3.2, 0.38], 'brick', 0x7b5643); // North back wall
+  addBlock([142.0, wsY + 1.9, -64], [0.38, 3.2, 8.2], 'brick', 0x7b5643); // West wall
+  addBlock([154.0, wsY + 1.9, -64], [0.38, 3.2, 8.2], 'brick', 0x7b5643); // East wall
+  addBlock([144.4, wsY + 1.9, -59.8], [4.6, 3.2, 0.38], 'brick', 0x7b5643); // South front left wall
+  addBlock([151.6, wsY + 1.9, -59.8], [4.6, 3.2, 0.38], 'brick', 0x7b5643); // South front right wall (center door open!)
+  addBlock([148, wsY + 3.62, -64], [13.4, 0.22, 9.6], 'corrugated', 0x4c5856); // Roof
+  addPropOnGround('/assets/models/shipping_container.glb', 132, -44, 0.12, [1.22, 1.3, 3.02], [0, 1.3, 0], 'metal');
+  addPropOnGround('/assets/models/shipping_container.glb', 162, -44, -0.24, [1.22, 1.3, 3.02], [0, 1.3, 0], 'metal');
+  addPropOnGround('/assets/models/explosive_barrel.glb', 136, -60, 0, [0.32, 0.48, 0.32], [0, 0.48, 0], 'metal', barrelHit);
+
+  // ============================================================================
+  // ZONE A: Border Checkpoint ([-28, -82], plateau y = 1.55m)
+  // ============================================================================
+  const cpX = -28;
+  const cpZ = -82;
+  const cpY = 1.55;
+  // Concrete customs apron slab
+  addBlock([cpX, cpY + 0.08, cpZ], [48, 0.16, 22], 'concrete', 0x62676d);
+  // Enterable Border Customs Gatehouse (North of lane at z = -94)
+  addBlock([cpX, cpY + 0.2, cpZ - 12], [14.6, 0.4, 7.6], 'concrete', 0x6c7175);
+  addBlock([cpX, cpY + 2.0, cpZ - 15.6], [14.2, 3.3, 0.38], 'concrete', 0x7c8184); // Back wall
+  addBlock([cpX - 6.9, cpY + 2.0, cpZ - 12], [0.38, 3.3, 7.0], 'concrete', 0x7c8184); // West wall
+  addBlock([cpX + 6.9, cpY + 2.0, cpZ - 12], [0.38, 3.3, 7.0], 'concrete', 0x7c8184); // East wall
+  // South front wall with open doorway + window openings
+  addBlock([cpX - 4.4, cpY + 1.0, cpZ - 8.4], [5.2, 1.3, 0.36], 'concrete', 0x787d81);
+  addBlock([cpX + 4.4, cpY + 1.0, cpZ - 8.4], [5.2, 1.3, 0.36], 'concrete', 0x787d81);
+  addBlock([cpX - 4.4, cpY + 3.15, cpZ - 8.4], [5.2, 1.0, 0.36], 'concrete', 0x787d81);
+  addBlock([cpX + 4.4, cpY + 3.15, cpZ - 8.4], [5.2, 1.0, 0.36], 'concrete', 0x787d81);
+  addBlock([cpX, cpY + 3.8, cpZ - 12], [15.4, 0.24, 8.4], 'corrugated', 0x44515a);
+
+  // Two Inspection Booths straddling highway lanes + striped boom gate beams
+  for (const boothX of [cpX - 7, cpX + 7]) {
+    addBlock([boothX, cpY + 1.45, cpZ - 2.6], [3.6, 2.7, 0.28], 'concrete', 0x868a8d);
+    addBlock([boothX, cpY + 1.45, cpZ + 2.6], [3.6, 2.7, 0.28], 'concrete', 0x868a8d);
+    addBlock([boothX, cpY + 2.95, cpZ], [4.2, 0.22, 6.2], 'corrugated', 0x3b4954);
+  }
+  addBlock([cpX - 15, cpY + 1.25, cpZ + 1.4], [5.5, 0.14, 0.14], 'gunmetal', 0xd64830, 0.08);
+  addBlock([cpX + 15, cpY + 1.25, cpZ - 1.4], [5.5, 0.14, 0.14], 'gunmetal', 0xd64830, -0.08);
+
+  // Checkpoint Chicanes, Watchtower, Shipping Containers & Sandbag Pillboxes
+  addPropOnGround('/assets/models/watchtower.glb', cpX + 19, cpZ - 10, Math.PI, [1.9, 0.2, 1.9], [0, 4.15, 0], 'wood');
+  addPropOnGround('/assets/models/shipping_container.glb', cpX - 24, cpZ - 9, 0.08, [1.22, 1.3, 3.02], [0, 1.3, 0], 'metal');
+  addPropOnGround('/assets/models/shipping_container.glb', cpX + 26, cpZ + 7, 1.54, [1.22, 1.3, 3.02], [0, 1.3, 0], 'metal');
+  addPropOnGround('/assets/models/jersey_barrier.glb', cpX - 18, cpZ - 3.5, 0.25, [0.35, 0.54, 1.45], [0, 0.54, 0], 'concrete', barrierHit);
+  addPropOnGround('/assets/models/jersey_barrier.glb', cpX - 14, cpZ + 3.8, -0.25, [0.35, 0.54, 1.45], [0, 0.54, 0], 'concrete', barrierHit);
+  addPropOnGround('/assets/models/jersey_barrier.glb', cpX + 16, cpZ - 3.6, -0.2, [0.35, 0.54, 1.45], [0, 0.54, 0], 'concrete', barrierHit);
+  addPropOnGround('/assets/models/sandbag_bunker.glb', cpX - 15, cpZ + 11, 0, [1.35, 0.85, 0.72], [0, 0.85, 0], 'dirt');
+  addPropOnGround('/assets/models/sandbag_bunker.glb', cpX + 13, cpZ + 11, 0, [1.35, 0.85, 0.72], [0, 0.85, 0], 'dirt');
+  addPropOnGround('/assets/models/destructible_crate.glb', cpX - 3, cpZ + 8, 0.3, [0.5, 0.46, 0.5], [0, 0.46, 0], 'wood', crateHit);
+  addPropOnGround('/assets/models/explosive_barrel.glb', cpX + 10, cpZ - 6, 0, [0.32, 0.48, 0.32], [0, 0.48, 0], 'metal', barrelHit);
+
+  // ============================================================================
+  // ZONE C: Forest Flanks Trail Structures & Hard Cover
+  // ============================================================================
+  // South Forest Outpost Cabin ([-24, +104]) & Bunker ([+82, +112])
+  const scY = sampleBorderBattlefieldTerrainHeight(-24, 104);
+  addBlock([-24, scY + 0.16, 104], [8.8, 0.32, 7.2], 'timber', 0x5c4228);
+  addBlock([-24, scY + 1.65, 107.4], [8.6, 2.7, 0.34], 'timber', 0x6a4d30);
+  addBlock([-28.1, scY + 1.65, 104], [0.34, 2.7, 6.8], 'timber', 0x6a4d30);
+  addBlock([-19.9, scY + 1.65, 104], [0.34, 2.7, 6.8], 'timber', 0x6a4d30);
+  addBlock([-24, scY + 3.12, 104], [9.4, 0.22, 7.8], 'corrugated', 0x455346);
+  addPropOnGround('/assets/models/sandbag_bunker.glb', -124, 98, 1.2, [1.35, 0.85, 0.72], [0, 0.85, 0], 'dirt');
+  addPropOnGround('/assets/models/sandbag_bunker.glb', 82, 112, -0.4, [1.35, 0.85, 0.72], [0, 0.85, 0], 'dirt');
+  addPropOnGround('/assets/models/sandbag_bunker.glb', -26, -148, Math.PI, [1.35, 0.85, 0.72], [0, 0.85, 0], 'dirt');
+  addPropOnGround('/assets/models/sandbag_bunker.glb', 88, -138, 2.8, [1.35, 0.85, 0.72], [0, 0.85, 0], 'dirt');
+  addPropOnGround('/assets/models/destructible_crate.glb', -20, 99, 0.2, [0.5, 0.46, 0.5], [0, 0.46, 0], 'wood', crateHit);
+
+  // ============================================================================
+  // ZONE D: Contested Trench Area (Walkable Excavated Network around [0, +8])
+  //   - Ground plateau = 1.80m; Excavated trench floor = 0.30m; Duckboard top = 0.39m
+  //   - Covered Dugouts sit with roof bottom = 2.68m (2.29m clear interior headroom!)
+  // ============================================================================
+  // 1. Walkable Timber Duckboard Trench Floors (flush on trench bed at y = 0.34m)
+  addBlock([0, 0.34, -20], [75.0, 0.1, 2.4], 'timber', 0x6c5136); // North trench line
+  addBlock([0, 0.34, 32], [75.0, 0.1, 2.4], 'timber', 0x6c5136);  // South trench line
+  addBlock([0, 0.34, 8], [75.0, 0.1, 2.6], 'timber', 0x6c5136);   // Mid East-West trench line
+  addBlock([-36, 0.34, 6], [2.4, 0.1, 52.0], 'timber', 0x6c5136); // West trench line
+  addBlock([36, 0.34, 6], [2.4, 0.1, 52.0], 'timber', 0x6c5136);  // East trench line
+  addBlock([0, 0.34, 6], [2.6, 0.1, 52.0], 'timber', 0x6c5136);   // Center North-South trench line
+  addBlock([0, 0.34, 8], [11.6, 0.1, 9.6], 'timber', 0x74583c);   // Central Nexus Strongpoint Floor
+
+  // 2. Sloped Entry/Exit Ramp Duckboards (smooth 5° transitions from ground 1.80m -> trench 0.39m)
+  // West ramp x: -52 -> -36 at z = +8 (step down heading East)
+  addBlock([-44, 1.07, 8], [16.4, 0.1, 2.6], 'timber', 0x664b32, 0);
+  addBlock([-44, 0.78, 8], [15.5, 0.12, 2.5], 'laterite', 0x5c4734, 0, true); // invisible angled guide unneeded if flat pitch applied via steps
+  // Rebuild ramps as crisp 8-step micro-ramps (< 0.18m per step -> well inside Rapier/server 0.46m autostep!)
+  blocks.pop();
+  blocks.pop();
+  for (let s = 0; s < 8; s++) {
+    const t = (s + 0.5) / 8;
+    const stepY = 1.72 - t * 1.38; // 1.63m down to 0.42m cleanly
+    const xW = -52 + t * 16;
+    const xE = 52 - t * 16;
+    const zN = -34 + t * 14;
+    const zS = 46 - t * 14;
+    addBlock([xW, stepY, 8], [2.25, 0.14, 2.7], 'timber', 0x6a4f34);
+    addBlock([xE, stepY, 8], [2.25, 0.14, 2.7], 'timber', 0x6a4f34);
+    addBlock([0, stepY, zN], [2.7, 0.14, 2.05], 'timber', 0x6a4f34);
+    addBlock([0, stepY, zS], [2.7, 0.14, 2.05], 'timber', 0x6a4f34);
+  }
+
+  // 3. Wooden Trench Revetment Wall Shoring Panels (never crossing intersections at x=-36,0,36 or z=-20,8,32)
+  const addRevetmentX = (x0: number, x1: number, zCenter: number, sideSign: -1 | 1): void => {
+    const len = x1 - x0;
+    addBlock([(x0 + x1) * 0.5, 1.05, zCenter + sideSign * 2.02], [len, 1.48, 0.18], 'timber', 0x563f2a);
+  };
+  const addRevetmentZ = (z0: number, z1: number, xCenter: number, sideSign: -1 | 1): void => {
+    const len = z1 - z0;
+    addBlock([xCenter + sideSign * 2.02, 1.05, (z0 + z1) * 0.5], [0.18, 1.48, len], 'timber', 0x563f2a);
+  };
+  // North trench walls (z = -20) leaving x=0 ramp & intersections clear
+  addRevetmentX(-33.5, -3.0, -20, -1);
+  addRevetmentX(3.0, 33.5, -20, -1);
+  addRevetmentX(-33.5, -3.0, -20, 1);
+  addRevetmentX(3.0, 33.5, -20, 1);
+  // South trench walls (z = +32) leaving x=0 ramp & intersections clear
+  addRevetmentX(-33.5, -3.0, 32, -1);
+  addRevetmentX(3.0, 33.5, 32, -1);
+  addRevetmentX(-33.5, -3.0, 32, 1);
+  addRevetmentX(3.0, 33.5, 32, 1);
+  // Mid EW trench walls (z = +8) outside Nexus pit (x in [-6.5..+6.5])
+  addRevetmentX(-33.5, -7.2, 8, -1);
+  addRevetmentX(-33.5, -7.2, 8, 1);
+  addRevetmentX(7.2, 33.5, 8, -1);
+  addRevetmentX(7.2, 33.5, 8, 1);
+  // West trench walls (x = -36) leaving z=+8 West ramp clear
+  addRevetmentZ(-17.5, 5.2, -36, -1);
+  addRevetmentZ(10.8, 29.5, -36, -1);
+  addRevetmentZ(-17.5, 5.2, -36, 1);
+  addRevetmentZ(10.8, 29.5, -36, 1);
+  // East trench walls (x = +36) leaving z=+8 East ramp clear
+  addRevetmentZ(-17.5, 5.2, 36, -1);
+  addRevetmentZ(10.8, 29.5, 36, -1);
+  addRevetmentZ(-17.5, 5.2, 36, 1);
+  addRevetmentZ(10.8, 29.5, 36, 1);
+  // Center NS walls (x = 0) outside Nexus pit (z in [+2.5..+13.5])
+  addRevetmentZ(-17.5, 2.0, 0, -1);
+  addRevetmentZ(-17.5, 2.0, 0, 1);
+  addRevetmentZ(14.0, 29.5, 0, -1);
+  addRevetmentZ(14.0, 29.5, 0, 1);
+
+  // 4. Reinforced Covered Trench Dugouts (2.30m interior clearance above 0.39m duckboards!)
+  const addDugoutAlongX = (cx: number, cz: number): void => {
+    // Timber support posts flush against trench walls (+-1.92m) leaving 3.6m clear walking corridor
+    for (const px of [cx - 2.6, cx, cx + 2.6]) {
+      addBlock([px, 1.52, cz - 1.92], [0.24, 2.32, 0.24], 'timber', 0x4b3522);
+      addBlock([px, 1.52, cz + 1.92], [0.24, 2.32, 0.24], 'timber', 0x4b3522);
+    }
+    // Roof ceiling deck: bottom at 2.68m (zero head snagging when standing!), corrugated + sandbag top
+    addBlock([cx, 2.78, cz], [6.2, 0.2, 4.6], 'timber', 0x5b422b);
+    addBlock([cx, 2.94, cz], [6.0, 0.14, 4.4], 'corrugated', 0x3f4742);
+    addBlock([cx, 3.12, cz], [5.4, 0.26, 3.8], 'laterite', 0x867452);
+  };
+  const addDugoutAlongZ = (cx: number, cz: number): void => {
+    for (const pz of [cz - 2.6, cz, cz + 2.6]) {
+      addBlock([cx - 1.92, 1.52, pz], [0.24, 2.32, 0.24], 'timber', 0x4b3522);
+      addBlock([cx + 1.92, 1.52, pz], [0.24, 2.32, 0.24], 'timber', 0x4b3522);
+    }
+    addBlock([cx, 2.78, cz], [4.6, 0.2, 6.2], 'timber', 0x5b422b);
+    addBlock([cx, 2.94, cz], [4.4, 0.14, 6.0], 'corrugated', 0x3f4742);
+    addBlock([cx, 3.12, cz], [3.8, 0.26, 5.4], 'laterite', 0x867452);
+  };
+  addDugoutAlongX(-20, -20);
+  addDugoutAlongX(20, 32);
+  addDugoutAlongZ(-36, -4);
+  addDugoutAlongZ(36, 20);
+
+  // 5. Trench Rim Sandbag & Concrete Parapet Cover Positions + Tactical Crates
+  for (const [sx, sz, rot] of [
+    [-40, -12, Math.PI * 0.5], [-40, 22, Math.PI * 0.5],
+    [40, -12, Math.PI * 0.5], [40, 22, Math.PI * 0.5],
+    [-14, -24, 0], [14, -24, 0],
+    [-14, 36, Math.PI], [14, 36, Math.PI],
+  ] as const) {
+    addPropOnGround('/assets/models/sandbag_bunker.glb', sx, sz, rot, [1.35, 0.85, 0.72], [0, 0.85, 0], 'dirt');
+  }
+  addPropOnGround('/assets/models/destructible_crate.glb', -4.2, 5.4, 0.4, [0.5, 0.46, 0.5], [0, 0.46, 0], 'wood', crateHit);
+  addPropOnGround('/assets/models/destructible_crate.glb', 4.2, 10.6, -0.3, [0.5, 0.46, 0.5], [0, 0.46, 0], 'wood', crateHit);
+
+  // ============================================================================
+  // ZONE E: Separated Opposing Spawn Compounds (~496m Apart, Zero Direct LOS!)
+  // ============================================================================
+  // 1. TATMADAW Forward Operating Base (West Compound at [-245, +24], pad y = 1.8m)
+  const wbx = -245;
+  const wbz = 24;
+  const wbY = 1.8;
+  addBlock([wbx, wbY + 0.08, wbz], [38, 0.16, 34], 'concrete', 0x5c625b);
+  addBlock([wbx - 19.2, wbY + 1.5, wbz], [0.65, 3.0, 34], 'concrete', 0x6d726b); // Back West wall
+  addBlock([wbx, wbY + 1.5, wbz - 17.2], [14, 3.0, 0.65], 'concrete', 0x6d726b); // North-West wall
+  addBlock([wbx + 12, wbY + 1.5, wbz - 17.2], [10, 3.0, 0.65], 'concrete', 0x6d726b); // North gate opening toward highway
+  addBlock([wbx - 2, wbY + 1.5, wbz + 17.2], [32, 3.0, 0.65], 'concrete', 0x6d726b); // South compound wall
+  addBlock([wbx + 19.2, wbY + 1.4, wbz - 10], [0.65, 2.8, 12], 'concrete', 0x6d726b); // East front N-wing
+  addBlock([wbx + 19.2, wbY + 1.4, wbz + 10], [0.65, 2.8, 12], 'concrete', 0x6d726b); // East front S-wing (10m center exit!)
+  // LOS-blocking defilade blast baffle wall in front of FOB East gate (prevents spawn-to-spawn sniping)
+  addBlock([wbx + 32, wbY + 1.65, wbz], [1.1, 3.3, 14.5], 'concrete', 0x727770);
+  // Enterable FOB Command Shed + Watchtower + Tents
+  addBlock([wbx - 9, wbY + 1.85, wbz - 4], [10, 3.4, 0.36], 'brick', 0x6a6e66);
+  addBlock([wbx - 9, wbY + 1.85, wbz + 4], [10, 3.4, 0.36], 'brick', 0x6a6e66);
+  addBlock([wbx - 14, wbY + 1.85, wbz], [0.36, 3.4, 8], 'brick', 0x6a6e66);
+  addBlock([wbx - 9, wbY + 3.65, wbz], [10.8, 0.22, 8.8], 'corrugated', 0x3b483f);
+  addPropOnGround('/assets/models/watchtower.glb', wbx + 14, wbz + 12, -Math.PI * 0.5, [1.9, 0.2, 1.9], [0, 4.15, 0], 'wood');
+  addPropOnGround('/assets/models/military_tent.glb', wbx - 6, wbz + 11, 0, [2.6, 1.5, 3.6], [0, 1.5, 0], 'dirt');
+  addPropOnGround('/assets/models/sandbag_bunker.glb', wbx + 23, wbz - 8, -Math.PI * 0.5, [1.35, 0.85, 0.72], [0, 0.85, 0], 'dirt');
+  addPropOnGround('/assets/models/sandbag_bunker.glb', wbx + 23, wbz + 8, -Math.PI * 0.5, [1.35, 0.85, 0.72], [0, 0.85, 0], 'dirt');
+
+  // 2. EAO Frontier Stronghold (East Compound at [+245, +12], pad y = 1.85m)
+  const ebx = 245;
+  const ebz = 12;
+  const ebY = 1.85;
+  addBlock([ebx, ebY + 0.08, ebz], [38, 0.16, 34], 'concrete', 0x625d56);
+  addBlock([ebx + 19.2, ebY + 1.5, ebz], [0.65, 3.0, 34], 'concrete', 0x706b64); // Back East wall
+  addBlock([ebx, ebY + 1.5, ebz - 17.2], [14, 3.0, 0.65], 'concrete', 0x706b64); // North-East wall (leaves West gate to highway)
+  addBlock([ebx - 12, ebY + 1.5, ebz - 17.2], [10, 3.0, 0.65], 'concrete', 0x706b64);
+  addBlock([ebx + 2, ebY + 1.5, ebz + 17.2], [32, 3.0, 0.65], 'concrete', 0x706b64); // South wall
+  addBlock([ebx - 19.2, ebY + 1.4, ebz - 10], [0.65, 2.8, 12], 'concrete', 0x706b64); // West front N-wing
+  addBlock([ebx - 19.2, ebY + 1.4, ebz + 10], [0.65, 2.8, 12], 'concrete', 0x706b64); // West front S-wing
+  // LOS-blocking defilade baffle wall outside EAO West gate
+  addBlock([ebx - 32, ebY + 1.65, ebz], [1.1, 3.3, 14.5], 'concrete', 0x736d65);
+  addBlock([ebx + 9, ebY + 1.85, ebz - 4], [10, 3.4, 0.36], 'brick', 0x7a5745);
+  addBlock([ebx + 9, ebY + 1.85, ebz + 4], [10, 3.4, 0.36], 'brick', 0x7a5745);
+  addBlock([ebx + 14, ebY + 1.85, ebz], [0.36, 3.4, 8], 'brick', 0x7a5745);
+  addBlock([ebx + 9, ebY + 3.65, ebz], [10.8, 0.22, 8.8], 'corrugated', 0x4e4238);
+  addPropOnGround('/assets/models/watchtower.glb', ebx - 14, ebz + 12, Math.PI * 0.5, [1.9, 0.2, 1.9], [0, 4.15, 0], 'wood');
+  addPropOnGround('/assets/models/military_tent.glb', ebx + 6, ebz + 11, 0, [2.6, 1.5, 3.6], [0, 1.5, 0], 'dirt');
+  addPropOnGround('/assets/models/sandbag_bunker.glb', ebx - 23, ebz - 8, Math.PI * 0.5, [1.35, 0.85, 0.72], [0, 0.85, 0], 'dirt');
+  addPropOnGround('/assets/models/sandbag_bunker.glb', ebx - 23, ebz + 8, Math.PI * 0.5, [1.35, 0.85, 0.72], [0, 0.85, 0], 'dirt');
+
+  return { blocks, props };
+}
+
 export function buildMapServerColliders(mapId: MultiplayerMapId = 'sector_zero'): readonly ColliderBoxSpec[] {
+  if (mapId === 'bago_east') {
+    const bp = buildBagoEastMilitaryBlueprint();
+    const milColliders: ColliderBoxSpec[] = [];
+    for (const blk of bp.blocks) {
+      if (blk.surface === 'water' || blk.surface === 'glass') continue;
+      // Skip thin flat ground pads (<= 0.35m height) so soldiers walk smoothly over parade yard
+      if (blk.size[1] <= 0.35) continue;
+      milColliders.push({
+        id: blk.id,
+        pos: blk.pos,
+        halfExtents: [blk.size[0] * 0.5, blk.size[1] * 0.5, blk.size[2] * 0.5],
+        rotY: blk.rotY,
+        surfaceType: blk.serverSurfaceType,
+      });
+    }
+    for (const prop of bp.props) {
+      const cos = Math.cos(prop.rotY);
+      const sin = Math.sin(prop.rotY);
+      const ox = prop.colliderCenterOffset[0] * cos + prop.colliderCenterOffset[2] * sin;
+      const oz = -prop.colliderCenterOffset[0] * sin + prop.colliderCenterOffset[2] * cos;
+      milColliders.push({
+        id: prop.id,
+        pos: [prop.pos[0] + ox, prop.pos[1] + prop.colliderCenterOffset[1], prop.pos[2] + oz],
+        halfExtents: prop.colliderHalfExtents,
+        rotY: prop.rotY,
+        surfaceType: prop.serverSurfaceType,
+      });
+    }
+    return [...BAGO_EAST_V1_SERVER_BUNDLE.serverColliders, ...milColliders];
+  }
   if (mapId === 'sector_zero') {
     return buildSectorZeroServerColliders();
   }
-  const bp = mapId === 'city_district' ? buildCityDistrictBlueprint() : buildHighlandVillageBlueprint();
+  const bp =
+    mapId === 'border_battlefield'
+      ? buildBorderBattlefieldBlueprint()
+      : mapId === 'city_district'
+        ? buildCityDistrictBlueprint()
+        : buildHighlandVillageBlueprint();
   const out: ColliderBoxSpec[] = [];
   for (const blk of bp.blocks) {
     if (blk.surface === 'water' || blk.surface === 'glass') continue;
@@ -776,6 +1365,47 @@ export function buildMapServerColliders(mapId: MultiplayerMapId = 'sector_zero')
 export function buildTeamBattleSpawns(
   mapId: MultiplayerMapId = 'sector_zero'
 ): readonly MultiplayerSpawnSpec[] {
+  if (mapId === 'bago_east') {
+    const tc = BAGO_EAST_BASES.TATMADAW_COMPOUND;
+    const eo = BAGO_EAST_BASES.EAO_OUTPOST;
+    const yG = (x: number, z: number) => sampleBagoEastWalkableHeight(x, z) + 0.22;
+    return [
+      // Myanmar Army spawns inside the Large Walled Compound parade courtyard facing SE main gate
+      { team: 'TATMADAW', pos: [tc.centerX - 8, yG(tc.centerX - 8, tc.centerZ + 4), tc.centerZ + 4], yaw: -Math.PI * 0.8 },
+      { team: 'TATMADAW', pos: [tc.centerX, yG(tc.centerX, tc.centerZ + 6), tc.centerZ + 6], yaw: -Math.PI * 0.8 },
+      { team: 'TATMADAW', pos: [tc.centerX + 8, yG(tc.centerX + 8, tc.centerZ + 4), tc.centerZ + 4], yaw: -Math.PI * 0.8 },
+      { team: 'TATMADAW', pos: [tc.centerX - 12, yG(tc.centerX - 12, tc.centerZ + 12), tc.centerZ + 12], yaw: -Math.PI * 0.8 },
+      { team: 'TATMADAW', pos: [tc.centerX + 12, yG(tc.centerX + 12, tc.centerZ + 12), tc.centerZ + 12], yaw: -Math.PI * 0.8 },
+      { team: 'TATMADAW', pos: [tc.centerX, yG(tc.centerX, tc.centerZ + 16), tc.centerZ + 16], yaw: -Math.PI * 0.8 },
+
+      // EAO spawns inside & around the Compact Forward Outpost (~328m away) facing NW
+      { team: 'EAO', pos: [eo.centerX - 4, yG(eo.centerX - 4, eo.centerZ - 4), eo.centerZ - 4], yaw: 0.45 },
+      { team: 'EAO', pos: [eo.centerX + 4, yG(eo.centerX + 4, eo.centerZ - 4), eo.centerZ - 4], yaw: 0.45 },
+      { team: 'EAO', pos: [eo.centerX - 6, yG(eo.centerX - 6, eo.centerZ + 2), eo.centerZ + 2], yaw: 0.45 },
+      { team: 'EAO', pos: [eo.centerX + 6, yG(eo.centerX + 6, eo.centerZ + 2), eo.centerZ + 2], yaw: 0.45 },
+      { team: 'EAO', pos: [eo.centerX, yG(eo.centerX, eo.centerZ - 7), eo.centerZ - 7], yaw: 0.45 },
+      { team: 'EAO', pos: [eo.centerX, yG(eo.centerX, eo.centerZ + 4), eo.centerZ + 4], yaw: 0.45 },
+    ];
+  }
+  if (mapId === 'border_battlefield') {
+    const yB = (x: number, z: number) => sampleBorderBattlefieldWalkableHeight(x, z) + 0.2;
+    return [
+      { team: 'TATMADAW', pos: [-248, yB(-248, 24), 24], yaw: -Math.PI * 0.5 },
+      { team: 'TATMADAW', pos: [-246, yB(-246, 16), 16], yaw: -Math.PI * 0.5 },
+      { team: 'TATMADAW', pos: [-246, yB(-246, 32), 32], yaw: -Math.PI * 0.5 },
+      { team: 'TATMADAW', pos: [-238, yB(-238, 18), 18], yaw: -Math.PI * 0.5 },
+      { team: 'TATMADAW', pos: [-238, yB(-238, 30), 30], yaw: -Math.PI * 0.5 },
+      { team: 'TATMADAW', pos: [-252, yB(-252, 24), 24], yaw: -Math.PI * 0.5 },
+
+      { team: 'EAO', pos: [248, yB(248, 12), 12], yaw: Math.PI * 0.5 },
+      { team: 'EAO', pos: [246, yB(246, 4), 4], yaw: Math.PI * 0.5 },
+      { team: 'EAO', pos: [246, yB(246, 20), 20], yaw: Math.PI * 0.5 },
+      { team: 'EAO', pos: [238, yB(238, 6), 6], yaw: Math.PI * 0.5 },
+      { team: 'EAO', pos: [238, yB(238, 18), 18], yaw: Math.PI * 0.5 },
+      { team: 'EAO', pos: [252, yB(252, 12), 12], yaw: Math.PI * 0.5 },
+    ];
+  }
+
   if (mapId === 'city_district') {
     const yW = (x: number, z: number) => sampleCityDistrictWalkableHeight(x, z) + 0.2;
     return [
@@ -845,6 +1475,36 @@ export interface MultiplayerVehicleSpawnSpec {
 export function buildMultiplayerVehicleSpawns(
   mapId: MultiplayerMapId = 'sector_zero'
 ): readonly MultiplayerVehicleSpawnSpec[] {
+  if (mapId === 'bago_east') {
+    const tc = BAGO_EAST_BASES.TATMADAW_COMPOUND;
+    const eo = BAGO_EAST_BASES.EAO_OUTPOST;
+    const yG = (x: number, z: number) => sampleBagoEastWalkableHeight(x, z) + 0.15;
+    return [
+      // Myanmar Army Heavy Compound Motor Pool (2 Trucks, Tank, Raptor, Helicopter)
+      { vehicleId: 'veh_mm_truck', typeId: 'military_truck', team: 'TATMADAW', pos: [tc.centerX + 18, yG(tc.centerX + 18, tc.centerZ + 4), tc.centerZ + 4], yaw: Math.PI },
+      { vehicleId: 'veh_mm_tank', typeId: 'tank', team: 'TATMADAW', pos: [tc.centerX - 14, yG(tc.centerX - 14, tc.centerZ + 22), tc.centerZ + 22], yaw: Math.PI },
+      { vehicleId: 'veh_mm_car', typeId: 'ford_raptor', team: 'TATMADAW', pos: [tc.centerX + 12, yG(tc.centerX + 12, tc.centerZ + 24), tc.centerZ + 24], yaw: Math.PI },
+      { vehicleId: 'veh_mm_heli', typeId: 'helicopter', team: 'TATMADAW', pos: [tc.centerX - 32, yG(tc.centerX - 32, tc.centerZ + 22), tc.centerZ + 22], yaw: Math.PI },
+      // Small EAO Outpost Light Mobility (1 Ford Raptor pickup + 1 light troop truck)
+      { vehicleId: 'veh_eao_car', typeId: 'ford_raptor', team: 'EAO', pos: [eo.centerX - 14, yG(eo.centerX - 14, eo.centerZ - 16), eo.centerZ - 16], yaw: 0.45 },
+      { vehicleId: 'veh_eao_truck', typeId: 'military_truck', team: 'EAO', pos: [eo.centerX + 16, yG(eo.centerX + 16, eo.centerZ - 14), eo.centerZ - 14], yaw: 0.45 },
+    ];
+  }
+  if (mapId === 'border_battlefield') {
+    const yB = (x: number, z: number) => sampleBorderBattlefieldWalkableHeight(x, z);
+    return [
+      { vehicleId: 'veh_mm_truck', typeId: 'military_truck', team: 'TATMADAW', pos: [-236, yB(-236, -6), -6], yaw: -Math.PI * 0.42 },
+      { vehicleId: 'veh_mm_tank', typeId: 'tank', team: 'TATMADAW', pos: [-214, yB(-214, 10), 10], yaw: -Math.PI * 0.5 },
+      { vehicleId: 'veh_mm_car', typeId: 'ford_raptor', team: 'TATMADAW', pos: [-226, yB(-226, 44), 44], yaw: -Math.PI * 0.62 },
+      { vehicleId: 'veh_mm_heli', typeId: 'helicopter', team: 'TATMADAW', pos: [-268, yB(-268, 52), 52], yaw: -Math.PI * 0.5 },
+
+      { vehicleId: 'veh_eao_car', typeId: 'ford_raptor', team: 'EAO', pos: [226, yB(226, 36), 36], yaw: Math.PI * 0.62 },
+      { vehicleId: 'veh_eao_tank', typeId: 'tank', team: 'EAO', pos: [214, yB(214, -4), -4], yaw: Math.PI * 0.5 },
+      { vehicleId: 'veh_eao_truck', typeId: 'military_truck', team: 'EAO', pos: [236, yB(236, -24), -24], yaw: Math.PI * 0.42 },
+      { vehicleId: 'veh_eao_heli', typeId: 'helicopter', team: 'EAO', pos: [268, yB(268, 42), 42], yaw: Math.PI * 0.5 },
+    ];
+  }
+
   if (mapId === 'city_district') {
     const yC = (x: number, z: number) => sampleCityDistrictWalkableHeight(x, z);
     return [
@@ -889,9 +1549,94 @@ export function buildMultiplayerVehicleSpawns(
   ];
 }
 
+/**
+ * Zombie Outbreak Convoy Motor Pool:
+ * Spawns 3× 6×6 Military Troop Carrier Trucks (24 seats total) + Ford Raptor + 105mm Tank + Helicopter
+ * neatly staged at the allied survivor base so players can load up to 24 allied soldiers and roll out!
+ */
+export function buildZombieConvoyVehicleSpawns(
+  mapId: MultiplayerMapId = 'city_district'
+): readonly MultiplayerVehicleSpawnSpec[] {
+  if (mapId === 'bago_east') {
+    const tb = BAGO_EAST_V1_SERVER_BUNDLE.tacticalPoints.tatmadawBase;
+    const yG = (x: number, z: number) => sampleBagoEastWalkableHeight(x, z) + 0.15;
+    return [
+      { vehicleId: 'veh_zom_truck_1', typeId: 'military_truck', team: 'TATMADAW', pos: [tb[0] + 8, yG(tb[0] + 8, tb[2] - 8), tb[2] - 8], yaw: -Math.PI * 0.5 },
+      { vehicleId: 'veh_zom_truck_2', typeId: 'military_truck', team: 'TATMADAW', pos: [tb[0] + 8, yG(tb[0] + 8, tb[2] + 6), tb[2] + 6], yaw: -Math.PI * 0.5 },
+      { vehicleId: 'veh_zom_truck_3', typeId: 'military_truck', team: 'TATMADAW', pos: [tb[0] + 20, yG(tb[0] + 20, tb[2]), tb[2]], yaw: -Math.PI * 0.5 },
+      { vehicleId: 'veh_zom_car', typeId: 'ford_raptor', team: 'TATMADAW', pos: [tb[0] - 10, yG(tb[0] - 10, tb[2] + 8), tb[2] + 8], yaw: -Math.PI * 0.5 },
+    ];
+  }
+  if (mapId === 'city_district') {
+    const yC = (x: number, z: number) => sampleCityDistrictWalkableHeight(x, z);
+    return [
+      { vehicleId: 'veh_zom_truck_1', typeId: 'military_truck', team: 'TATMADAW', pos: [-40, yC(-40, -196), -196], yaw: Math.PI },
+      { vehicleId: 'veh_zom_truck_2', typeId: 'military_truck', team: 'TATMADAW', pos: [-24, yC(-24, -196), -196], yaw: Math.PI },
+      { vehicleId: 'veh_zom_truck_3', typeId: 'military_truck', team: 'TATMADAW', pos: [-8, yC(-8, -196), -196], yaw: Math.PI },
+      { vehicleId: 'veh_zom_car', typeId: 'ford_raptor', team: 'TATMADAW', pos: [16, yC(16, -200), -200], yaw: Math.PI },
+      { vehicleId: 'veh_zom_tank', typeId: 'tank', team: 'TATMADAW', pos: [34, yC(34, -202), -202], yaw: Math.PI },
+      { vehicleId: 'veh_zom_heli', typeId: 'helicopter', team: 'TATMADAW', pos: [-72, yC(-72, -220), -220], yaw: Math.PI },
+    ];
+  }
+
+  if (mapId === 'highland_village') {
+    const yH = (x: number, z: number) => sampleHighlandVillageWalkableHeight(x, z);
+    return [
+      { vehicleId: 'veh_zom_truck_1', typeId: 'military_truck', team: 'TATMADAW', pos: [-96, yH(-96, -194), -194], yaw: Math.PI * 0.9 },
+      { vehicleId: 'veh_zom_truck_2', typeId: 'military_truck', team: 'TATMADAW', pos: [-78, yH(-78, -198), -198], yaw: Math.PI * 0.94 },
+      { vehicleId: 'veh_zom_truck_3', typeId: 'military_truck', team: 'TATMADAW', pos: [-60, yH(-60, -200), -200], yaw: Math.PI },
+      { vehicleId: 'veh_zom_car', typeId: 'ford_raptor', team: 'TATMADAW', pos: [-38, yH(-38, -200), -200], yaw: Math.PI },
+      { vehicleId: 'veh_zom_tank', typeId: 'tank', team: 'TATMADAW', pos: [-16, yH(-16, -202), -202], yaw: Math.PI },
+      { vehicleId: 'veh_zom_heli', typeId: 'helicopter', team: 'TATMADAW', pos: [-138, yH(-138, -210), -210], yaw: Math.PI * 0.8 },
+    ];
+  }
+
+  if (mapId === 'border_battlefield') {
+    const yB = (x: number, z: number) => sampleBorderBattlefieldWalkableHeight(x, z);
+    return [
+      { vehicleId: 'veh_zom_truck_1', typeId: 'military_truck', team: 'TATMADAW', pos: [-234, yB(-234, -4), -4], yaw: -Math.PI * 0.48 },
+      { vehicleId: 'veh_zom_truck_2', typeId: 'military_truck', team: 'TATMADAW', pos: [-234, yB(-234, 14), 14], yaw: -Math.PI * 0.5 },
+      { vehicleId: 'veh_zom_truck_3', typeId: 'military_truck', team: 'TATMADAW', pos: [-234, yB(-234, 32), 32], yaw: -Math.PI * 0.52 },
+      { vehicleId: 'veh_zom_car', typeId: 'ford_raptor', team: 'TATMADAW', pos: [-216, yB(-216, 42), 42], yaw: -Math.PI * 0.55 },
+      { vehicleId: 'veh_zom_tank', typeId: 'tank', team: 'TATMADAW', pos: [-212, yB(-212, 6), 6], yaw: -Math.PI * 0.5 },
+      { vehicleId: 'veh_zom_heli', typeId: 'helicopter', team: 'TATMADAW', pos: [-268, yB(-268, 52), 52], yaw: -Math.PI * 0.5 },
+    ];
+  }
+
+  return [
+    { vehicleId: 'veh_zom_truck_1', typeId: 'military_truck', team: 'TATMADAW', pos: [74, sampleTerrainHeight(74, -56), -56], yaw: Math.PI * 0.7 },
+    { vehicleId: 'veh_zom_truck_2', typeId: 'military_truck', team: 'TATMADAW', pos: [88, sampleTerrainHeight(88, -48), -48], yaw: Math.PI * 0.7 },
+    { vehicleId: 'veh_zom_truck_3', typeId: 'military_truck', team: 'TATMADAW', pos: [60, sampleTerrainHeight(60, -64), -64], yaw: Math.PI * 0.7 },
+    { vehicleId: 'veh_zom_car', typeId: 'ford_raptor', team: 'TATMADAW', pos: [82, sampleTerrainHeight(82, -34), -34], yaw: Math.PI * 0.65 },
+    { vehicleId: 'veh_zom_tank', typeId: 'tank', team: 'TATMADAW', pos: [64, sampleTerrainHeight(64, -38), -38], yaw: Math.PI * 0.65 },
+    { vehicleId: 'veh_zom_heli', typeId: 'helicopter', team: 'TATMADAW', pos: [98, sampleTerrainHeight(98, -74), -74], yaw: Math.PI * 0.72 },
+  ];
+}
+
 export function buildDuelSpawns(
   mapId: MultiplayerMapId = 'sector_zero'
 ): readonly MultiplayerSpawnSpec[] {
+  if (mapId === 'bago_east') {
+    const tc = BAGO_EAST_BASES.TATMADAW_COMPOUND;
+    const eo = BAGO_EAST_BASES.EAO_OUTPOST;
+    const yG = (x: number, z: number) => sampleBagoEastWalkableHeight(x, z) + 0.22;
+    return [
+      { team: 'TATMADAW', pos: [tc.centerX, yG(tc.centerX, tc.centerZ + 14), tc.centerZ + 14], yaw: -Math.PI * 0.8 },
+      { team: 'EAO', pos: [eo.centerX, yG(eo.centerX, eo.centerZ - 4), eo.centerZ - 4], yaw: 0.45 },
+      { team: 'TATMADAW', pos: [tc.centerX - 8, yG(tc.centerX - 8, tc.centerZ + 12), tc.centerZ + 12], yaw: -Math.PI * 0.8 },
+      { team: 'EAO', pos: [eo.centerX + 5, yG(eo.centerX + 5, eo.centerZ - 4), eo.centerZ - 4], yaw: 0.45 },
+    ];
+  }
+  if (mapId === 'border_battlefield') {
+    const yB = (x: number, z: number) => sampleBorderBattlefieldWalkableHeight(x, z) + 0.16;
+    return [
+      { team: 'TATMADAW', pos: [-248, yB(-248, 24), 24], yaw: -Math.PI * 0.5 },
+      { team: 'EAO', pos: [248, yB(248, 12), 12], yaw: Math.PI * 0.5 },
+      { team: 'TATMADAW', pos: [-246, yB(-246, 16), 16], yaw: -Math.PI * 0.5 },
+      { team: 'EAO', pos: [246, yB(246, 4), 4], yaw: Math.PI * 0.5 },
+    ];
+  }
+
   if (mapId === 'city_district') {
     const yC = (x: number, z: number) => sampleCityDistrictWalkableHeight(x, z) + 0.16;
     return [

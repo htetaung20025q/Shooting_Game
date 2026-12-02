@@ -1,11 +1,26 @@
 import type { SharedWeaponId } from './weaponSpecs.js';
 
-export type MultiplayerMode = 'DUEL_1V1' | 'TEAM_5V5';
-export type MultiplayerMapId = 'sector_zero' | 'city_district' | 'highland_village';
+export type MultiplayerMode = 'DUEL_1V1' | 'TEAM_5V5' | 'ZOMBIE_COOP';
+export type DuelRuleset = 'ELIMINATION_BO5' | 'SECTOR_CONTROL' | 'DEATHMATCH';
+export type ZombieCityPhase = 'RECON' | 'CLEARING' | 'BOSS_WAVE' | 'LIBERATED' | 'FAILED';
+export type ZombieMissionStyle = 'HOLDOUT_DEFENSE' | 'CONVOY_LIBERATION';
+export type ZombieArchetypeId = 'WALKER' | 'RUNNER' | 'BRUTE' | 'ALPHA_BOSS';
+export type ZombieAiState = 'IDLE' | 'PATROL' | 'HUNT' | 'ATTACK' | 'DEAD';
+export type CivilianAiState = 'SHELTERING' | 'FOLLOWING' | 'SAFE' | 'DEAD';
+export type AllySoldierRole = 'RIFLEMAN' | 'SUPPORT' | 'HEAVY' | 'SQUAD_LEADER';
+export type AllySoldierAiState = 'FOLLOW' | 'DEFEND' | 'BOARDING' | 'SEATED' | 'COMBAT' | 'DEAD';
+export type AllySquadOrder = 'FOLLOW' | 'LOAD_TRUCKS' | 'DEFEND_HOLDOUT';
+export type RoundPhase = 'PRE_ROUND' | 'ACTIVE' | 'ROUND_END' | 'MATCH_END';
+export type MultiplayerMapId =
+  | 'bago_east'
+  | 'border_battlefield'
+  | 'sector_zero'
+  | 'city_district'
+  | 'highland_village';
 export type TeamSide = 'TATMADAW' | 'EAO';
 export type RoomLifecycleStatus = 'LOBBY' | 'COUNTDOWN' | 'IN_PROGRESS' | 'ENDED' | 'CLOSED';
 export type MatchOutcome = 'WIN' | 'LOSS' | 'DRAW';
-export type PlayerStance = 'STAND' | 'CROUCH' | 'SPRINT';
+export type PlayerStance = 'STAND' | 'CROUCH' | 'PRONE' | 'SPRINT';
 export type HitboxZone = 'HEAD' | 'TORSO' | 'LIMB';
 
 export interface MultiplayerMapSpec {
@@ -15,11 +30,49 @@ export interface MultiplayerMapSpec {
   readonly summary: string;
   readonly summaryMm: string;
   readonly sizeMeters: number;
+  readonly sizeMetersX?: number;
+  readonly sizeMetersZ?: number;
   readonly segments: number;
   readonly boundsHalfExtent: number;
+  readonly boundsHalfX?: number;
+  readonly boundsHalfZ?: number;
+  readonly mapVersion?: string;
 }
 
 export const MULTIPLAYER_MAP_SPECS: Readonly<Record<MultiplayerMapId, MultiplayerMapSpec>> = {
+  bago_east: {
+    id: 'bago_east',
+    name: 'EASTERN BAGO CITY (REAL GIS // SHWEMAWDAW)',
+    nameMm: 'ပဲခူးမြို့ အရှေ့ပိုင်း (မြေပုံအစစ် // ရွှေမော်ဓော)',
+    summary:
+      'Geographically & architecturally accurate Eastern Bago city section: Bago River bridges, Myoma Market, Clock Tower, Shwemawdaw Pagoda, Kanbawzathadi Palace & 6,754 OSM buildings.',
+    summaryMm:
+      'ပဲခူးမြစ်တံတား၊ မြို့မဈေး၊ နာရီစင်၊ ရွှေမော်ဓောစေတီတော်၊ ကမ္ဘောဇသာဒီနန်းတော်နှင့် မြို့ပြအဆောက်အဦ ၆,၇၅၄ ခုပါဝင်သော ပဲခူးမြို့အရှေ့ပိုင်း မြေပုံအစစ်။',
+    sizeMeters: 2160,
+    sizeMetersX: 2160,
+    sizeMetersZ: 1640,
+    segments: 192,
+    boundsHalfExtent: 1080,
+    boundsHalfX: 1080,
+    boundsHalfZ: 820,
+    mapVersion: '1.0.0',
+  },
+  border_battlefield: {
+    id: 'border_battlefield',
+    name: 'BORDER BATTLEFIELD (HIGHWAY & TRENCHES)',
+    nameMm: 'နယ်စပ်စစ်မြေပြင် (အဝေးပြေးလမ်းနှင့် ကတုတ်ကျင်း)',
+    summary:
+      '720m × 540m tactical border arena with customs checkpoint, continuous highway corridor, dense forest flanks, walkable trench network & separated bases.',
+    summaryMm:
+      '၇၂၀ × ၅၄၀ မီတာ နယ်စပ်စစ်ဆေးရေးဂိတ်၊ အဝေးပြေးလမ်းမ၊ တောနက်တောင်တန်း၊ ကတုတ်ကျင်းကွန်ရက်နှင့် စခန်းကြီး ၂ ခု။',
+    sizeMeters: 720,
+    sizeMetersX: 720,
+    sizeMetersZ: 540,
+    segments: 270,
+    boundsHalfExtent: 344,
+    boundsHalfX: 344,
+    boundsHalfZ: 254,
+  },
   city_district: {
     id: 'city_district',
     name: 'CITY DISTRICT (URBAN SECTOR)',
@@ -59,8 +112,25 @@ export const SIMULATION_CONSTANTS = {
   DEFAULT_INTERP_BUFFER_MS: 60,
   DUEL_MAX_PLAYERS: 2,
   DUEL_DEFAULT_SCORE_LIMIT: 10,
+  DUEL_BO5_ROUNDS_TO_WIN: 3,
+  DUEL_BO5_MAX_ROUNDS: 5,
+  DUEL_ROUND_DURATION_SEC: 480,
+  DUEL_PRE_ROUND_SEC: 3,
+  DUEL_ROUND_END_SEC: 4,
+  DUEL_SWITCH_SIDES_AFTER_ROUND: 3,
+  SECTOR_CONTROL_CENTER: [0, 0] as readonly [number, number],
+  SECTOR_CONTROL_RADIUS_METERS: 18,
+  SECTOR_CONTROL_CAPTURE_RATE_PER_SEC: 20, // 5s uncontested capture
+  SECTOR_CONTROL_POINTS_PER_SEC: 2.5,
+  SECTOR_CONTROL_SCORE_LIMIT: 100,
   TEAM_BATTLE_MAX_PLAYERS: 10,
   TEAM_MAX_PER_SIDE: 5,
+  ZOMBIE_COOP_MAX_PLAYERS: 10,
+  ZOMBIE_DEFAULT_ALLY_SQUAD: 12,
+  ZOMBIE_MAX_ALLY_SQUAD: 24,
+  ZOMBIE_RECON_RADIUS_METERS: 17,
+  ZOMBIE_RECON_DURATION_SEC: 2.2,
+  ZOMBIE_RESCUE_RADIUS_METERS: 4.5,
   TEAM_DEFAULT_SCORE_LIMIT: 50,
   DEFAULT_MATCH_DURATION_SEC: 480,
   MIN_MATCH_DURATION_SEC: 120,
@@ -71,11 +141,14 @@ export const SIMULATION_CONSTANTS = {
   PLAYER_CAPSULE_RADIUS: 0.36,
   PLAYER_STAND_HEIGHT: 1.76,
   PLAYER_CROUCH_HEIGHT: 1.2,
+  PLAYER_PRONE_HEIGHT: 0.78,
   PLAYER_STAND_EYE_HEIGHT: 1.66,
   PLAYER_CROUCH_EYE_HEIGHT: 1.06,
+  PLAYER_PRONE_EYE_HEIGHT: 0.52,
   SPEED_STAND: 5.3,
   SPEED_SPRINT: 7.85,
   SPEED_CROUCH: 2.85,
+  SPEED_PRONE: 1.55,
   SPEED_ADS_MULT: 0.68,
   GROUND_ACCEL: 15.5,
   GROUND_FRICTION: 10.5,
@@ -92,6 +165,9 @@ export interface PrivateMatchConfig {
   readonly matchDurationSec: number;
   readonly scoreLimit: number;
   readonly mapId: MultiplayerMapId;
+  readonly mapVersion?: string;
+  readonly ruleset?: DuelRuleset;
+  readonly allySquadCount?: number;
 }
 
 export interface ClientInputCommand {
@@ -105,6 +181,7 @@ export interface ClientInputCommand {
   readonly analogZ: number;
   readonly sprint: boolean;
   readonly crouch: boolean;
+  readonly prone?: boolean;
   readonly jump: boolean;
   readonly ads: boolean;
   readonly yaw: number;
@@ -331,6 +408,20 @@ export interface CompletedMatchInput {
   readonly startedAt: Date;
   readonly endedAt: Date;
   readonly players: readonly CompletedMatchPlayerInput[];
+  readonly zombieCityClear?: {
+    readonly cityId: MultiplayerMapId;
+    readonly civiliansSaved: number;
+    readonly zombiesKilled: number;
+  };
+}
+
+export interface ZombieCityProgressRecord {
+  readonly cityId: MultiplayerMapId;
+  readonly liberatedCount: number;
+  readonly zombiesKilled: number;
+  readonly civiliansSaved: number;
+  readonly bestClearSec: number | null;
+  readonly lastLiberatedAt: string;
 }
 
 export interface PlayerStatisticsRecord {
@@ -344,6 +435,9 @@ export interface PlayerStatisticsRecord {
   readonly totalHeadshots: number;
   readonly totalDamageDealt: number;
   readonly totalMatches: number;
+  readonly zombieKills?: number;
+  readonly citiesLiberated?: number;
+  readonly civiliansRescued?: number;
   readonly updatedAt: string;
 }
 

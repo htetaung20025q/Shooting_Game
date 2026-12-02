@@ -1,10 +1,12 @@
 import { useSyncExternalStore } from 'react';
 import type {
+  DuelRuleset,
   MultiplayerMapId,
   MultiplayerMode,
   PlayerMatchHistoryItem,
   PlayerStatisticsRecord,
   TeamSide,
+  ZombieCityProgressRecord,
 } from '../../../shared/multiplayerTypes';
 import { gameEngineSingleton } from '../engine/GameEngine';
 import type { PrivateLobbySnapshot } from '../engine/net/ColyseusMultiplayerManager';
@@ -34,19 +36,39 @@ const EMPTY_PRIVATE_LOBBY: PrivateLobbySnapshot = {
   dbRoomId: '',
   roomCode: null,
   mode: 'DUEL_1V1',
-  mapId: 'city_district',
+  ruleset: 'ELIMINATION_BO5',
+  mapId: 'border_battlefield',
   status: 'LOBBY',
   hostPlayerId: '',
   selfPlayerId: '',
   maxPlayers: 2,
-  scoreLimit: 10,
+  scoreLimit: 3,
   matchDurationSec: 480,
   countdownSec: 0,
   matchTimerSec: 480,
   tatmadawScore: 0,
   eaoScore: 0,
+  roundNumber: 1,
+  roundPhase: 'ACTIVE',
+  roundPhaseTimerSec: 0,
+  sidesSwitched: false,
+  roundWinnerTeam: '',
+  captureOwner: '',
+  captureLeadingTeam: '',
+  captureProgress: 0,
+  captureContested: false,
   winnerTeam: '',
   winnerPlayerId: '',
+  zombieCityStage: 1,
+  zombiePhase: 'RECON',
+  zombieWave: 1,
+  zombieKilledInCity: 0,
+  zombieTotalInCity: 0,
+  civiliansSaved: 0,
+  civiliansTotal: 0,
+  reconCompleted: 0,
+  reconTotal: 0,
+  liberatedCities: [],
   players: [],
   lastError: null,
 };
@@ -67,6 +89,7 @@ export interface LobbyStateSnapshot {
   readonly privateLobby: PrivateLobbySnapshot;
   readonly mpStats: PlayerStatisticsRecord | null;
   readonly mpHistory: readonly PlayerMatchHistoryItem[];
+  readonly zombieProgress: readonly ZombieCityProgressRecord[];
 }
 
 class LobbyStoreController {
@@ -86,6 +109,7 @@ class LobbyStoreController {
     privateLobby: EMPTY_PRIVATE_LOBBY,
     mpStats: null,
     mpHistory: [],
+    zombieProgress: [],
   };
 
   private readonly listeners = new Set<() => void>();
@@ -189,9 +213,11 @@ class LobbyStoreController {
   public async createPrivateMultiplayerRoom(params: {
     mode: MultiplayerMode;
     mapId?: MultiplayerMapId;
+    ruleset?: DuelRuleset;
     matchDurationSec: number;
     scoreLimit: number;
     preferredTeam: TeamSide;
+    allySquadCount?: number;
   }): Promise<boolean> {
     this.patch({ mpBusy: true, mpError: null });
     try {
@@ -260,7 +286,11 @@ class LobbyStoreController {
     if (!apiClient.isAuthenticated) return;
     try {
       const res = await mpApiClient.fetchMyStatsAndHistory();
-      this.patch({ mpStats: res.statistics, mpHistory: res.history });
+      this.patch({
+        mpStats: res.statistics,
+        mpHistory: res.history,
+        zombieProgress: res.zombieProgress,
+      });
     } catch {
       // Non-blocking background refresh
     }

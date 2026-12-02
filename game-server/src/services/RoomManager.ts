@@ -5,6 +5,7 @@ import { randomBytes } from 'node:crypto';
 import type { Logger } from 'pino';
 import {
   SIMULATION_CONSTANTS,
+  type DuelRuleset,
   type MultiplayerMode,
   type PlayerIdentityRecord,
   type PrivateMatchConfig,
@@ -21,6 +22,7 @@ import {
 import type { AuthenticationService } from './Authentication.js';
 import type { ReconnectionManager } from './ReconnectionManager.js';
 import type { RoomCodeService } from './RoomCodeService.js';
+import { getMapVersionForId } from '../../../shared/gisMapRegistry.js';
 import { TeamBalancer } from './TeamBalancer.js';
 
 export class RoomAccessError extends Error {
@@ -107,31 +109,75 @@ export class RoomManager {
 
   public buildNormalizedConfig(
     mode: MultiplayerMode,
-    overrides?: { matchDurationSec?: number; scoreLimit?: number; mapId?: PrivateMatchConfig['mapId'] }
+    overrides?: {
+      matchDurationSec?: number;
+      scoreLimit?: number;
+      mapId?: PrivateMatchConfig['mapId'];
+      ruleset?: DuelRuleset;
+      allySquadCount?: number;
+    }
   ): PrivateMatchConfig {
+    const mapId =
+      overrides?.mapId ?? (mode === 'ZOMBIE_COOP' ? 'city_district' : 'sector_zero');
+    const ruleset: DuelRuleset =
+      mode === 'TEAM_5V5' || mode === 'ZOMBIE_COOP'
+        ? 'DEATHMATCH'
+        : overrides?.ruleset ?? (mapId === 'border_battlefield' ? 'ELIMINATION_BO5' : 'DEATHMATCH');
+
     const defaultScoreLimit =
-      mode === 'DUEL_1V1'
-        ? SIMULATION_CONSTANTS.DUEL_DEFAULT_SCORE_LIMIT
-        : SIMULATION_CONSTANTS.TEAM_DEFAULT_SCORE_LIMIT;
+      mode === 'ZOMBIE_COOP'
+        ? 100
+        : mode === 'DUEL_1V1'
+          ? ruleset === 'ELIMINATION_BO5'
+            ? SIMULATION_CONSTANTS.DUEL_BO5_ROUNDS_TO_WIN
+            : ruleset === 'SECTOR_CONTROL'
+              ? SIMULATION_CONSTANTS.SECTOR_CONTROL_SCORE_LIMIT
+              : SIMULATION_CONSTANTS.DUEL_DEFAULT_SCORE_LIMIT
+          : SIMULATION_CONSTANTS.TEAM_DEFAULT_SCORE_LIMIT;
 
     const matchDurationSec = Math.max(
       SIMULATION_CONSTANTS.MIN_MATCH_DURATION_SEC,
       Math.min(
         SIMULATION_CONSTANTS.MAX_MATCH_DURATION_SEC,
-        overrides?.matchDurationSec ?? SIMULATION_CONSTANTS.DEFAULT_MATCH_DURATION_SEC
+        overrides?.matchDurationSec ??
+          (mode === 'ZOMBIE_COOP'
+            ? 900
+            : ruleset === 'ELIMINATION_BO5'
+              ? SIMULATION_CONSTANTS.DUEL_ROUND_DURATION_SEC
+              : SIMULATION_CONSTANTS.DEFAULT_MATCH_DURATION_SEC)
       )
     );
 
     const scoreLimit =
-      mode === 'DUEL_1V1'
-        ? Math.max(3, Math.min(30, overrides?.scoreLimit ?? defaultScoreLimit))
-        : Math.max(10, Math.min(150, overrides?.scoreLimit ?? defaultScoreLimit));
+      mode === 'ZOMBIE_COOP'
+        ? 100
+        : ruleset === 'ELIMINATION_BO5'
+          ? SIMULATION_CONSTANTS.DUEL_BO5_ROUNDS_TO_WIN
+          : ruleset === 'SECTOR_CONTROL'
+            ? SIMULATION_CONSTANTS.SECTOR_CONTROL_SCORE_LIMIT
+            : mode === 'DUEL_1V1'
+              ? Math.max(3, Math.min(30, overrides?.scoreLimit ?? defaultScoreLimit))
+              : Math.max(10, Math.min(150, overrides?.scoreLimit ?? defaultScoreLimit));
+
+    const allySquadCount =
+      mode === 'ZOMBIE_COOP'
+        ? Math.max(
+            0,
+            Math.min(
+              SIMULATION_CONSTANTS.ZOMBIE_MAX_ALLY_SQUAD,
+              Math.round(overrides?.allySquadCount ?? SIMULATION_CONSTANTS.ZOMBIE_DEFAULT_ALLY_SQUAD)
+            )
+          )
+        : undefined;
 
     return {
       mode,
       matchDurationSec,
       scoreLimit,
-      mapId: overrides?.mapId ?? 'sector_zero',
+      mapId,
+      mapVersion: getMapVersionForId(mapId),
+      ruleset,
+      allySquadCount,
     };
   }
 
@@ -143,6 +189,8 @@ export class RoomManager {
       scoreLimit?: number;
       preferredTeam?: TeamSide;
       mapId?: PrivateMatchConfig['mapId'];
+      ruleset?: DuelRuleset;
+      allySquadCount?: number;
     }
   ): Promise<CreateRoomResponse> {
     if (this.reconnectionManager.hasActiveSession(hostPlayer.id)) {
@@ -191,7 +239,8 @@ export class RoomManager {
       expiresAtMs: Date.now() + 15_000,
     });
 
-    const roomType = mode === 'DUEL_1V1' ? 'duel_1v1' : 'team_5v5';
+    const roomType =
+      mode === 'DUEL_1V1' ? 'duel_1v1' : mode === 'ZOMBIE_COOP' ? 'zombie_coop' : 'team_5v5';
     let colyseusCache;
     try {
       colyseusCache = await matchMaker.createRoom(roomType, {

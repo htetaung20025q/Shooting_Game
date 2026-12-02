@@ -1,8 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import type {
+  MultiplayerMapId,
+  MultiplayerMode,
   PlayerIdentityRecord,
   PlayerMatchHistoryItem,
   PlayerStatisticsRecord,
+  ZombieCityProgressRecord,
 } from '../../../../shared/multiplayerTypes.js';
 import type { DatabaseClient, SqlExecutor } from '../pool.js';
 
@@ -26,12 +29,24 @@ interface StatsRow {
   readonly total_headshots: number;
   readonly total_damage_dealt: string | number;
   readonly total_matches: number;
+  readonly zombie_kills: number;
+  readonly cities_liberated: number;
+  readonly civilians_rescued: number;
   readonly updated_at: Date | string;
+}
+
+interface ZombieCityRow {
+  readonly city_id: MultiplayerMapId;
+  readonly liberated_count: number;
+  readonly zombies_killed: number;
+  readonly civilians_saved: number;
+  readonly best_clear_sec: number | null;
+  readonly last_liberated_at: Date | string;
 }
 
 interface MatchHistoryRow {
   readonly match_id: string;
-  readonly mode: 'DUEL_1V1' | 'TEAM_5V5';
+  readonly mode: MultiplayerMode;
   readonly team: 'TATMADAW' | 'EAO';
   readonly kills: number;
   readonly deaths: number;
@@ -179,7 +194,7 @@ export class PlayerRepository {
     const res = await this.db.query<StatsRow>(
       `SELECT player_id, duel_wins, duel_losses, team_wins, team_losses,
               total_kills, total_deaths, total_headshots, total_damage_dealt,
-              total_matches, updated_at
+              total_matches, zombie_kills, cities_liberated, civilians_rescued, updated_at
        FROM player_statistics
        WHERE player_id = $1
        LIMIT 1;`,
@@ -198,8 +213,29 @@ export class PlayerRepository {
       totalHeadshots: row.total_headshots,
       totalDamageDealt: Number(row.total_damage_dealt),
       totalMatches: row.total_matches,
+      zombieKills: row.zombie_kills,
+      citiesLiberated: row.cities_liberated,
+      civiliansRescued: row.civilians_rescued,
       updatedAt: toIsoString(row.updated_at),
     };
+  }
+
+  public async getZombieCityProgress(playerId: string): Promise<readonly ZombieCityProgressRecord[]> {
+    const res = await this.db.query<ZombieCityRow>(
+      `SELECT city_id, liberated_count, zombies_killed, civilians_saved, best_clear_sec, last_liberated_at
+       FROM zombie_city_progress
+       WHERE player_id = $1
+       ORDER BY last_liberated_at DESC;`,
+      [playerId]
+    );
+    return res.rows.map((r) => ({
+      cityId: r.city_id,
+      liberatedCount: r.liberated_count,
+      zombiesKilled: r.zombies_killed,
+      civiliansSaved: r.civilians_saved,
+      bestClearSec: r.best_clear_sec,
+      lastLiberatedAt: toIsoString(r.last_liberated_at),
+    }));
   }
 
   public async getRecentMatchHistory(

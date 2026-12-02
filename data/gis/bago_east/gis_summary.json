@@ -1,0 +1,163 @@
+{
+  "section_id": "bago_east",
+  "processed_at_utc": "2026-12-02T14:35:45.605857+00:00",
+  "crs": {
+    "source_osm": "EPSG:4326",
+    "source_dem": "EPSG:4326",
+    "projected": "EPSG:32646",
+    "local_convention": "+X=East (m), -Z=North (m), +Y=Elevation relative to local datum (m)"
+  },
+  "origin_utm46n": {
+    "easting": 870852,
+    "northing": 1920011
+  },
+  "origin_wgs84": {
+    "lon": 96.488515,
+    "lat": 17.335263
+  },
+  "aoi_core": {
+    "width_m": 2350.96,
+    "height_m": 1735.67,
+    "area_km2": 3.6044,
+    "local_bounds_x": [
+      -1175.23,
+      1175.73
+    ],
+    "local_bounds_z": [
+      -867.77,
+      867.91
+    ],
+    "buffer_m": 160.0
+  },
+  "dem": {
+    "min_elev_m": 4.37,
+    "max_elev_m": 37.32,
+    "mean_elev_m": 13.47,
+    "datum_base_m": 4.37
+  },
+  "counts": {
+    "buildings": 6763,
+    "building_categories": {
+      "industrial_warehouse": 52,
+      "pagoda_religious": 4,
+      "residential_house": 4418,
+      "shophouse_urban": 2267,
+      "commercial_market": 4,
+      "civic_institutional": 17,
+      "palace_historic": 1
+    },
+    "building_height_sources": {
+      "estimated_category_area": 6760,
+      "osm_levels": 1,
+      "osm_name_stories": 2
+    },
+    "building_invalid_repaired": 0,
+    "building_duplicates_removed": 0,
+    "roads": 316,
+    "roads_total_km": 81.387,
+    "road_bridges": 8,
+    "railways": 5,
+    "waterways": 18,
+    "landmarks": 7
+  },
+  "landmarks": [
+    {
+      "id": "shwemawdaw_pagoda",
+      "name": "Shwemawdaw Pagoda",
+      "name_my": "ရွှေမော်ဓောစေတီတော်",
+      "category": "pagoda_landmark",
+      "verified_height_m": 114.0,
+      "height_reference": "Documented architectural height (114 m / 374 ft — tallest stupa in Myanmar, rebuilt 1954)",
+      "coord_source": "osm_poi_way:410092154",
+      "radius_m": 44.0,
+      "wgs84_lat": 17.336461,
+      "wgs84_lon": 96.496569,
+      "local_x": 854.72,
+      "local_z": -148.43
+    },
+    {
+      "id": "kanbawzathadi_palace",
+      "name": "Kanbawzathadi Golden Palace (Great Audience Hall)",
+      "name_my": "ကမ္ဘောဇသာဒီရွှေနန်းတော်",
+      "category": "palace_landmark",
+      "verified_height_m": 24.0,
+      "height_reference": "Reconstructed 16th-century Bayinnaung pyatthat tiered audience hall (~24 m peak spire)",
+      "coord_source": "osm_building_way:410092153",
+      "radius_m": 32.0,
+      "wgs84_lat": 17.330271,
+      "wgs84_lon": 96.492992,
+      "local_x": 486.48,
+      "local_z": 544.43
+    },
+    {
+      "id": "bee_throne_hall",
+      "name": "Bhamarathana (Bee Throne Hall)",
+      "name_my": "ဘမရာသနပလ္လင်တော်ဆောင်",
+      "category": "palace_landmark",
+      "verified_height_m": 21.0,
+      "height_reference": "Reconstructed gilded pyatthat throne pavilion inside Kanbawzathadi compound (~21 m spire)",
+      "coord_source": "osm_building_way:410092151",
+      "radius_m": 20.0,
+      "wgs84_lat": 17.329683,
+      "wgs84_lon": 96.495942,
+      "local_x": 801.61,
+      "local_z": 603.89
+    },
+    {
+      "id": "bago_clock_tower",
+      "name": "Bago Clock Tower",
+      "name_my": "ပဲခူးနာရီစင်",
+      "category": "civic_landmark",
+      "verified_height_m": 18.5,
+      "height_reference": "Estimated from Bago central roundabout civic clock tower proportions (~18.5 m)",
+      "coord_source": "osm_poi_node:1727769675",
+      "radius_m": 6.5,
+      "wgs84_lat": 17.335249,
+      "wgs84_lon": 96.484038,
+      "local_x": -476.36,
+      "local_z": 10.15
+    },
+    {
+      "id": "myoma_market",
+      "name": "Bago Myoma Central Market",
+      "name_my": "မြို့မဈေး",
+      "category": "market_landmark",
+      "verified_height_m": 12.5,
+      "height_reference": "OSM-named 'Myoma Three-story Market' (3 commercial stories × 3.8 m + roof = 12.5 m)",
+      "coord_source": "osm_building_way:399558512",
+      "radius_m": 26.0,
+      "wgs84_lat": 17.335071,
+      "wgs84_lon": 96.480723,
+      "local_x": -828.78,
+      "local_z": 36.24
+    },
+    {
+      "id": "bago_region_govt_office",
+      "name": "Bago Region Government Office",
+      "name_my": "ပဲခူးတိုင်းဒေသကြီးအစိုးရအဖွဲ့ရုံး",
+      "category": "civic_landmark",
+      "verified_height_m": 15.0,
+      "height_reference": "Multi-story regional administrative complex (3 stories + pitched civic roof, ~15 m)",
+      "coord_source": "osm_building_way:400102587",
+      "radius_m": 28.0,
+      "wgs84_lat": 17.338266,
+      "wgs84_lon": 96.486247,
+      "local_x": -247.35,
+      "local_z": -328.42
+    },
+    {
+      "id": "bago_river_trunk_bridge",
+      "name": "Bago River Bridge (Yangon–Mandalay Highway)",
+      "name_my": "ပဲခူးမြစ်ကူးတံတား",
+      "category": "bridge_landmark",
+      "verified_height_m": 6.5,
+      "height_reference": "Multi-span reinforced concrete river bridge over Bago River (~6.5 m deck clearance/parapet)",
+      "coord_source": "osm_bridge_way:105892843",
+      "radius_m": 45.0,
+      "wgs84_lat": 17.333754,
+      "wgs84_lon": 96.479621,
+      "local_x": -943.43,
+      "local_z": 184.33
+    }
+  ]
+}

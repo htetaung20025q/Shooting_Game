@@ -62,6 +62,8 @@ export interface TacticalMapDefinition {
   readonly id: string;
   readonly name: string;
   readonly boundsHalfExtent: number;
+  readonly boundsHalfX?: number;
+  readonly boundsHalfZ?: number;
   readonly blocks: readonly StaticBoxBlock[];
   readonly props: readonly PropPlacement[];
   readonly spawns: readonly SpawnPoint[];

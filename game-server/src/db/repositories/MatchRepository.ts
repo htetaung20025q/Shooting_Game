@@ -66,12 +66,16 @@ export class MatchRepository {
         const isDuelLoss = input.mode === 'DUEL_1V1' && p.result === 'LOSS' ? 1 : 0;
         const isTeamWin = input.mode === 'TEAM_5V5' && p.result === 'WIN' ? 1 : 0;
         const isTeamLoss = input.mode === 'TEAM_5V5' && p.result === 'LOSS' ? 1 : 0;
+        const isZombieWin = input.mode === 'ZOMBIE_COOP' && p.result === 'WIN' ? 1 : 0;
+        const zombieKillsInc = input.mode === 'ZOMBIE_COOP' ? p.kills : 0;
+        const civiliansSavedInc = isZombieWin ? (input.zombieCityClear?.civiliansSaved ?? 0) : 0;
 
         await tx.query(
           `INSERT INTO player_statistics (
              player_id, duel_wins, duel_losses, team_wins, team_losses,
-             total_kills, total_deaths, total_headshots, total_damage_dealt, total_matches, updated_at
-           ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 1, NOW())
+             total_kills, total_deaths, total_headshots, total_damage_dealt, total_matches,
+             zombie_kills, cities_liberated, civilians_rescued, updated_at
+           ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 1, $10, $11, $12, NOW())
            ON CONFLICT (player_id) DO UPDATE SET
              duel_wins = player_statistics.duel_wins + EXCLUDED.duel_wins,
              duel_losses = player_statistics.duel_losses + EXCLUDED.duel_losses,
@@ -82,6 +86,9 @@ export class MatchRepository {
              total_headshots = player_statistics.total_headshots + EXCLUDED.total_headshots,
              total_damage_dealt = player_statistics.total_damage_dealt + EXCLUDED.total_damage_dealt,
              total_matches = player_statistics.total_matches + 1,
+             zombie_kills = player_statistics.zombie_kills + EXCLUDED.zombie_kills,
+             cities_liberated = player_statistics.cities_liberated + EXCLUDED.cities_liberated,
+             civilians_rescued = player_statistics.civilians_rescued + EXCLUDED.civilians_rescued,
              updated_at = NOW();`,
           [
             p.playerId,
@@ -93,8 +100,37 @@ export class MatchRepository {
             p.deaths,
             p.headshots,
             p.damageDealt,
+            zombieKillsInc,
+            isZombieWin,
+            civiliansSavedInc,
           ]
         );
+
+        if (isZombieWin && input.zombieCityClear) {
+          await tx.query(
+            `INSERT INTO zombie_city_progress (
+               id, player_id, city_id, liberated_count, zombies_killed, civilians_saved,
+               best_clear_sec, first_liberated_at, last_liberated_at
+             ) VALUES ($1, $2, $3, 1, $4, $5, $6, NOW(), NOW())
+             ON CONFLICT (player_id, city_id) DO UPDATE SET
+               liberated_count = zombie_city_progress.liberated_count + 1,
+               zombies_killed = zombie_city_progress.zombies_killed + EXCLUDED.zombies_killed,
+               civilians_saved = GREATEST(zombie_city_progress.civilians_saved, EXCLUDED.civilians_saved),
+               best_clear_sec = CASE
+                 WHEN zombie_city_progress.best_clear_sec IS NULL THEN EXCLUDED.best_clear_sec
+                 ELSE LEAST(zombie_city_progress.best_clear_sec, EXCLUDED.best_clear_sec)
+               END,
+               last_liberated_at = NOW();`,
+            [
+              randomUUID(),
+              p.playerId,
+              input.zombieCityClear.cityId,
+              input.zombieCityClear.zombiesKilled,
+              input.zombieCityClear.civiliansSaved,
+              input.durationSec,
+            ]
+          );
+        }
       }
 
       await tx.query(

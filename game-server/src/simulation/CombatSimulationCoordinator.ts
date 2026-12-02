@@ -3,6 +3,7 @@ import type { Logger } from 'pino';
 import {
   HEAL_CONSTANTS,
   SIMULATION_CONSTANTS,
+  type AllySquadOrder,
   type HitboxZone,
   type MultiplayerMapId,
   type PlayerStance,
@@ -25,6 +26,7 @@ import { RespawnSystem } from './RespawnSystem.js';
 import { SnapshotManager } from './SnapshotManager.js';
 import { VehicleSystem } from './VehicleSystem.js';
 import { WeaponSystem } from './WeaponSystem.js';
+import { ZombieSimulationSystem, type ZombieCallbacks } from './ZombieSimulationSystem.js';
 
 export interface CombatBroadcaster {
   broadcast(type: string, message?: unknown): void;
@@ -58,6 +60,7 @@ export class CombatSimulationCoordinator {
   public readonly damage = new DamageSystem();
   public readonly respawns = new RespawnSystem();
   public readonly vehicles = new VehicleSystem();
+  public readonly zombies = new ZombieSimulationSystem();
 
   private readonly botAi = new Map<string, BotRuntimeAiState>();
   private eventSeq = 0;
@@ -99,6 +102,31 @@ export class CombatSimulationCoordinator {
     this.botAi.clear();
     this.snapshots.clearAll();
     this.vehicles.spawnInitialVehicles(state);
+    if (state.mode === 'ZOMBIE_COOP') {
+      this.zombies.initializeCity(state);
+    } else {
+      this.zombies.clearCity(state);
+    }
+    const nowMs = Date.now();
+    state.players.forEach((p) => {
+      this.movement.initPlayer(p.playerId);
+      this.weapons.refillAllAmmo(p);
+      this.snapshots.recordPlayerSample(p.playerId, {
+        timestampMs: nowMs,
+        serverTick: state.serverTick,
+        x: p.x,
+        y: p.y,
+        z: p.z,
+        stance: p.stance as PlayerStance,
+        alive: p.alive,
+      });
+    });
+  }
+
+  public onRoundStarted(state: GameState): void {
+    this.botAi.clear();
+    this.snapshots.clearAll();
+    this.vehicles.spawnInitialVehicles(state);
     const nowMs = Date.now();
     state.players.forEach((p) => {
       this.movement.initPlayer(p.playerId);
@@ -126,8 +154,13 @@ export class CombatSimulationCoordinator {
     player: PlayerState,
     raw: unknown,
     nowMs = Date.now(),
-    state?: GameState
+    allowTranslationOrState: boolean | GameState = true,
+    stateArg?: GameState
   ): void {
+    const allowTranslation =
+      typeof allowTranslationOrState === 'boolean' ? allowTranslationOrState : true;
+    const state =
+      typeof allowTranslationOrState === 'boolean' ? stateArg : allowTranslationOrState;
     if (!this.antiCheat.checkInputRateLimit(player.playerId, nowMs)) {
       return;
     }
@@ -147,6 +180,16 @@ export class CombatSimulationCoordinator {
       player.lastAckSeq = cmd.seq;
       player.yaw = cmd.yaw;
       player.pitch = cmd.pitch;
+      return;
+    }
+
+    if (!allowTranslation) {
+      player.lastAckSeq = cmd.seq;
+      player.yaw = cmd.yaw;
+      player.pitch = cmd.pitch;
+      player.vx = 0;
+      player.vy = 0;
+      player.vz = 0;
       return;
     }
 
@@ -270,6 +313,19 @@ export class CombatSimulationCoordinator {
       impactDist = directVehicleHit.distance;
     }
 
+    if (state.mode === 'ZOMBIE_COOP') {
+      this.zombies.notifyNoiseAt(state, prep.muzzleOrigin.x, prep.muzzleOrigin.z, 115);
+      const directZombieHit = this.zombies.raycastZombies(
+        state,
+        prep.muzzleOrigin,
+        prep.dir,
+        impactDist
+      );
+      if (directZombieHit && directZombieHit.distance < impactDist) {
+        impactDist = directZombieHit.distance;
+      }
+    }
+
     const blastPos: Vec3 = {
       x: prep.muzzleOrigin.x + prep.dir.x * impactDist,
       y: prep.muzzleOrigin.y + prep.dir.y * impactDist,
@@ -308,9 +364,36 @@ export class CombatSimulationCoordinator {
     );
   }
 
+  public handleRescueCivilian(state: GameState, player: PlayerState, nowMs = Date.now()): void {
+    if (!this.antiCheat.checkInputRateLimit(player.playerId, nowMs, 20)) return;
+    const res = this.zombies.handleRescueInteract(state, player, this.buildZombieCallbacks(state));
+    if (!res.ok) {
+      this.broadcaster.sendToPlayer(player.playerId, 'room:error', { message: res.reason });
+    }
+  }
+
+  public handleZombieSquadOrder(
+    state: GameState,
+    player: PlayerState,
+    order: AllySquadOrder | 'CYCLE',
+    nowMs = Date.now()
+  ): void {
+    if (!this.antiCheat.checkInputRateLimit(player.playerId, nowMs, 10)) return;
+    if (state.mode !== 'ZOMBIE_COOP' || state.status !== 'IN_PROGRESS' || !player.alive) return;
+    this.zombies.handleSquadOrder(
+      state,
+      order,
+      player,
+      this.vehicles,
+      this.movement.getWorldColliders(),
+      this.buildZombieCallbacks(state)
+    );
+  }
+
   public handleStartHeal(state: GameState, player: PlayerState, nowMs = Date.now()): void {
     if (!this.antiCheat.checkInputRateLimit(player.playerId, nowMs, 30)) return;
     if (state.status !== 'IN_PROGRESS' || !player.alive) return;
+    if (state.ruleset === 'ELIMINATION_BO5') return;
     if (player.isHealing || player.medkits <= 0 || player.hp >= player.maxHp) return;
 
     player.isHealing = true;
@@ -324,6 +407,9 @@ export class CombatSimulationCoordinator {
     nowMs = Date.now()
   ): void {
     if (!this.antiCheat.checkInputRateLimit(attacker.playerId, nowMs, 90)) return;
+    if (state.status !== 'IN_PROGRESS' || state.roundPhase === 'PRE_ROUND' || state.roundPhase === 'ROUND_END') {
+      return;
+    }
     if (attacker.seatIndex === 0) return;
 
     const parsed = this.inputValidator.validateFireCommand(raw);
@@ -387,11 +473,22 @@ export class CombatSimulationCoordinator {
       worldRayDist = vehicleHit.distance;
     }
 
-    // For explosive ordnance (RPG-7, M79, Drone Bomber), detonate on direct player hits too!
+    if (state.mode === 'ZOMBIE_COOP') {
+      const gunshotRadius = spec.isRocketLauncher ? 105 : spec.category === 'SNIPER RIFLE' ? 90 : 62;
+      this.zombies.notifyNoiseAt(state, attacker.x, attacker.z, gunshotRadius);
+    }
+
+    // For explosive ordnance (RPG-7, M79, Drone Bomber), detonate on direct player or zombie hits too!
     if (spec.isRocketLauncher) {
       const directHit = this.hitDetection.raycastPlayers(origin, centerDir, worldRayDist, enemyTargets);
       if (directHit && directHit.distance < worldRayDist) {
         worldRayDist = directHit.distance;
+      }
+      if (state.mode === 'ZOMBIE_COOP') {
+        const directZom = this.zombies.raycastZombies(state, origin, centerDir, worldRayDist);
+        if (directZom && directZom.distance < worldRayDist) {
+          worldRayDist = directZom.distance;
+        }
       }
     }
 
@@ -440,6 +537,10 @@ export class CombatSimulationCoordinator {
       string,
       { victim: PlayerState; damage: number; bestZone: HitboxZone }
     >();
+    const zombieDamageAccumulator = new Map<
+      string,
+      { damage: number; bestZone: HitboxZone }
+    >();
 
     for (let pelletIdx = 0; pelletIdx < spec.pellets; pelletIdx++) {
       let rayDir = centerDir;
@@ -458,6 +559,25 @@ export class CombatSimulationCoordinator {
       }
 
       const hit = this.hitDetection.raycastPlayers(origin, rayDir, worldRayDist, enemyTargets);
+      const zHit =
+        state.mode === 'ZOMBIE_COOP'
+          ? this.zombies.raycastZombies(state, origin, rayDir, hit ? hit.distance : worldRayDist)
+          : null;
+
+      if (zHit && (!hit || zHit.distance < hit.distance)) {
+        const dmg = Math.max(1, Math.round(spec.damage));
+        const prevZ = zombieDamageAccumulator.get(zHit.zombieId);
+        if (!prevZ) {
+          zombieDamageAccumulator.set(zHit.zombieId, { damage: dmg, bestZone: zHit.zone });
+        } else {
+          prevZ.damage += dmg;
+          if (zHit.zone === 'HEAD' || (prevZ.bestZone === 'LIMB' && zHit.zone === 'TORSO')) {
+            prevZ.bestZone = zHit.zone;
+          }
+        }
+        continue;
+      }
+
       if (!hit) continue;
 
       const victim = state.players.get(hit.playerId);
@@ -476,6 +596,21 @@ export class CombatSimulationCoordinator {
         if (hit.zone === 'HEAD' || (prev.bestZone === 'LIMB' && hit.zone === 'TORSO')) {
           prev.bestZone = hit.zone;
         }
+      }
+    }
+
+    if (zombieDamageAccumulator.size > 0) {
+      const cb = this.buildZombieCallbacks(state);
+      for (const [zombieId, entry] of zombieDamageAccumulator.entries()) {
+        this.zombies.applyDamageToZombie(
+          state,
+          attacker,
+          zombieId,
+          entry.damage,
+          entry.bestZone,
+          cmd.weaponId,
+          cb
+        );
       }
     }
 
@@ -525,6 +660,15 @@ export class CombatSimulationCoordinator {
     );
     this.stepHealing(state, dt);
     this.stepTestBots(state, dt, nowMs);
+    if (state.mode === 'ZOMBIE_COOP') {
+      this.zombies.step(
+        state,
+        dt,
+        this.movement.getWorldColliders(),
+        this.buildZombieCallbacks(state, matchController),
+        this.vehicles
+      );
+    }
 
     this.respawns.stepRespawns(
       state.players.values(),
@@ -538,7 +682,8 @@ export class CombatSimulationCoordinator {
           pos: [respawnedPlayer.x, respawnedPlayer.y, respawnedPlayer.z],
           yaw: respawnedPlayer.yaw,
         });
-      }
+      },
+      state.ruleset === 'ELIMINATION_BO5'
     );
 
     state.players.forEach((p) => {
@@ -677,6 +822,104 @@ export class CombatSimulationCoordinator {
         );
       }
     });
+
+    if (state.mode === 'ZOMBIE_COOP') {
+      this.zombies.applyExplosionDamageToZombies(
+        state,
+        attacker,
+        blastPos,
+        maxDamage,
+        radius,
+        weaponId,
+        this.buildZombieCallbacks(state)
+      );
+    }
+  }
+
+  private buildZombieCallbacks(
+    state: GameState,
+    matchController?: MatchController
+  ): ZombieCallbacks {
+    return {
+      onHitConfirmed: (attackerId, targetId, zone, damage, fatal) => {
+        this.broadcaster.sendToPlayer(attackerId, 'combat:hit_confirmed', {
+          eventId: ++this.eventSeq,
+          victimId: targetId,
+          zone,
+          damage,
+          fatal,
+        });
+      },
+      onPlayerDamagedByZombie: (victim, attackerZombieId, origin) => {
+        this.broadcaster.sendToPlayer(victim.playerId, 'combat:damage_taken', {
+          eventId: ++this.eventSeq,
+          attackerId: attackerZombieId,
+          hpRemaining: victim.hp,
+          origin: [origin.x, origin.y, origin.z],
+        });
+        if (victim.hp <= 0) {
+          this.vehicles.vacatePlayerFromAnyVehicle(state, victim, this.movement.getWorldColliders());
+        }
+      },
+      onReconCompleted: (zoneId, zoneName) => {
+        this.broadcaster.broadcast('zombie:recon_completed', {
+          eventId: ++this.eventSeq,
+          zoneId,
+          zoneName,
+          reconCompleted: state.reconCompleted,
+          reconTotal: state.reconTotal,
+        });
+      },
+      onCivilianSaved: (civilianId, rescuerId) => {
+        this.broadcaster.broadcast('zombie:civilian_saved', {
+          eventId: ++this.eventSeq,
+          civilianId,
+          rescuerId,
+          civiliansSaved: state.civiliansSaved,
+          civiliansTotal: state.civiliansTotal,
+        });
+      },
+      onWaveSpawned: (wave, count) => {
+        this.broadcaster.broadcast('zombie:wave_spawned', {
+          eventId: ++this.eventSeq,
+          wave,
+          count,
+        });
+      },
+      onAllyShotFx: (allyId, origin, endPoint) => {
+        this.broadcaster.broadcast('zombie:ally_shot_fx', {
+          eventId: ++this.eventSeq,
+          allyId,
+          origin: [origin.x, origin.y, origin.z],
+          endPoint: [endPoint.x, endPoint.y, endPoint.z],
+        });
+      },
+      onSquadOrderChanged: (order, seatedCount, totalAlive) => {
+        this.broadcaster.broadcast('zombie:squad_order', {
+          eventId: ++this.eventSeq,
+          order,
+          seatedCount,
+          totalAlive,
+        });
+      },
+      onCityLiberated: (mapId) => {
+        this.broadcaster.broadcast('zombie:city_liberated', {
+          eventId: ++this.eventSeq,
+          mapId,
+          civiliansSaved: state.civiliansSaved,
+          zombiesKilled: state.zombieKilledInCity,
+          liberatedCitiesCsv: state.liberatedCitiesCsv,
+        });
+        if (matchController) {
+          void matchController.finishMatch('TATMADAW', state.hostPlayerId || null);
+        }
+      },
+      onHoldoutFailed: () => {
+        if (matchController) {
+          void matchController.finishMatch('EAO', null);
+        }
+      },
+    };
   }
 
   private damageVehicleAndBroadcast(

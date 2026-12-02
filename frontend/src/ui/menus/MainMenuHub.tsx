@@ -893,10 +893,10 @@ export const MainMenuHub: React.FC = () => {
                 selectedSoloMode === 'DOMINATION') && (
                 <div>
                   <div className="text-2xs font-mono text-text-muted mb-1.5 font-myanmar">
-                    {tText('SELECT BATTLEFIELD ARENA (360M – 640M)', 'စစ်မြေပြင်ဇုန် ရွေးချယ်ရန်', lang)}
+                    {tText('SELECT BATTLEFIELD ARENA (360M – 2160M GIS)', 'စစ်မြေပြင်ဇုန် ရွေးချယ်ရန်', lang)}
                   </div>
-                  <div className="grid grid-cols-3 gap-2">
-                    {(['city_district', 'highland_village', 'sector_zero'] as const).map((mId) => {
+                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                    {(['bago_east', 'border_battlefield', 'city_district', 'highland_village', 'sector_zero'] as const).map((mId) => {
                       const spec = MULTIPLAYER_MAP_SPECS[mId];
                       const active = selectedSoloArena === mId;
                       return (
@@ -917,7 +917,7 @@ export const MainMenuHub: React.FC = () => {
                             {tText(spec.name, spec.nameMm, lang)}
                           </div>
                           <div className="font-mono text-2xs text-accent mt-0.5">
-                            {spec.sizeMeters}M × {spec.sizeMeters}M
+                            {spec.sizeMetersX ?? spec.sizeMeters}M × {spec.sizeMetersZ ?? spec.sizeMeters}M
                           </div>
                         </button>
                       );
@@ -1354,6 +1354,7 @@ export const MainMenuHub: React.FC = () => {
             onSelectFaction={chooseFaction}
             lang={lang}
             engineReady={hud.isEngineReady}
+            engineInitError={hud.engineInitError}
           />
         )}
 

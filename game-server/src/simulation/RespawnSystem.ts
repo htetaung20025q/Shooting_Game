@@ -8,14 +8,15 @@ export class RespawnSystem {
     dt: number,
     matchController: MatchController,
     weaponSystem: WeaponSystem,
-    onPlayerRespawned: (player: PlayerState) => void
+    onPlayerRespawned: (player: PlayerState) => void,
+    disableRespawns = false
   ): void {
     for (const player of players) {
       if (player.spawnProtectSec > 0) {
         player.spawnProtectSec = Math.max(0, player.spawnProtectSec - dt);
       }
 
-      if (player.alive) continue;
+      if (player.alive || disableRespawns) continue;
 
       player.respawnTimerSec = Math.max(0, player.respawnTimerSec - dt);
       if (player.respawnTimerSec <= 0) {

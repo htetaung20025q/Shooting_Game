@@ -211,11 +211,13 @@ export class HitDetectionSystem {
 
     for (const target of targets) {
       const limit = best ? best.distance : maxDist;
-      const crouchScale = target.stance === 'CROUCH' ? 0.68 : 1.0;
+      const crouchScale =
+        target.stance === 'PRONE' ? 0.36 : target.stance === 'CROUCH' ? 0.68 : 1.0;
 
       // Exact proportions matching OperatorRigVisual (1.81m standing)
       const headRadius = 0.21;
-      const headCenterY = target.y + 1.66 * crouchScale;
+      const headCenterY =
+        target.stance === 'PRONE' ? target.y + 0.44 : target.y + 1.66 * crouchScale;
       const headT = intersectRaySphere(
         origin,
         dir,
@@ -289,9 +291,11 @@ export class HitDetectionSystem {
 
   public getPlayerEyeOrigin(x: number, y: number, z: number, stance: PlayerStance): Vec3 {
     const eyeHeight =
-      stance === 'CROUCH'
-        ? SIMULATION_CONSTANTS.PLAYER_CROUCH_EYE_HEIGHT
-        : SIMULATION_CONSTANTS.PLAYER_STAND_EYE_HEIGHT;
+      stance === 'PRONE'
+        ? SIMULATION_CONSTANTS.PLAYER_PRONE_EYE_HEIGHT
+        : stance === 'CROUCH'
+          ? SIMULATION_CONSTANTS.PLAYER_CROUCH_EYE_HEIGHT
+          : SIMULATION_CONSTANTS.PLAYER_STAND_EYE_HEIGHT;
     return { x, y: y + eyeHeight, z };
   }
 }

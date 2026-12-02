@@ -63,6 +63,9 @@ class WeaponStudioService {
       const ctx2d = composite.getContext('2d');
 
       for (const wId of ALL_WEAPON_IDS) {
+        if (this.thumbnailCache.has(wId)) continue;
+        const modelPath = `/assets/models/${wId}.glb`;
+        if (!assets.hasModel(modelPath)) continue;
         weaponHolder.clear();
         const model = assets.cloneWeaponModel(wId);
         // Orient weapon in crisp left-facing studio side profile (isometric 3/4 view for UAV quadcopter drone)
@@ -112,7 +115,9 @@ class WeaponStudioService {
         }
       }
 
-      this.renderedWithAssets = true;
+      if (this.thumbnailCache.size >= ALL_WEAPON_IDS.length) {
+        this.renderedWithAssets = true;
+      }
     } catch {
       // Headless / non-WebGL unit test environment graceful no-op
     } finally {
@@ -316,6 +321,26 @@ class WeaponStudioService {
 
     const rebuildSoldier = (faction: FactionId, role: SoldierRole): void => {
       if (!assets.isLoaded) return;
+      const effectiveRole: SoldierRole =
+        faction === 'TATMADAW' && role === 'AIR_FORCE' ? 'RIFLEMAN' : role;
+      const prefix = faction === 'TATMADAW' ? 'myanmar' : 'eao';
+      const roleSuffix =
+        effectiveRole === 'AIR_FORCE'
+          ? 'airforce'
+          : effectiveRole === 'HEAVY'
+            ? 'heavy'
+            : effectiveRole === 'SQUAD_LEADER'
+              ? 'leader'
+              : effectiveRole === 'SUPPORT'
+                ? 'support'
+                : 'rifleman';
+      const neededPath = `/assets/models/${prefix}_${roleSuffix}.glb`;
+      if (!assets.hasModel(neededPath)) {
+        void assets.ensureModelsLoaded([neededPath]).then(() => {
+          if (!disposed) rebuildSoldier(faction, role);
+        });
+        return;
+      }
       const nextKey = `${faction}_${role}`;
       if (activeRig && currentKey === nextKey) return;
       if (activeRig) {

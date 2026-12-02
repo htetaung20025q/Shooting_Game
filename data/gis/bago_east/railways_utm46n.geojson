@@ -1,0 +1,12 @@
+{
+"type": "FeatureCollection",
+"name": "railways_utm46n",
+"crs": { "type": "name", "properties": { "name": "urn:ogc:def:crs:EPSG::32646" } },
+"features": [
+{ "type": "Feature", "properties": { "osm_id": 105894720, "railway": "rail", "name": "", "is_bridge": false, "length_m": 42.32 }, "geometry": { "type": "LineString", "coordinates": [ [ 869571.408681836095639, 1919260.135203049750999 ], [ 869561.666052886284888, 1919301.317515443777665 ] ] } },
+{ "type": "Feature", "properties": { "osm_id": 1124786125, "railway": "rail", "name": "", "is_bridge": false, "length_m": 216.18 }, "geometry": { "type": "LineString", "coordinates": [ [ 869627.502725908881985, 1919001.660485681612045 ], [ 869618.262007132405415, 1919043.460802679182962 ], [ 869577.909697127295658, 1919212.073437574319541 ] ] } },
+{ "type": "Feature", "properties": { "osm_id": 1124786126, "railway": "rail", "name": "", "is_bridge": true, "length_m": 10.44 }, "geometry": { "type": "LineString", "coordinates": [ [ 869577.909697127295658, 1919212.073437574319541 ], [ 869575.455637398757972, 1919222.224232848268002 ] ] } },
+{ "type": "Feature", "properties": { "osm_id": 1124786127, "railway": "rail", "name": "", "is_bridge": true, "length_m": 48.95 }, "geometry": { "type": "LineString", "coordinates": [ [ 869582.681665629614145, 1919212.503368056612089 ], [ 869571.408681836095639, 1919260.135203049750999 ] ] } },
+{ "type": "Feature", "properties": { "osm_id": 1216377486, "railway": "rail", "name": "", "is_bridge": false, "length_m": 216.88 }, "geometry": { "type": "LineString", "coordinates": [ [ 869582.681665629614145, 1919212.503368056612089 ], [ 869623.798311230028048, 1919046.952491990756243 ], [ 869633.917730511864647, 1919001.776664593024179 ] ] } }
+]
+}

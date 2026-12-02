@@ -1,5 +1,6 @@
 import {
   buildMultiplayerVehicleSpawns,
+  buildZombieConvoyVehicleSpawns,
   type ColliderBoxSpec,
 } from '../../../shared/mapLayout.js';
 import {
@@ -12,10 +13,12 @@ import {
 } from '../../../shared/multiplayerTypes.js';
 import {
   clampNumber,
-  getMapBoundsHalf,
+  getMapBoundsHalfX,
+  getMapBoundsHalfZ,
   sampleMapTerrainHeight,
   sampleMapWalkableHeight,
 } from '../../../shared/terrainMath.js';
+import type { AllySoldierState } from '../state/AllySoldierState.js';
 import type { GameState } from '../state/GameState.js';
 import type { PlayerState } from '../state/PlayerState.js';
 import { VehicleState } from '../state/VehicleState.js';
@@ -82,7 +85,10 @@ export class VehicleSystem {
     state.vehicles.clear();
     this.meta.clear();
 
-    const specs = buildMultiplayerVehicleSpawns(state.mapId);
+    const specs =
+      state.mode === 'ZOMBIE_COOP'
+        ? buildZombieConvoyVehicleSpawns(state.mapId)
+        : buildMultiplayerVehicleSpawns(state.mapId);
     for (const sp of specs) {
       const cfg = SHARED_VEHICLE_SPECS[sp.typeId];
       const veh = new VehicleState();
@@ -128,6 +134,118 @@ export class VehicleSystem {
         spawnZ: sp.pos[2],
         spawnYaw: sp.yaw,
       });
+    }
+  }
+
+  public findNearestOpenTruckForAlly(
+    state: GameState,
+    x: number,
+    z: number,
+    preferredVehicleId?: string
+  ): VehicleState | null {
+    let best: VehicleState | null = null;
+    let bestScore = Infinity;
+
+    state.vehicles.forEach((v) => {
+      if (v.destroyed) return;
+      if (v.typeId !== 'military_truck' && v.typeId !== 'ford_raptor') return;
+      if (v.occupyingTeam !== '' && v.occupyingTeam !== 'TATMADAW') return;
+      let hasOpenPassengerSeat = false;
+      for (let i = 1; i < v.occupantIds.length; i++) {
+        if (!v.occupantIds[i]) {
+          hasOpenPassengerSeat = true;
+          break;
+        }
+      }
+      if (!hasOpenPassengerSeat) return;
+
+      const dist = Math.hypot(v.x - x, v.z - z);
+      // Prefer military_truck and preferred player-driven vehicle first
+      const prefBonus = preferredVehicleId && v.vehicleId === preferredVehicleId ? -45 : 0;
+      const typeBonus = v.typeId === 'military_truck' ? -18 : 0;
+      const score = dist + prefBonus + typeBonus;
+      if (score < bestScore) {
+        bestScore = score;
+        best = v;
+      }
+    });
+    return best;
+  }
+
+  public boardAllyIntoVehicle(
+    state: GameState,
+    ally: AllySoldierState,
+    preferredVehicleId?: string
+  ): boolean {
+    if (ally.hp <= 0 || ally.aiState === 'DEAD' || ally.vehicleId) return false;
+    const veh = this.findNearestOpenTruckForAlly(state, ally.x, ally.z, preferredVehicleId);
+    if (!veh) return false;
+    if (Math.hypot(veh.x - ally.x, veh.z - ally.z) > 6.8) return false;
+
+    let openSeat = -1;
+    for (let i = 1; i < veh.occupantIds.length; i++) {
+      if (!veh.occupantIds[i]) {
+        openSeat = i;
+        break;
+      }
+    }
+    if (openSeat < 1) return false;
+
+    veh.occupantIds[openSeat] = ally.allyId;
+    veh.occupyingTeam = 'TATMADAW';
+    ally.vehicleId = veh.vehicleId;
+    ally.seatIndex = openSeat;
+    ally.aiState = 'SEATED';
+    this.syncSeatedAllyPose(veh, ally, openSeat);
+    return true;
+  }
+
+  public disembarkAllyFromVehicle(
+    state: GameState,
+    ally: AllySoldierState,
+    colliders: readonly ColliderBoxSpec[]
+  ): void {
+    const vehId = ally.vehicleId;
+    if (!vehId) return;
+    const veh = state.vehicles.get(vehId);
+    const oldSeat = ally.seatIndex;
+    ally.vehicleId = '';
+    ally.seatIndex = -1;
+
+    if (!veh) return;
+    if (oldSeat >= 0 && oldSeat < veh.occupantIds.length && veh.occupantIds[oldSeat] === ally.allyId) {
+      veh.occupantIds[oldSeat] = '';
+    } else {
+      for (let i = 0; i < veh.occupantIds.length; i++) {
+        if (veh.occupantIds[i] === ally.allyId) veh.occupantIds[i] = '';
+      }
+    }
+    this.recomputeOccupyingTeam(state, veh);
+
+    if (ally.hp > 0 && ally.aiState !== 'DEAD') {
+      const cfg = SHARED_VEHICLE_SPECS[veh.typeId];
+      const cos = Math.cos(veh.yaw);
+      const sin = Math.sin(veh.yaw);
+      const sideSign = oldSeat % 2 === 0 ? 1 : -1;
+      const side = cfg.hullHalfExtents[0] + 1.45 + (oldSeat % 3) * 0.45;
+      const rear = (oldSeat - 3) * 0.85;
+      const boundsHalfX = getMapBoundsHalfX(state.mapId) - 2;
+      const boundsHalfZ = getMapBoundsHalfZ(state.mapId) - 2;
+      const candX = clampNumber(veh.x + cos * side * sideSign + sin * rear, -boundsHalfX, boundsHalfX);
+      const candZ = clampNumber(veh.z - sin * side * sideSign + cos * rear, -boundsHalfZ, boundsHalfZ);
+      const candY = sampleMapWalkableHeight(state.mapId, candX, candZ);
+      if (!this.isPointBlocked(candX, candY + 0.9, candZ, 0.4, colliders)) {
+        ally.x = candX;
+        ally.y = candY;
+        ally.z = candZ;
+      } else {
+        const backX = clampNumber(veh.x + sin * (cfg.hullHalfExtents[2] + 2.2), -boundsHalfX, boundsHalfX);
+        const backZ = clampNumber(veh.z + cos * (cfg.hullHalfExtents[2] + 2.2), -boundsHalfZ, boundsHalfZ);
+        ally.x = backX;
+        ally.z = backZ;
+        ally.y = sampleMapWalkableHeight(state.mapId, backX, backZ);
+      }
+      ally.aiState = 'FOLLOW';
     }
   }
 
@@ -253,12 +371,13 @@ export class VehicleSystem {
         [veh.x - sin * rear, veh.z - cos * rear],
       ];
 
-      const boundsHalf = getMapBoundsHalf(state.mapId) - 2;
-      let chosenX = clampNumber(candidates[0][0], -boundsHalf, boundsHalf);
-      let chosenZ = clampNumber(candidates[0][1], -boundsHalf, boundsHalf);
+      const boundsHalfX = getMapBoundsHalfX(state.mapId) - 2;
+      const boundsHalfZ = getMapBoundsHalfZ(state.mapId) - 2;
+      let chosenX = clampNumber(candidates[0][0], -boundsHalfX, boundsHalfX);
+      let chosenZ = clampNumber(candidates[0][1], -boundsHalfZ, boundsHalfZ);
       for (const [cx, cz] of candidates) {
-        const bx = clampNumber(cx, -boundsHalf, boundsHalf);
-        const bz = clampNumber(cz, -boundsHalf, boundsHalf);
+        const bx = clampNumber(cx, -boundsHalfX, boundsHalfX);
+        const bz = clampNumber(cz, -boundsHalfZ, boundsHalfZ);
         const gy = Math.max(
           sampleMapTerrainHeight(state.mapId, bx, bz),
           sampleMapWalkableHeight(state.mapId, bx, bz)
@@ -404,7 +523,8 @@ export class VehicleSystem {
     nowMs: number,
     onRamImpact?: (impact: VehicleRamImpact) => void
   ): void {
-    const boundsHalf = getMapBoundsHalf(state.mapId) - 4;
+    const boundsHalfX = getMapBoundsHalfX(state.mapId) - 4;
+    const boundsHalfZ = getMapBoundsHalfZ(state.mapId) - 4;
 
     state.vehicles.forEach((veh) => {
       if (veh.cannonCooldownSec > 0) {
@@ -422,24 +542,43 @@ export class VehicleSystem {
 
       const cfg = SHARED_VEHICLE_SPECS[veh.typeId];
       if (veh.typeId === 'helicopter' && rt) {
-        this.stepHelicopterPhysics(state, veh, rt, dt, colliders, boundsHalf, nowMs);
+        this.stepHelicopterPhysics(
+          state,
+          veh,
+          rt,
+          dt,
+          colliders,
+          boundsHalfX,
+          boundsHalfZ,
+          nowMs
+        );
         for (let i = 0; i < veh.occupantIds.length; i++) {
           const occId = veh.occupantIds[i];
           if (!occId) continue;
           const occ = state.players.get(occId);
-          if (!occ || !occ.alive || occ.vehicleId !== veh.vehicleId) {
-            veh.occupantIds[i] = '';
-            if (veh.driverPlayerId === occId) veh.driverPlayerId = '';
+          if (occ) {
+            if (!occ.alive || occ.vehicleId !== veh.vehicleId) {
+              veh.occupantIds[i] = '';
+              if (veh.driverPlayerId === occId) veh.driverPlayerId = '';
+              continue;
+            }
+            this.syncSeatedPlayerPose(veh, occ, i);
             continue;
           }
-          this.syncSeatedPlayerPose(veh, occ, i);
+          const ally = state.allySoldiers.get(occId);
+          if (!ally || ally.hp <= 0 || ally.aiState === 'DEAD' || ally.vehicleId !== veh.vehicleId) {
+            veh.occupantIds[i] = '';
+            continue;
+          }
+          this.syncSeatedAllyPose(veh, ally, i);
         }
         this.recomputeOccupyingTeam(state, veh);
         this.resolveVehiclePedestrianContacts(
           state,
           veh,
           Math.hypot(rt.vx, rt.vz),
-          boundsHalf,
+          boundsHalfX,
+          boundsHalfZ,
           nowMs,
           onRamImpact
         );
@@ -458,9 +597,41 @@ export class VehicleSystem {
           steer = rt.steer;
           handbrake = rt.handbrake;
         }
-      } else if (veh.driverPlayerId) {
-        veh.driverPlayerId = '';
-        this.recomputeOccupyingTeam(state, veh);
+      } else {
+        if (veh.driverPlayerId) {
+          veh.driverPlayerId = '';
+          this.recomputeOccupyingTeam(state, veh);
+        }
+        // AI Convoy Escort Military Truck: follows human lead vehicle/commander when loaded with soldiers
+        if (
+          state.mode === 'ZOMBIE_COOP' &&
+          veh.typeId === 'military_truck' &&
+          state.allySquadOrder === 'LOAD_TRUCKS'
+        ) {
+          let seatedAllies = 0;
+          for (let i = 1; i < veh.occupantIds.length; i++) {
+            const id = veh.occupantIds[i];
+            if (id && state.allySoldiers.has(id)) seatedAllies++;
+          }
+          if (seatedAllies > 0) {
+            const leadTarget = this.findConvoyLeadAnchor(state, veh.vehicleId);
+            if (leadTarget) {
+              const dx = leadTarget.x - veh.x;
+              const dz = leadTarget.z - veh.z;
+              const dist = Math.hypot(dx, dz);
+              if (dist > 14.5) {
+                const desiredYaw = Math.atan2(-dx, -dz);
+                const yawErr = Math.atan2(
+                  Math.sin(desiredYaw - veh.yaw),
+                  Math.cos(desiredYaw - veh.yaw)
+                );
+                steer = clampNumber(yawErr * 1.4, -1, 1);
+                throttle = dist > 24 ? 0.82 : 0.52;
+                handbrake = false;
+              }
+            }
+          }
+        }
       }
 
       let speed = veh.speedMps;
@@ -492,8 +663,8 @@ export class VehicleSystem {
         veh.yaw += steer * cfg.maxTurnRateRadPerSec * speedFactor * dirSign * dt;
       }
 
-      let nextX = clampNumber(veh.x - Math.sin(veh.yaw) * speed * dt, -boundsHalf, boundsHalf);
-      let nextZ = clampNumber(veh.z - Math.cos(veh.yaw) * speed * dt, -boundsHalf, boundsHalf);
+      let nextX = clampNumber(veh.x - Math.sin(veh.yaw) * speed * dt, -boundsHalfX, boundsHalfX);
+      let nextZ = clampNumber(veh.z - Math.cos(veh.yaw) * speed * dt, -boundsHalfZ, boundsHalfZ);
 
       const hitPos = this.resolveVehicleColliders(
         nextX,
@@ -505,8 +676,8 @@ export class VehicleSystem {
         veh.vehicleId
       );
       if (hitPos.collided) {
-        nextX = clampNumber(hitPos.x, -boundsHalf, boundsHalf);
-        nextZ = clampNumber(hitPos.z, -boundsHalf, boundsHalf);
+        nextX = clampNumber(hitPos.x, -boundsHalfX, boundsHalfX);
+        nextZ = clampNumber(hitPos.z, -boundsHalfZ, boundsHalfZ);
         speed *= 0.45;
       }
 
@@ -530,24 +701,34 @@ export class VehicleSystem {
       veh.pitchRad = clampNumber(Math.atan2(yF - yB, 3.6), -0.45, 0.45);
       veh.rollRad = clampNumber(Math.atan2(yL - yR, 2.2), -0.45, 0.45);
 
-      // Keep every seated occupant locked onto their seat position
+      // Keep every seated occupant (human players + AI soldiers) locked onto their seat position
       for (let i = 0; i < veh.occupantIds.length; i++) {
         const occId = veh.occupantIds[i];
         if (!occId) continue;
         const occ = state.players.get(occId);
-        if (!occ || !occ.alive || occ.vehicleId !== veh.vehicleId) {
-          veh.occupantIds[i] = '';
-          if (veh.driverPlayerId === occId) veh.driverPlayerId = '';
+        if (occ) {
+          if (!occ.alive || occ.vehicleId !== veh.vehicleId) {
+            veh.occupantIds[i] = '';
+            if (veh.driverPlayerId === occId) veh.driverPlayerId = '';
+            continue;
+          }
+          this.syncSeatedPlayerPose(veh, occ, i);
           continue;
         }
-        this.syncSeatedPlayerPose(veh, occ, i);
+        const ally = state.allySoldiers.get(occId);
+        if (!ally || ally.hp <= 0 || ally.aiState === 'DEAD' || ally.vehicleId !== veh.vehicleId) {
+          veh.occupantIds[i] = '';
+          continue;
+        }
+        this.syncSeatedAllyPose(veh, ally, i);
       }
       this.recomputeOccupyingTeam(state, veh);
       this.resolveVehiclePedestrianContacts(
         state,
         veh,
         Math.abs(veh.speedMps),
-        boundsHalf,
+        boundsHalfX,
+        boundsHalfZ,
         nowMs,
         onRamImpact
       );
@@ -564,7 +745,8 @@ export class VehicleSystem {
     state: GameState,
     veh: VehicleState,
     horizontalSpeedMps: number,
-    boundsHalf: number,
+    boundsHalfX: number,
+    boundsHalfZ: number,
     nowMs: number,
     onRamImpact?: (impact: VehicleRamImpact) => void
   ): void {
@@ -607,8 +789,8 @@ export class VehicleSystem {
       const pushWorldX = pushLocalX * cos + pushLocalZ * sin;
       const pushWorldZ = -pushLocalX * sin + pushLocalZ * cos;
 
-      p.x = clampNumber(p.x + pushWorldX, -boundsHalf, boundsHalf);
-      p.z = clampNumber(p.z + pushWorldZ, -boundsHalf, boundsHalf);
+      p.x = clampNumber(p.x + pushWorldX, -boundsHalfX, boundsHalfX);
+      p.z = clampNumber(p.z + pushWorldZ, -boundsHalfZ, boundsHalfZ);
       const floorY = Math.max(
         sampleMapTerrainHeight(state.mapId, p.x, p.z),
         sampleMapWalkableHeight(state.mapId, p.x, p.z)
@@ -711,6 +893,11 @@ export class VehicleSystem {
         if (occ) {
           this.dismountPlayer(state, occ, colliders);
           if (occ.alive) ejectedVictims.push(occ);
+        } else {
+          const ally = state.allySoldiers.get(occId);
+          if (ally) {
+            this.disembarkAllyFromVehicle(state, ally, colliders);
+          }
         }
       }
       vehicle.driverPlayerId = '';
@@ -775,7 +962,8 @@ export class VehicleSystem {
     rt: VehicleRuntimeMeta,
     dt: number,
     colliders: readonly ColliderBoxSpec[],
-    boundsHalf: number,
+    boundsHalfX: number,
+    boundsHalfZ: number,
     nowMs: number
   ): void {
     const cfg = SHARED_VEHICLE_SPECS.helicopter;
@@ -839,8 +1027,8 @@ export class VehicleSystem {
       rt.vz += (wishVz - rt.vz) * accelLerp;
     }
 
-    let nextX = clampNumber(veh.x + rt.vx * dt, -boundsHalf, boundsHalf);
-    let nextZ = clampNumber(veh.z + rt.vz * dt, -boundsHalf, boundsHalf);
+    let nextX = clampNumber(veh.x + rt.vx * dt, -boundsHalfX, boundsHalfX);
+    let nextZ = clampNumber(veh.z + rt.vz * dt, -boundsHalfZ, boundsHalfZ);
     const nextFloorY = Math.max(
       sampleMapTerrainHeight(state.mapId, nextX, nextZ),
       sampleMapWalkableHeight(state.mapId, nextX, nextZ)
@@ -860,8 +1048,8 @@ export class VehicleSystem {
       veh.vehicleId
     );
     if (hitPos.collided) {
-      nextX = clampNumber(hitPos.x, -boundsHalf, boundsHalf);
-      nextZ = clampNumber(hitPos.z, -boundsHalf, boundsHalf);
+      nextX = clampNumber(hitPos.x, -boundsHalfX, boundsHalfX);
+      nextZ = clampNumber(hitPos.z, -boundsHalfZ, boundsHalfZ);
       rt.vx *= 0.4;
       rt.vz *= 0.4;
     }
@@ -900,6 +1088,42 @@ export class VehicleSystem {
     player.stance = 'CROUCH';
   }
 
+  private syncSeatedAllyPose(veh: VehicleState, ally: AllySoldierState, seatIndex: number): void {
+    const cfg = SHARED_VEHICLE_SPECS[veh.typeId];
+    const seat = cfg.seats[seatIndex] ?? cfg.seats[1] ?? cfg.seats[0];
+    const cos = Math.cos(veh.yaw);
+    const sin = Math.sin(veh.yaw);
+    const lx = seat.localOffset[0];
+    const ly = seat.localOffset[1];
+    const lz = seat.localOffset[2];
+    ally.x = veh.x + lx * cos + lz * sin;
+    ally.y = veh.y + ly - 0.55;
+    ally.z = veh.z - lx * sin + lz * cos;
+    ally.yaw = veh.yaw;
+  }
+
+  private findConvoyLeadAnchor(
+    state: GameState,
+    selfVehicleId: string
+  ): { x: number; z: number } | null {
+    // Prefer a human-driven ground vehicle as convoy leader
+    let lead: { x: number; z: number } | null = null;
+    state.vehicles.forEach((v) => {
+      if (lead || v.vehicleId === selfVehicleId || v.destroyed || !v.driverPlayerId) return;
+      if (v.typeId === 'helicopter') return;
+      lead = { x: v.x + Math.sin(v.yaw) * 10, z: v.z + Math.cos(v.yaw) * 10 };
+    });
+    if (lead) return lead;
+
+    // Fallback to host / nearest alive human player
+    const host = state.players.get(state.hostPlayerId);
+    if (host && host.alive) return { x: host.x, z: host.z };
+    state.players.forEach((p) => {
+      if (!lead && p.alive) lead = { x: p.x, z: p.z };
+    });
+    return lead;
+  }
+
   private recomputeOccupyingTeam(state: GameState, veh: VehicleState): void {
     let foundTeam: '' | TeamSide = '';
     for (let i = 0; i < veh.occupantIds.length; i++) {
@@ -909,6 +1133,10 @@ export class VehicleSystem {
       if (p && p.alive) {
         foundTeam = p.team as TeamSide;
         break;
+      }
+      const ally = state.allySoldiers.get(occId);
+      if (ally && ally.hp > 0 && ally.aiState !== 'DEAD') {
+        foundTeam = 'TATMADAW';
       }
     }
     veh.occupyingTeam = foundTeam;

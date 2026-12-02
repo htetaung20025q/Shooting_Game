@@ -41,6 +41,8 @@ export class PlayerState extends Schema {
   @type('float32') public respawnTimerSec = 0;
 
   // Match scorecard
+  @type('uint8') public roundWins = 0;
+  @type('uint32') public roundDamageDealt = 0;
   @type('uint16') public kills = 0;
   @type('uint16') public deaths = 0;
   @type('uint16') public headshots = 0;

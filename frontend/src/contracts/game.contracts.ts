@@ -1,5 +1,12 @@
 import { z } from 'zod';
-import type { MultiplayerMapId } from '../../../shared/multiplayerTypes';
+import type {
+  AllySquadOrder,
+  DuelRuleset,
+  MultiplayerMapId,
+  RoundPhase,
+  ZombieCityPhase,
+  ZombieMissionStyle,
+} from '../../../shared/multiplayerTypes';
 
 export const WeaponIdSchema = z.enum([
   'ma1_carbine',
@@ -321,12 +328,53 @@ export interface ObjectiveMarker {
   readonly captureProgress: number;
 }
 
+export interface ZombieHudState {
+  readonly active: boolean;
+  readonly cityStage: number;
+  readonly missionStyle: ZombieMissionStyle;
+  readonly cityName: string;
+  readonly cityNameMm: string;
+  readonly holdoutLabel: string;
+  readonly holdoutLabelMm: string;
+  readonly holdoutHp: number;
+  readonly holdoutMaxHp: number;
+  readonly phase: ZombieCityPhase;
+  readonly wave: number;
+  readonly zombiesAlive: number;
+  readonly zombiesKilled: number;
+  readonly zombiesTotal: number;
+  readonly civiliansSaved: number;
+  readonly civiliansFollowing: number;
+  readonly civiliansTotal: number;
+  readonly reconCompleted: number;
+  readonly reconTotal: number;
+  readonly allySquadCount: number;
+  readonly alliesAlive: number;
+  readonly alliesSeated: number;
+  readonly allySquadOrder: AllySquadOrder;
+  readonly activeReconProgressPct: number;
+  readonly activeReconName: string | null;
+  readonly nearbyRescuePrompt: string | null;
+  readonly liberatedCities: readonly MultiplayerMapId[];
+  readonly nextCityMapId: MultiplayerMapId | null;
+}
+
 export interface MinimapEntity {
   readonly id: string;
   readonly x: number;
   readonly z: number;
   readonly yaw: number;
-  readonly type: 'PLAYER' | 'ALLY' | 'HOSTILE' | 'OBJECTIVE' | 'VIP' | 'EXTRACT' | 'VEHICLE';
+  readonly type:
+    | 'PLAYER'
+    | 'ALLY'
+    | 'HOSTILE'
+    | 'OBJECTIVE'
+    | 'VIP'
+    | 'EXTRACT'
+    | 'VEHICLE'
+    | 'ZOMBIE'
+    | 'CIVILIAN'
+    | 'RECON_ZONE';
   readonly label?: string;
 }
 
@@ -417,6 +465,7 @@ export interface OpenWorldMissionHudSnapshot {
 
 export interface HudTelemetrySnapshot {
   readonly isEngineReady: boolean;
+  readonly engineInitError?: string | null;
   readonly language: LanguageMode;
   readonly screen:
     | 'MAIN_MENU'
@@ -444,7 +493,7 @@ export interface HudTelemetrySnapshot {
   readonly isReloading: boolean;
   readonly reloadProgress: number;
   readonly isAds: boolean;
-  readonly stance: 'STAND' | 'CROUCH' | 'SPRINT';
+  readonly stance: 'STAND' | 'CROUCH' | 'PRONE' | 'SPRINT';
   readonly activeWeaponId: WeaponId;
   readonly activeWeaponName: string;
   readonly activeCategory: string;
@@ -480,6 +529,17 @@ export interface HudTelemetrySnapshot {
   readonly fps: number;
   readonly pingMs: number;
   readonly isMultiplayerConnected: boolean;
+  readonly mpRuleset?: DuelRuleset;
+  readonly mpRoundNumber?: number;
+  readonly mpRoundPhase?: RoundPhase;
+  readonly mpRoundPhaseTimerSec?: number;
+  readonly mpSidesSwitched?: boolean;
+  readonly mpRoundWinnerTeam?: string;
+  readonly mpCaptureOwner?: string;
+  readonly mpCaptureLeadingTeam?: string;
+  readonly mpCaptureProgress?: number;
+  readonly mpCaptureContested?: boolean;
+  readonly spectatorTargetCallsign?: string | null;
   readonly respawnCountdownSec: number;
   readonly winnerText: string | null;
   readonly scoreboard: readonly ScoreboardRow[];
@@ -490,6 +550,7 @@ export interface HudTelemetrySnapshot {
   readonly vehicleCover?: VehicleCoverHudState | null;
   readonly nearbyVehiclePrompt: string | null;
   readonly openWorldMission?: OpenWorldMissionHudSnapshot | null;
+  readonly zombieHud?: ZombieHudState | null;
 }
 
 export const PlayerProfileDtoSchema = z.object({
@@ -573,7 +634,7 @@ export const WsRemotePlayerSchema = z.object({
   vel: z.tuple([z.number(), z.number(), z.number()]),
   yaw: z.number(),
   pitch: z.number(),
-  stance: z.enum(['STAND', 'CROUCH', 'SPRINT']),
+  stance: z.enum(['STAND', 'CROUCH', 'PRONE', 'SPRINT']),
   hp: z.number().int(),
   weapon_id: WeaponIdSchema,
   ammo_mag: z.number().int(),

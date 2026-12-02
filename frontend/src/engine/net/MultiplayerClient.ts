@@ -23,7 +23,7 @@ interface RemoteEntityBuffer {
   callsign: string;
   team: TeamId;
   rig: OperatorRigVisual;
-  snapshots: Array<{ ts: number; pos: THREE.Vector3; yaw: number; stance: 'STAND' | 'CROUCH' | 'SPRINT'; hp: number }>;
+  snapshots: Array<{ ts: number; pos: THREE.Vector3; yaw: number; stance: 'STAND' | 'CROUCH' | 'PRONE' | 'SPRINT'; hp: number }>;
   latestRaw: WsRemotePlayer;
   interpPos: THREE.Vector3;
   interpYaw: number;
@@ -233,7 +233,7 @@ export class MultiplayerClient {
     vel: THREE.Vector3,
     yaw: number,
     pitch: number,
-    stance: 'STAND' | 'CROUCH' | 'SPRINT',
+    stance: 'STAND' | 'CROUCH' | 'PRONE' | 'SPRINT',
     weaponId: WeaponId
   ): void {
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
@@ -325,7 +325,7 @@ export class MultiplayerClient {
         rem.interpPos,
         rem.interpYaw,
         speed,
-        stance === 'CROUCH',
+        stance === 'CROUCH' || stance === 'PRONE',
         isDead
       );
     }
@@ -345,7 +345,7 @@ export class MultiplayerClient {
         origin,
         dir,
         closest ? closest.distance : maxDist,
-        rem.latestRaw.stance === 'CROUCH'
+        rem.latestRaw.stance === 'CROUCH' || rem.latestRaw.stance === 'PRONE'
       );
       if (hit && (!closest || hit.distance < closest.distance)) {
         closest = { ...hit, playerId: rem.id };

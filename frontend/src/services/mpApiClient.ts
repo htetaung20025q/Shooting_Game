@@ -1,11 +1,13 @@
 import { z } from 'zod';
 import {
   SIMULATION_CONSTANTS,
+  type DuelRuleset,
   type MultiplayerMapId,
   type MultiplayerMode,
   type PlayerMatchHistoryItem,
   type PlayerStatisticsRecord,
   type TeamSide,
+  type ZombieCityProgressRecord,
 } from '../../../shared/multiplayerTypes';
 import { apiClient } from './apiClient';
 
@@ -25,13 +27,18 @@ const CreatePrivateRoomResponseSchema = z.object({
   dbRoomId: z.string(),
   colyseusRoomId: z.string(),
   roomCode: z.string(),
-  mode: z.enum(['DUEL_1V1', 'TEAM_5V5']),
+  mode: z.enum(['DUEL_1V1', 'TEAM_5V5', 'ZOMBIE_COOP']),
   maxPlayers: z.number().int(),
   config: z.object({
-    mode: z.enum(['DUEL_1V1', 'TEAM_5V5']),
+    mode: z.enum(['DUEL_1V1', 'TEAM_5V5', 'ZOMBIE_COOP']),
     matchDurationSec: z.number().int(),
     scoreLimit: z.number().int(),
-    mapId: z.enum(['sector_zero', 'city_district', 'highland_village']).default('sector_zero'),
+    mapId: z
+      .enum(['bago_east', 'border_battlefield', 'sector_zero', 'city_district', 'highland_village'])
+      .default('border_battlefield'),
+    mapVersion: z.string().optional(),
+    ruleset: z.enum(['ELIMINATION_BO5', 'SECTOR_CONTROL', 'DEATHMATCH']).optional(),
+    allySquadCount: z.number().int().min(0).max(24).optional(),
   }),
   roomEntryToken: z.string(),
   reservation: ReservationSchema,
@@ -40,7 +47,7 @@ const CreatePrivateRoomResponseSchema = z.object({
 const JoinPrivateRoomResponseSchema = z.object({
   dbRoomId: z.string(),
   colyseusRoomId: z.string(),
-  mode: z.enum(['DUEL_1V1', 'TEAM_5V5']),
+  mode: z.enum(['DUEL_1V1', 'TEAM_5V5', 'ZOMBIE_COOP']),
   maxPlayers: z.number().int(),
   roomEntryToken: z.string(),
   reservation: ReservationSchema,
@@ -67,13 +74,16 @@ const PlayerStatsResponseSchema = z.object({
       totalHeadshots: z.number().int(),
       totalDamageDealt: z.number(),
       totalMatches: z.number().int(),
+      zombieKills: z.number().int().optional(),
+      citiesLiberated: z.number().int().optional(),
+      civiliansRescued: z.number().int().optional(),
       updatedAt: z.string(),
     })
     .nullable(),
   history: z.array(
     z.object({
       matchId: z.string(),
-      mode: z.enum(['DUEL_1V1', 'TEAM_5V5']),
+      mode: z.enum(['DUEL_1V1', 'TEAM_5V5', 'ZOMBIE_COOP']),
       team: z.enum(['TATMADAW', 'EAO']),
       kills: z.number().int(),
       deaths: z.number().int(),
@@ -87,6 +97,18 @@ const PlayerStatsResponseSchema = z.object({
       endedAt: z.string(),
     })
   ),
+  zombieProgress: z
+    .array(
+      z.object({
+        cityId: z.enum(['bago_east', 'border_battlefield', 'sector_zero', 'city_district', 'highland_village']),
+        liberatedCount: z.number().int(),
+        zombiesKilled: z.number().int(),
+        civiliansSaved: z.number().int(),
+        bestClearSec: z.number().int().nullable(),
+        lastLiberatedAt: z.string(),
+      })
+    )
+    .optional(),
 });
 
 export type CreatePrivateRoomResponse = z.infer<typeof CreatePrivateRoomResponseSchema>;
@@ -95,6 +117,7 @@ export type JoinPrivateRoomResponse = z.infer<typeof JoinPrivateRoomResponseSche
 export interface MultiplayerStatsOverview {
   readonly statistics: PlayerStatisticsRecord | null;
   readonly history: readonly PlayerMatchHistoryItem[];
+  readonly zombieProgress: readonly ZombieCityProgressRecord[];
 }
 
 function resolveMpApiBase(): string {
@@ -138,22 +161,43 @@ export const mpApiClient = {
   createPrivateRoom: async (params: {
     mode: MultiplayerMode;
     mapId?: MultiplayerMapId;
+    ruleset?: DuelRuleset;
     matchDurationSec?: number;
     scoreLimit?: number;
     preferredTeam?: TeamSide;
+    allySquadCount?: number;
   }): Promise<CreatePrivateRoomResponse> => {
-    const defaultScore =
+    const resolvedRuleset: DuelRuleset | undefined =
       params.mode === 'DUEL_1V1'
-        ? SIMULATION_CONSTANTS.DUEL_DEFAULT_SCORE_LIMIT
-        : SIMULATION_CONSTANTS.TEAM_DEFAULT_SCORE_LIMIT;
+        ? (params.ruleset ??
+          (params.mapId === 'border_battlefield' ? 'ELIMINATION_BO5' : 'DEATHMATCH'))
+        : undefined;
+    const defaultScore =
+      params.mode === 'ZOMBIE_COOP'
+        ? 100
+        : params.mode === 'DUEL_1V1'
+          ? resolvedRuleset === 'ELIMINATION_BO5'
+            ? SIMULATION_CONSTANTS.DUEL_BO5_ROUNDS_TO_WIN
+            : resolvedRuleset === 'SECTOR_CONTROL'
+              ? SIMULATION_CONSTANTS.SECTOR_CONTROL_SCORE_LIMIT
+              : SIMULATION_CONSTANTS.DUEL_DEFAULT_SCORE_LIMIT
+          : SIMULATION_CONSTANTS.TEAM_DEFAULT_SCORE_LIMIT;
+    const defaultDuration =
+      params.mode === 'ZOMBIE_COOP'
+        ? 900
+        : resolvedRuleset === 'ELIMINATION_BO5'
+          ? SIMULATION_CONSTANTS.DUEL_ROUND_DURATION_SEC
+          : SIMULATION_CONSTANTS.DEFAULT_MATCH_DURATION_SEC;
     return mpRequest('/rooms/create', CreatePrivateRoomResponseSchema, {
       method: 'POST',
       body: JSON.stringify({
         mode: params.mode,
         mapId: params.mapId,
-        matchDurationSec: params.matchDurationSec ?? SIMULATION_CONSTANTS.DEFAULT_MATCH_DURATION_SEC,
+        ruleset: resolvedRuleset,
+        matchDurationSec: params.matchDurationSec ?? defaultDuration,
         scoreLimit: params.scoreLimit ?? defaultScore,
         preferredTeam: params.preferredTeam,
+        allySquadCount: params.allySquadCount,
       }),
     });
   },
@@ -178,6 +222,7 @@ export const mpApiClient = {
     return {
       statistics: res.statistics,
       history: res.history,
+      zombieProgress: res.zombieProgress ?? [],
     };
   },
 };

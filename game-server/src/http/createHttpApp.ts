@@ -7,11 +7,13 @@ import { AuthenticationError, type AuthenticationService } from '../services/Aut
 import { RoomAccessError, type RoomManager } from '../services/RoomManager.js';
 
 const CreateRoomBodySchema = z.object({
-  mode: z.enum(['DUEL_1V1', 'TEAM_5V5']),
-  mapId: z.enum(['sector_zero', 'city_district', 'highland_village']).optional(),
+  mode: z.enum(['DUEL_1V1', 'TEAM_5V5', 'ZOMBIE_COOP']),
+  mapId: z.enum(['bago_east', 'border_battlefield', 'sector_zero', 'city_district', 'highland_village']).optional(),
+  ruleset: z.enum(['ELIMINATION_BO5', 'SECTOR_CONTROL', 'DEATHMATCH']).optional(),
   matchDurationSec: z.number().int().min(120).max(1200).optional(),
   scoreLimit: z.number().int().min(3).max(150).optional(),
   preferredTeam: z.enum(['TATMADAW', 'EAO']).optional(),
+  allySquadCount: z.number().int().min(0).max(24).optional(),
 });
 
 const JoinByCodeBodySchema = z.object({
@@ -76,9 +78,11 @@ export function createHttpApp(deps: HttpAppDeps): Express {
 
       const created = await deps.roomManager.createPrivateRoom(player, parsed.data.mode, {
         mapId: parsed.data.mapId,
+        ruleset: parsed.data.ruleset,
         matchDurationSec: parsed.data.matchDurationSec,
         scoreLimit: parsed.data.scoreLimit,
         preferredTeam: parsed.data.preferredTeam,
+        allySquadCount: parsed.data.allySquadCount,
       });
 
       res.status(201).json({
@@ -130,11 +134,12 @@ export function createHttpApp(deps: HttpAppDeps): Express {
     try {
       const authHeader = req.headers.authorization ?? '';
       const player = await deps.authService.verifyAndResolvePlayer(authHeader);
-      const [statistics, history] = await Promise.all([
+      const [statistics, history, zombieProgress] = await Promise.all([
         deps.playerRepo.getStatistics(player.id),
         deps.playerRepo.getRecentMatchHistory(player.id, 15),
+        deps.playerRepo.getZombieCityProgress(player.id),
       ]);
-      res.status(200).json({ player, statistics, history });
+      res.status(200).json({ player, statistics, history, zombieProgress });
     } catch (err) {
       next(err);
     }

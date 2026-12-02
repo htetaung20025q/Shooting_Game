@@ -9,6 +9,7 @@ import {
   type PrivateMatchConfig,
   type TeamSide,
 } from '../../../shared/multiplayerTypes.js';
+import { getMapVersionForId } from '../../../shared/gisMapRegistry.js';
 import type { MatchRepository } from '../db/repositories/MatchRepository.js';
 import type { PlayerRepository } from '../db/repositories/PlayerRepository.js';
 import type { RoomRepository } from '../db/repositories/RoomRepository.js';
@@ -56,7 +57,13 @@ const SelectTeamSchema = z.object({
 const UpdateConfigSchema = z.object({
   matchDurationSec: z.number().int().min(120).max(1200).optional(),
   scoreLimit: z.number().int().min(3).max(150).optional(),
-  mapId: z.enum(['sector_zero', 'city_district', 'highland_village']).optional(),
+  mapId: z.enum(['bago_east', 'border_battlefield', 'sector_zero', 'city_district', 'highland_village']).optional(),
+  ruleset: z.enum(['ELIMINATION_BO5', 'SECTOR_CONTROL', 'DEATHMATCH']).optional(),
+  allySquadCount: z.number().int().min(0).max(SIMULATION_CONSTANTS.ZOMBIE_MAX_ALLY_SQUAD).optional(),
+});
+
+const ZombieSquadOrderSchema = z.object({
+  order: z.enum(['FOLLOW', 'LOAD_TRUCKS', 'DEFEND_HOLDOUT', 'CYCLE']).default('CYCLE'),
 });
 
 const RoomAuthOptionsSchema = z.object({
@@ -91,6 +98,7 @@ export interface CombatTickHooks {
   onVehicleDrive?(player: PlayerState, rawMessage: unknown): void;
   onTankFire?(player: PlayerState, rawMessage: unknown): void;
   onPlayerHeal?(player: PlayerState): void;
+  onZombieRescue?(player: PlayerState): void;
   onPlayerJoinCombatSetup?(player: PlayerState): void;
 }
 
@@ -128,12 +136,28 @@ export abstract class BaseGameRoom extends Room<GameState, { mode: MultiplayerMo
     state.roomId = grant.dbRoomId;
     state.mode = grant.mode;
     state.mapId = grant.config.mapId;
+    state.mapVersion = grant.config.mapVersion ?? getMapVersionForId(grant.config.mapId);
+    state.ruleset =
+      grant.mode === 'TEAM_5V5'
+        ? 'DEATHMATCH'
+        : grant.config.ruleset ??
+          (grant.config.mapId === 'border_battlefield' ? 'ELIMINATION_BO5' : 'DEATHMATCH');
     state.status = 'LOBBY';
     state.hostPlayerId = grant.hostPlayerId;
     state.maxPlayers = this.maxClients;
     state.scoreLimit = grant.config.scoreLimit;
     state.matchDurationSec = grant.config.matchDurationSec;
     state.matchTimerSec = grant.config.matchDurationSec;
+    state.allySquadCount =
+      grant.mode === 'ZOMBIE_COOP'
+        ? Math.max(
+            0,
+            Math.min(
+              SIMULATION_CONSTANTS.ZOMBIE_MAX_ALLY_SQUAD,
+              grant.config.allySquadCount ?? SIMULATION_CONSTANTS.ZOMBIE_DEFAULT_ALLY_SQUAD
+            )
+          )
+        : 0;
     this.setState(state);
 
     this.matchController = new MatchController(
@@ -150,10 +174,25 @@ export abstract class BaseGameRoom extends Room<GameState, { mode: MultiplayerMo
           this.broadcast('match:started', {
             matchId,
             mode: this.state.mode,
+            ruleset: this.state.ruleset,
             mapId: this.state.mapId,
+            mapVersion: this.state.mapVersion,
             durationSec: this.state.matchDurationSec,
             scoreLimit: this.state.scoreLimit,
+            roundNumber: this.state.roundNumber,
           });
+        },
+        onRoundStarted: (roundNumber, sidesSwitched) => {
+          this.simulation.onRoundStarted(this.state);
+          this.broadcast('round:started', {
+            roundNumber,
+            sidesSwitched,
+            tatmadawScore: this.state.tatmadawScore,
+            eaoScore: this.state.eaoScore,
+          });
+        },
+        onRoundEnded: (summary) => {
+          this.broadcast('round:ended', summary);
         },
         onMatchEnded: (summary) => {
           this.broadcast('match:ended', summary);
@@ -175,13 +214,20 @@ export abstract class BaseGameRoom extends Room<GameState, { mode: MultiplayerMo
       onBeforeSimulationStep: (dt) =>
         this.simulation.stepSimulation(this.state, dt, this.matchController),
       onPlayerInput: (player, raw) =>
-        this.simulation.handleMoveInput(player, raw, Date.now(), this.state),
+        this.simulation.handleMoveInput(
+          player,
+          raw,
+          Date.now(),
+          this.state.roundPhase !== 'PRE_ROUND',
+          this.state
+        ),
       onPlayerFire: (player, raw) => this.simulation.handleFire(this.state, player, raw),
       onPlayerReload: (player, raw) => this.simulation.handleReload(player, raw),
       onVehicleInteract: (player, raw) => this.simulation.handleVehicleInteract(this.state, player, raw),
       onVehicleDrive: (player, raw) => this.simulation.handleVehicleDrive(this.state, player, raw),
       onTankFire: (player, raw) => this.simulation.handleTankFire(this.state, player, raw),
       onPlayerHeal: (player) => this.simulation.handleStartHeal(this.state, player),
+      onZombieRescue: (player) => this.simulation.handleRescueCivilian(this.state, player),
     };
 
     this.registerLobbyAndCombatHandlers();
@@ -528,6 +574,7 @@ export abstract class BaseGameRoom extends Room<GameState, { mode: MultiplayerMo
       if (!result.ok) {
         client.send('room:error', { message: result.reason });
       } else if (parsed.data.mapId) {
+        this.state.mapVersion = getMapVersionForId(this.state.mapId);
         this.simulation.setMapId(this.state.mapId);
       }
     });
@@ -558,6 +605,24 @@ export abstract class BaseGameRoom extends Room<GameState, { mode: MultiplayerMo
       const result = await this.matchController.returnEndedRoomToLobby(player.playerId);
       if (!result.ok) {
         client.send('room:error', { message: result.reason });
+      }
+    });
+
+    this.onMessage('zombie:advance_city', async (client, raw) => {
+      const player = this.resolveConnectedPlayer(client);
+      if (!player) return;
+      const requestedMap =
+        typeof raw === 'object' && raw !== null && 'mapId' in raw
+          ? UpdateConfigSchema.shape.mapId.safeParse((raw as { mapId?: unknown }).mapId)
+          : null;
+      const res = await this.matchController.advanceToNextZombieCity(
+        player.playerId,
+        requestedMap?.success ? requestedMap.data : undefined
+      );
+      if (!res.ok) {
+        client.send('room:error', { message: res.reason });
+      } else {
+        this.broadcast('zombie:city_advanced', { mapId: res.nextMapId });
       }
     });
 
@@ -599,6 +664,20 @@ export abstract class BaseGameRoom extends Room<GameState, { mode: MultiplayerMo
       const player = this.resolveConnectedPlayer(client);
       if (!player || this.state.status !== 'IN_PROGRESS') return;
       this.combatHooks.onPlayerHeal?.(player);
+    });
+
+    this.onMessage('zombie:rescue', (client) => {
+      const player = this.resolveConnectedPlayer(client);
+      if (!player || this.state.status !== 'IN_PROGRESS') return;
+      this.combatHooks.onZombieRescue?.(player);
+    });
+
+    this.onMessage('zombie:squad_order', (client, raw) => {
+      const player = this.resolveConnectedPlayer(client);
+      if (!player || this.state.status !== 'IN_PROGRESS') return;
+      const parsed = ZombieSquadOrderSchema.safeParse(raw ?? {});
+      if (!parsed.success) return;
+      this.simulation.handleZombieSquadOrder(this.state, player, parsed.data.order);
     });
 
     this.onMessage('vehicle:interact', (client, raw) => {

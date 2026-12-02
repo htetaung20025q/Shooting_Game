@@ -3,13 +3,20 @@ import * as THREE from 'three';
 import {
   HEAL_CONSTANTS,
   SIMULATION_CONSTANTS,
+  type AllySquadOrder,
   type ClientInputCommand,
+  type DuelRuleset,
   type MultiplayerMapId,
   type MultiplayerMode,
+  type PlayerStance,
   type RoomLifecycleStatus,
+  type RoundPhase,
   type SharedVehicleTypeId,
   type TeamSide,
+  type ZombieCityPhase,
+  type ZombieMissionStyle,
 } from '../../../../shared/multiplayerTypes';
+import { getNextZombieCityMapId, ZOMBIE_ARCHETYPES, ZOMBIE_CITY_STAGES } from '../../../../shared/zombieOutbreak';
 import { SHARED_WEAPON_SPECS, type SharedWeaponId } from '../../../../shared/weaponSpecs';
 import type {
   HitboxRegion,
@@ -17,8 +24,16 @@ import type {
   MinimapEntity,
   ScoreboardRow,
   WeaponId,
+  ZombieHudState,
 } from '../../contracts/game.contracts';
 import { OperatorRigVisual } from '../combat/OperatorRigVisual';
+import {
+  ZombieOutbreakVisuals,
+  type ReplicatedAllySoldierLike,
+  type ReplicatedCivilianLike,
+  type ReplicatedReconZoneLike,
+  type ReplicatedZombieLike,
+} from '../combat/ZombieOutbreakVisuals';
 import { ObjectPool } from '../core/ObjectPool';
 import type { AssetRegistry } from '../renderer/AssetRegistry';
 import type { VehicleManager } from '../vehicle/VehicleManager';
@@ -51,7 +66,7 @@ export interface ColyseusPlayerSchemaLike {
   vz: number;
   yaw: number;
   pitch: number;
-  stance: 'STAND' | 'CROUCH' | 'SPRINT';
+  stance: PlayerStance;
   hp: number;
   maxHp: number;
   activeSlot: number;
@@ -66,6 +81,8 @@ export interface ColyseusPlayerSchemaLike {
   seatIndex?: number;
   spawnProtectSec: number;
   respawnTimerSec: number;
+  roundWins?: number;
+  roundDamageDealt?: number;
   kills: number;
   deaths: number;
   headshots: number;
@@ -102,7 +119,9 @@ export interface ColyseusVehicleSchemaLike {
 export interface ColyseusGameStateLike {
   roomId: string;
   mode: MultiplayerMode;
+  ruleset?: DuelRuleset;
   mapId?: MultiplayerMapId;
+  mapVersion?: string;
   status: RoomLifecycleStatus;
   hostPlayerId: string;
   maxPlayers: number;
@@ -112,11 +131,41 @@ export interface ColyseusGameStateLike {
   matchTimerSec: number;
   tatmadawScore: number;
   eaoScore: number;
+  roundNumber?: number;
+  roundPhase?: RoundPhase;
+  roundPhaseTimerSec?: number;
+  sidesSwitched?: boolean;
+  roundWinnerTeam?: string;
+  captureOwner?: string;
+  captureLeadingTeam?: string;
+  captureProgress?: number;
+  captureContested?: boolean;
+  zombieCityStage?: number;
+  zombieMissionStyle?: ZombieMissionStyle;
+  zombiePhase?: ZombieCityPhase;
+  zombieWave?: number;
+  zombieTotalInCity?: number;
+  zombieKilledInCity?: number;
+  civiliansSaved?: number;
+  civiliansTotal?: number;
+  reconCompleted?: number;
+  reconTotal?: number;
+  allySquadCount?: number;
+  allySquadOrder?: AllySquadOrder;
+  alliesAlive?: number;
+  alliesSeated?: number;
+  holdoutHp?: number;
+  holdoutMaxHp?: number;
+  liberatedCitiesCsv?: string;
   winnerTeam: string;
   winnerPlayerId: string;
   serverTick: number;
   players: Map<string, ColyseusPlayerSchemaLike>;
   vehicles?: Map<string, ColyseusVehicleSchemaLike>;
+  allySoldiers?: Map<string, ReplicatedAllySoldierLike>;
+  zombies?: Map<string, ReplicatedZombieLike>;
+  civilians?: Map<string, ReplicatedCivilianLike>;
+  reconZones?: Map<string, ReplicatedReconZoneLike>;
 }
 
 export interface PrivateLobbyPlayerView {
@@ -127,6 +176,7 @@ export interface PrivateLobbyPlayerView {
   readonly isBot?: boolean;
   readonly ready: boolean;
   readonly connected: boolean;
+  readonly roundWins?: number;
   readonly kills: number;
   readonly deaths: number;
   readonly headshots: number;
@@ -140,7 +190,9 @@ export interface PrivateLobbySnapshot {
   readonly dbRoomId: string;
   readonly roomCode: string | null;
   readonly mode: MultiplayerMode;
+  readonly ruleset: DuelRuleset;
   readonly mapId: MultiplayerMapId;
+  readonly mapVersion?: string;
   readonly status: RoomLifecycleStatus;
   readonly hostPlayerId: string;
   readonly selfPlayerId: string;
@@ -151,8 +203,28 @@ export interface PrivateLobbySnapshot {
   readonly matchTimerSec: number;
   readonly tatmadawScore: number;
   readonly eaoScore: number;
+  readonly roundNumber: number;
+  readonly roundPhase: RoundPhase;
+  readonly roundPhaseTimerSec: number;
+  readonly sidesSwitched: boolean;
+  readonly roundWinnerTeam: string;
+  readonly captureOwner: string;
+  readonly captureLeadingTeam: string;
+  readonly captureProgress: number;
+  readonly captureContested: boolean;
   readonly winnerTeam: string;
   readonly winnerPlayerId: string;
+  readonly zombieCityStage: number;
+  readonly zombiePhase: ZombieCityPhase;
+  readonly zombieWave: number;
+  readonly zombieKilledInCity: number;
+  readonly zombieTotalInCity: number;
+  readonly civiliansSaved: number;
+  readonly civiliansTotal: number;
+  readonly reconCompleted: number;
+  readonly reconTotal: number;
+  readonly allySquadCount?: number;
+  readonly liberatedCities: readonly MultiplayerMapId[];
   readonly players: readonly PrivateLobbyPlayerView[];
   readonly lastError: string | null;
 }
@@ -162,7 +234,9 @@ export interface ColyseusCallbacks {
   onMatchCountdown: (seconds: number) => void;
   onMatchStarted: (payload: {
     mode: MultiplayerMode;
+    ruleset: DuelRuleset;
     mapId: MultiplayerMapId;
+    mapVersion?: string;
     localTeam: TeamSide;
     spawnX: number;
     spawnY: number;
@@ -170,6 +244,30 @@ export interface ColyseusCallbacks {
     spawnYaw: number;
     scoreLimit: number;
     durationSec: number;
+    roundNumber: number;
+    roundPhase: RoundPhase;
+    roundPhaseTimerSec: number;
+  }) => void;
+  onRoundStarted?: (payload: {
+    roundNumber: number;
+    sidesSwitched: boolean;
+    localTeam: TeamSide;
+    spawnX: number;
+    spawnY: number;
+    spawnZ: number;
+    spawnYaw: number;
+    tatmadawScore: number;
+    eaoScore: number;
+    matchTimerSec: number;
+    roundPhase: RoundPhase;
+    roundPhaseTimerSec: number;
+  }) => void;
+  onRoundEnded?: (payload: {
+    roundNumber: number;
+    winnerTeam: TeamSide | 'DRAW';
+    tatmadawScore: number;
+    eaoScore: number;
+    sidesSwitchedNext: boolean;
   }) => void;
   onServerReconcilePosition: (x: number, y: number, z: number, hardSnap: boolean) => void;
   onAuthoritativeSelfSync: (sync: {
@@ -189,6 +287,16 @@ export interface ColyseusCallbacks {
     eaoScore: number;
     matchTimerSec: number;
     scoreLimit: number;
+    ruleset: DuelRuleset;
+    roundNumber: number;
+    roundPhase: RoundPhase;
+    roundPhaseTimerSec: number;
+    sidesSwitched: boolean;
+    roundWinnerTeam: string;
+    captureOwner: string;
+    captureLeadingTeam: string;
+    captureProgress: number;
+    captureContested: boolean;
     kills: number;
     deaths: number;
     headshots: number;
@@ -220,6 +328,7 @@ export interface ColyseusCallbacks {
     endPoint: THREE.Vector3;
   }) => void;
   onRemoteReloadFx: (fx: { eventId: number; playerId: string; weaponId: WeaponId; pos: THREE.Vector3 }) => void;
+  onRemoteFootstepFx?: (pos: THREE.Vector3, sprinting: boolean, crouched: boolean) => void;
   onHitConfirmed: (hitbox: HitboxRegion, fatal: boolean, damage: number, eventId: number) => void;
   onLocalDamageTaken: (hpRemaining: number, origin: THREE.Vector3, damage: number, eventId: number) => void;
   onKillEvent: (entry: KillFeedEntry, isLocalVictim: boolean, eventId: number) => void;
@@ -245,6 +354,7 @@ interface RemoteVisualSlot {
   equippedWeaponId: WeaponId;
   vehicleId: string;
   seatIndex: number;
+  stepTimer: number;
 }
 
 /**
@@ -292,19 +402,39 @@ export function buildLobbySnapshotFromSchema(
       dbRoomId: '',
       roomCode: null,
       mode: 'DUEL_1V1',
-      mapId: 'sector_zero',
+      ruleset: 'ELIMINATION_BO5',
+      mapId: 'border_battlefield',
       status: 'LOBBY',
       hostPlayerId: '',
       selfPlayerId: '',
       maxPlayers: 2,
-      scoreLimit: 10,
+      scoreLimit: 3,
       matchDurationSec: SIMULATION_CONSTANTS.DEFAULT_MATCH_DURATION_SEC,
       countdownSec: 0,
       matchTimerSec: SIMULATION_CONSTANTS.DEFAULT_MATCH_DURATION_SEC,
       tatmadawScore: 0,
       eaoScore: 0,
+      roundNumber: 1,
+      roundPhase: 'ACTIVE',
+      roundPhaseTimerSec: 0,
+      sidesSwitched: false,
+      roundWinnerTeam: '',
+      captureOwner: '',
+      captureLeadingTeam: '',
+      captureProgress: 0,
+      captureContested: false,
       winnerTeam: '',
       winnerPlayerId: '',
+      zombieCityStage: 1,
+      zombiePhase: 'RECON',
+      zombieWave: 1,
+      zombieKilledInCity: 0,
+      zombieTotalInCity: 0,
+      civiliansSaved: 0,
+      civiliansTotal: 0,
+      reconCompleted: 0,
+      reconTotal: 0,
+      liberatedCities: [],
       players: [],
       lastError: meta?.lastError ?? null,
     };
@@ -320,6 +450,7 @@ export function buildLobbySnapshotFromSchema(
       isBot: Boolean(p.isBot),
       ready: Boolean(p.ready),
       connected: p.connected ?? true,
+      roundWins: Number.isFinite(p.roundWins) ? p.roundWins : 0,
       kills: Number.isFinite(p.kills) ? p.kills : 0,
       deaths: Number.isFinite(p.deaths) ? p.deaths : 0,
       headshots: Number.isFinite(p.headshots) ? p.headshots : 0,
@@ -343,7 +474,9 @@ export function buildLobbySnapshotFromSchema(
     dbRoomId: meta.dbRoomId,
     roomCode: meta.roomCode,
     mode: state.mode ?? 'DUEL_1V1',
+    ruleset: state.ruleset ?? 'DEATHMATCH',
     mapId: state.mapId ?? 'sector_zero',
+    mapVersion: state.mapVersion ?? '1.0.0',
     status: state.status ?? 'LOBBY',
     hostPlayerId: state.hostPlayerId ?? '',
     selfPlayerId: meta.selfPlayerId,
@@ -356,8 +489,40 @@ export function buildLobbySnapshotFromSchema(
       : matchDurationSec,
     tatmadawScore: Number.isFinite(state.tatmadawScore) ? (state.tatmadawScore as number) : 0,
     eaoScore: Number.isFinite(state.eaoScore) ? (state.eaoScore as number) : 0,
+    roundNumber: Number.isFinite(state.roundNumber) ? (state.roundNumber as number) : 1,
+    roundPhase: state.roundPhase ?? 'ACTIVE',
+    roundPhaseTimerSec: Number.isFinite(state.roundPhaseTimerSec)
+      ? (state.roundPhaseTimerSec as number)
+      : 0,
+    sidesSwitched: Boolean(state.sidesSwitched),
+    roundWinnerTeam: state.roundWinnerTeam ?? '',
+    captureOwner: state.captureOwner ?? '',
+    captureLeadingTeam: state.captureLeadingTeam ?? '',
+    captureProgress: Number.isFinite(state.captureProgress)
+      ? (state.captureProgress as number)
+      : 0,
+    captureContested: Boolean(state.captureContested),
     winnerTeam: state.winnerTeam ?? '',
     winnerPlayerId: state.winnerPlayerId ?? '',
+    zombieCityStage: Number.isFinite(state.zombieCityStage) ? (state.zombieCityStage as number) : 1,
+    zombiePhase: state.zombiePhase ?? 'RECON',
+    zombieWave: Number.isFinite(state.zombieWave) ? (state.zombieWave as number) : 1,
+    zombieKilledInCity: Number.isFinite(state.zombieKilledInCity)
+      ? (state.zombieKilledInCity as number)
+      : 0,
+    zombieTotalInCity: Number.isFinite(state.zombieTotalInCity)
+      ? (state.zombieTotalInCity as number)
+      : 0,
+    civiliansSaved: Number.isFinite(state.civiliansSaved) ? (state.civiliansSaved as number) : 0,
+    civiliansTotal: Number.isFinite(state.civiliansTotal) ? (state.civiliansTotal as number) : 0,
+    reconCompleted: Number.isFinite(state.reconCompleted) ? (state.reconCompleted as number) : 0,
+    reconTotal: Number.isFinite(state.reconTotal) ? (state.reconTotal as number) : 0,
+    allySquadCount: Number.isFinite(state.allySquadCount)
+      ? (state.allySquadCount as number)
+      : SIMULATION_CONSTANTS.ZOMBIE_DEFAULT_ALLY_SQUAD,
+    liberatedCities: (state.liberatedCitiesCsv ?? '')
+      .split(',')
+      .filter((x): x is MultiplayerMapId => Boolean(x)),
     players,
     lastError: meta.lastError,
   };
@@ -365,7 +530,7 @@ export function buildLobbySnapshotFromSchema(
 
 export function formatLobbySnapshotHash(snap: PrivateLobbySnapshot): string {
   const safeCountdown = Number.isFinite(snap.countdownSec) ? snap.countdownSec : 0;
-  return `${snap.inRoom}|${snap.status}|${snap.roomCode}|${snap.mapId}|${safeCountdown.toFixed(1)}|${snap.tatmadawScore}|${snap.eaoScore}|${snap.scoreLimit}|${snap.matchDurationSec}|${snap.lastError}|${snap.players.map((p) => `${p.playerId}:${p.team}:${p.ready}:${p.connected}:${p.kills}`).join(',')}`;
+  return `${snap.inRoom}|${snap.status}|${snap.roomCode}|${snap.ruleset}|${snap.mapId}|${safeCountdown.toFixed(1)}|${snap.tatmadawScore}|${snap.eaoScore}|${snap.roundNumber}|${snap.roundPhase}|${snap.sidesSwitched}|${snap.scoreLimit}|${snap.matchDurationSec}|${snap.allySquadCount ?? 0}|${snap.zombiePhase}|${snap.reconCompleted}/${snap.reconTotal}|${snap.civiliansSaved}/${snap.civiliansTotal}|${snap.zombieKilledInCity}|${snap.liberatedCities.join(',')}|${snap.lastError}|${snap.players.map((p) => `${p.playerId}:${p.team}:${p.ready}:${p.connected}:${p.kills}:${p.roundWins ?? 0}`).join(',')}`;
 }
 
 export class ColyseusMultiplayerManager {
@@ -408,12 +573,16 @@ export class ColyseusMultiplayerManager {
 
   private vehicleManager: VehicleManager | null = null;
   private driveSeq = 0;
+  private readonly zombieVisuals: ZombieOutbreakVisuals;
 
   public constructor(
     private readonly assets: AssetRegistry,
     private readonly sceneRoot: THREE.Group,
     private readonly callbacks: ColyseusCallbacks
-  ) {}
+  ) {
+    this.zombieVisuals = new ZombieOutbreakVisuals(assets);
+    this.sceneRoot.add(this.zombieVisuals.root);
+  }
 
   public setVehicleManager(vm: VehicleManager | null): void {
     this.vehicleManager = vm;
@@ -540,15 +709,25 @@ export class ColyseusMultiplayerManager {
 
     room.onMessage(
       'match:started',
-      (pkt: { mode: MultiplayerMode; mapId?: MultiplayerMapId; durationSec: number; scoreLimit: number }) => {
+      (pkt: {
+        mode: MultiplayerMode;
+        ruleset?: DuelRuleset;
+        mapId?: MultiplayerMapId;
+        durationSec: number;
+        scoreLimit: number;
+        roundNumber?: number;
+      }) => {
         this.reconciliation.clear();
         this.lastSelfAlive = true;
         const self = room.state.players?.get(this.selfPlayerId);
         if (self) {
           this.selfTeam = self.team;
+          const resolvedRuleset: DuelRuleset = pkt.ruleset ?? room.state.ruleset ?? 'DEATHMATCH';
           this.callbacks.onMatchStarted({
             mode: pkt.mode,
+            ruleset: resolvedRuleset,
             mapId: pkt.mapId ?? room.state.mapId ?? 'sector_zero',
+            mapVersion: (pkt as { mapVersion?: string }).mapVersion ?? room.state.mapVersion ?? '1.0.0',
             localTeam: self.team,
             spawnX: self.x,
             spawnY: self.y,
@@ -556,8 +735,65 @@ export class ColyseusMultiplayerManager {
             spawnYaw: self.yaw,
             scoreLimit: pkt.scoreLimit,
             durationSec: pkt.durationSec,
+            roundNumber: pkt.roundNumber ?? room.state.roundNumber ?? 1,
+            roundPhase:
+              room.state.roundPhase ??
+              (resolvedRuleset === 'ELIMINATION_BO5' ? 'PRE_ROUND' : 'ACTIVE'),
+            roundPhaseTimerSec:
+              room.state.roundPhaseTimerSec ??
+              (resolvedRuleset === 'ELIMINATION_BO5' ? SIMULATION_CONSTANTS.DUEL_PRE_ROUND_SEC : 0),
           });
         }
+        this.publishLobbySnapshot(true);
+      }
+    );
+
+    room.onMessage(
+      'round:started',
+      (pkt: {
+        roundNumber: number;
+        sidesSwitched: boolean;
+        tatmadawScore: number;
+        eaoScore: number;
+      }) => {
+        this.reconciliation.clear();
+        this.lastSelfAlive = true;
+        for (const slot of this.remoteSlots.values()) {
+          slot.rig.resetAfterRespawn();
+        }
+        const self = room.state.players?.get(this.selfPlayerId);
+        if (self) {
+          this.selfTeam = self.team;
+          this.callbacks.onRoundStarted?.({
+            roundNumber: pkt.roundNumber,
+            sidesSwitched: pkt.sidesSwitched,
+            localTeam: self.team,
+            spawnX: self.x,
+            spawnY: self.y,
+            spawnZ: self.z,
+            spawnYaw: self.yaw,
+            tatmadawScore: pkt.tatmadawScore,
+            eaoScore: pkt.eaoScore,
+            matchTimerSec: room.state.matchTimerSec ?? SIMULATION_CONSTANTS.DUEL_ROUND_DURATION_SEC,
+            roundPhase: room.state.roundPhase ?? 'PRE_ROUND',
+            roundPhaseTimerSec:
+              room.state.roundPhaseTimerSec ?? SIMULATION_CONSTANTS.DUEL_PRE_ROUND_SEC,
+          });
+        }
+        this.publishLobbySnapshot(true);
+      }
+    );
+
+    room.onMessage(
+      'round:ended',
+      (pkt: {
+        roundNumber: number;
+        winnerTeam: TeamSide | 'DRAW';
+        tatmadawScore: number;
+        eaoScore: number;
+        sidesSwitchedNext: boolean;
+      }) => {
+        this.callbacks.onRoundEnded?.(pkt);
         this.publishLobbySnapshot(true);
       }
     );
@@ -763,6 +999,31 @@ export class ColyseusMultiplayerManager {
       }
     );
 
+    room.onMessage(
+      'zombie:ally_shot_fx',
+      (pkt: {
+        eventId: number;
+        allyId: string;
+        origin: [number, number, number];
+        endPoint: [number, number, number];
+      }) => {
+        if (!this.eventDedup.markAndCheckNew(pkt.eventId)) return;
+        const orig = new THREE.Vector3(pkt.origin[0], pkt.origin[1], pkt.origin[2]);
+        const end = new THREE.Vector3(pkt.endPoint[0], pkt.endPoint[1], pkt.endPoint[2]);
+        const dir = end.clone().sub(orig).normalize();
+        this.callbacks.onRemoteShotFx({
+          eventId: pkt.eventId,
+          attackerId: pkt.allyId,
+          team: 'TATMADAW',
+          weaponId: 'ma1_carbine',
+          isExplosive: false,
+          origin: orig,
+          dir,
+          endPoint: end,
+        });
+      }
+    );
+
     room.onStateChange((state) => {
       this.onAuthoritativeStatePatch(state);
     });
@@ -839,6 +1100,20 @@ export class ColyseusMultiplayerManager {
       });
     }
 
+    if (state.mode === 'ZOMBIE_COOP' && state.status === 'IN_PROGRESS') {
+      this.zombieVisuals.root.visible = true;
+      this.zombieVisuals.syncState(
+        state.mapId ?? 'city_district',
+        state.zombies,
+        state.civilians,
+        state.reconZones,
+        state.allySoldiers
+      );
+    } else {
+      this.zombieVisuals.clearAll();
+      this.zombieVisuals.root.visible = false;
+    }
+
     if (self) {
       this.pendingAckDirty = true;
       this.selfTeam = self.team ?? this.selfTeam;
@@ -864,6 +1139,20 @@ export class ColyseusMultiplayerManager {
         eaoScore: Number.isFinite(state.eaoScore) ? state.eaoScore : 0,
         matchTimerSec: Number.isFinite(state.matchTimerSec) ? state.matchTimerSec : 480,
         scoreLimit: Number.isFinite(state.scoreLimit) ? state.scoreLimit : 10,
+        ruleset: state.ruleset ?? 'DEATHMATCH',
+        roundNumber: Number.isFinite(state.roundNumber) ? (state.roundNumber as number) : 1,
+        roundPhase: state.roundPhase ?? 'ACTIVE',
+        roundPhaseTimerSec: Number.isFinite(state.roundPhaseTimerSec)
+          ? (state.roundPhaseTimerSec as number)
+          : 0,
+        sidesSwitched: Boolean(state.sidesSwitched),
+        roundWinnerTeam: state.roundWinnerTeam ?? '',
+        captureOwner: state.captureOwner ?? '',
+        captureLeadingTeam: state.captureLeadingTeam ?? '',
+        captureProgress: Number.isFinite(state.captureProgress)
+          ? (state.captureProgress as number)
+          : 0,
+        captureContested: Boolean(state.captureContested),
         kills: Number.isFinite(self.kills) ? self.kills : 0,
         deaths: Number.isFinite(self.deaths) ? self.deaths : 0,
         headshots: Number.isFinite(self.headshots) ? self.headshots : 0,
@@ -912,7 +1201,7 @@ export class ColyseusMultiplayerManager {
             z: p.z,
             yaw: p.yaw,
             horizontalSpeed: 0,
-            crouched: p.stance === 'CROUCH',
+            crouched: p.stance === 'CROUCH' || p.stance === 'PRONE',
             sprinting: p.stance === 'SPRINT',
             alive: p.alive,
             reloading: p.isReloading,
@@ -922,6 +1211,7 @@ export class ColyseusMultiplayerManager {
           equippedWeaponId: p.activeWeaponId,
           vehicleId: p.vehicleId ?? '',
           seatIndex: Number.isFinite(p.seatIndex) ? (p.seatIndex as number) : -1,
+          stepTimer: 0,
         };
         this.remoteSlots.set(id, slot);
       } else {
@@ -1067,7 +1357,118 @@ export class ColyseusMultiplayerManager {
         closest = { ...hit, playerId: slot.playerId };
       }
     }
+
+    if (this.room?.state.mode === 'ZOMBIE_COOP') {
+      const limit = closest ? closest.distance : maxDist;
+      this.room.state.zombies?.forEach((z) => {
+        if (z.aiState === 'DEAD') return;
+        const scale = ZOMBIE_ARCHETYPES[z.archetype]?.scale ?? 1.0;
+        const toZomX = z.x - origin.x;
+        const toZomY = z.y + 1.05 * scale - origin.y;
+        const toZomZ = z.z - origin.z;
+        const proj = toZomX * dir.x + toZomY * dir.y + toZomZ * dir.z;
+        if (proj <= 0.05 || proj > limit) return;
+        const px = origin.x + dir.x * proj;
+        const py = origin.y + dir.y * proj;
+        const pz = origin.z + dir.z * proj;
+        const radSq = Math.pow(0.48 * scale, 2);
+        const horizSq = (px - z.x) * (px - z.x) + (pz - z.z) * (pz - z.z);
+        if (horizSq <= radSq && py >= z.y && py <= z.y + 1.9 * scale) {
+          closest = {
+            distance: proj,
+            point: new THREE.Vector3(px, py, pz),
+            region: py >= z.y + 1.4 * scale ? 'HEAD' : 'TORSO',
+            playerId: z.zombieId,
+          };
+        }
+      });
+    }
     return closest;
+  }
+
+  public sendZombieRescue(): void {
+    if (!this.room || !this.connected) return;
+    this.room.send('zombie:rescue', {});
+  }
+
+  public sendZombieSquadOrder(order: AllySquadOrder | 'CYCLE' = 'CYCLE'): void {
+    if (!this.room || !this.connected) return;
+    this.room.send('zombie:squad_order', { order });
+  }
+
+  public sendHostAdvanceZombieCity(mapId?: MultiplayerMapId): void {
+    if (!this.room || !this.connected) return;
+    this.room.send('zombie:advance_city', mapId ? { mapId } : {});
+  }
+
+  public getZombieHudState(playerX: number, playerZ: number): ZombieHudState | null {
+    const state = this.room?.state;
+    if (!state || state.mode !== 'ZOMBIE_COOP') return null;
+
+    const mapId: MultiplayerMapId = state.mapId ?? 'city_district';
+    const stage = ZOMBIE_CITY_STAGES[mapId] ?? ZOMBIE_CITY_STAGES.city_district;
+    let zombiesAlive = 0;
+    state.zombies?.forEach((z) => {
+      if (z.aiState !== 'DEAD') zombiesAlive++;
+    });
+
+    let civiliansFollowing = 0;
+    let nearestShelterDist: number = SIMULATION_CONSTANTS.ZOMBIE_RESCUE_RADIUS_METERS;
+    let nearbyCivName: string | null = null;
+    state.civilians?.forEach((c) => {
+      if (c.aiState === 'FOLLOWING') civiliansFollowing++;
+      if (c.aiState === 'SHELTERING') {
+        const d = Math.hypot(c.x - playerX, c.z - playerZ);
+        if (d <= nearestShelterDist) {
+          nearestShelterDist = d;
+          nearbyCivName = c.name;
+        }
+      }
+    });
+
+    let activeReconPct = 0;
+    let activeReconName: string | null = null;
+    state.reconZones?.forEach((rz) => {
+      if (!rz.scanned && Math.hypot(rz.x - playerX, rz.z - playerZ) <= rz.radiusMeters) {
+        activeReconPct = Math.round(rz.scanProgress * 100);
+        activeReconName = rz.name;
+      }
+    });
+
+    const liberatedCities = (state.liberatedCitiesCsv ?? '')
+      .split(',')
+      .filter((x): x is MultiplayerMapId => Boolean(x));
+
+    return {
+      active: true,
+      cityStage: state.zombieCityStage ?? stage.stageOrder,
+      missionStyle: state.zombieMissionStyle ?? stage.missionStyle,
+      cityName: stage.name,
+      cityNameMm: stage.nameMm,
+      holdoutLabel: stage.holdoutLabel,
+      holdoutLabelMm: stage.holdoutLabelMm,
+      holdoutHp: state.holdoutHp ?? 1000,
+      holdoutMaxHp: state.holdoutMaxHp ?? 1000,
+      phase: state.zombiePhase ?? 'RECON',
+      wave: state.zombieWave ?? 1,
+      zombiesAlive,
+      zombiesKilled: state.zombieKilledInCity ?? 0,
+      zombiesTotal: state.zombieTotalInCity ?? stage.zombies.length,
+      civiliansSaved: state.civiliansSaved ?? 0,
+      civiliansFollowing,
+      civiliansTotal: state.civiliansTotal ?? stage.civilians.length,
+      reconCompleted: state.reconCompleted ?? 0,
+      reconTotal: state.reconTotal ?? stage.reconZones.length,
+      allySquadCount: state.allySquadCount ?? SIMULATION_CONSTANTS.ZOMBIE_DEFAULT_ALLY_SQUAD,
+      alliesAlive: state.alliesAlive ?? 0,
+      alliesSeated: state.alliesSeated ?? 0,
+      allySquadOrder: state.allySquadOrder ?? 'FOLLOW',
+      activeReconProgressPct: activeReconPct,
+      activeReconName,
+      nearbyRescuePrompt: nearbyCivName ? `[E] RESCUE ${nearbyCivName}` : null,
+      liberatedCities,
+      nextCityMapId: getNextZombieCityMapId(mapId),
+    };
   }
 
   public getNearestHostile(
@@ -1087,6 +1488,36 @@ export class ColyseusMultiplayerManager {
       }
     }
     return best ? { x: best.x, z: best.z, callsign: best.callsign, count } : null;
+  }
+
+  public getSpectatorTarget(
+    outPos: THREE.Vector3
+  ): { callsign: string; team: TeamSide; yaw: number } | null {
+    // Prefer alive teammate first (5v5), then any alive surviving combatant (1v1 elimination follow-cam)
+    let fallback: { callsign: string; team: TeamSide; yaw: number; x: number; y: number; z: number } | null =
+      null;
+    for (const slot of this.remoteSlots.values()) {
+      if (!slot.poseScratch.alive) continue;
+      if (slot.team === this.selfTeam) {
+        outPos.set(slot.poseScratch.x, slot.poseScratch.y, slot.poseScratch.z);
+        return { callsign: slot.callsign, team: slot.team, yaw: slot.poseScratch.yaw };
+      }
+      if (!fallback) {
+        fallback = {
+          callsign: slot.callsign,
+          team: slot.team,
+          yaw: slot.poseScratch.yaw,
+          x: slot.poseScratch.x,
+          y: slot.poseScratch.y,
+          z: slot.poseScratch.z,
+        };
+      }
+    }
+    if (fallback) {
+      outPos.set(fallback.x, fallback.y, fallback.z);
+      return { callsign: fallback.callsign, team: fallback.team, yaw: fallback.yaw };
+    }
+    return null;
   }
 
   public sendReloadCommand(weaponId: WeaponId): void {
@@ -1157,9 +1588,17 @@ export class ColyseusMultiplayerManager {
   public sendHostUpdateConfig(
     matchDurationSec?: number,
     scoreLimit?: number,
-    mapId?: MultiplayerMapId
+    mapId?: MultiplayerMapId,
+    ruleset?: DuelRuleset,
+    allySquadCount?: number
   ): void {
-    this.room?.send('lobby:update_config', { matchDurationSec, scoreLimit, mapId });
+    this.room?.send('lobby:update_config', {
+      matchDurationSec,
+      scoreLimit,
+      mapId,
+      ruleset,
+      allySquadCount,
+    });
   }
 
   public sendHostStartMatch(): void {
@@ -1180,6 +1619,9 @@ export class ColyseusMultiplayerManager {
 
   public updateRemoteRendering(dt: number, localCameraPos: THREE.Vector3): void {
     const nowMs = performance.now();
+    if (this.room?.state.mode === 'ZOMBIE_COOP') {
+      this.zombieVisuals.updateFrame(dt, this.vehicleManager, localCameraPos);
+    }
     for (const slot of this.remoteSlots.values()) {
       if (!slot.interp.sampleInto(nowMs, slot.poseScratch)) continue;
 
@@ -1221,6 +1663,16 @@ export class ColyseusMultiplayerManager {
         distSq,
         isSeated
       );
+
+      if (!isSeated && pose.alive && pose.horizontalSpeed > 1.25 && distSq < 34 * 34) {
+        slot.stepTimer -= dt;
+        if (slot.stepTimer <= 0) {
+          slot.stepTimer = pose.sprinting ? 0.3 : pose.crouched ? 0.56 : 0.42;
+          this.callbacks.onRemoteFootstepFx?.(this.tmpVecA, pose.sprinting, pose.crouched);
+        }
+      } else {
+        slot.stepTimer = 0.08;
+      }
     }
   }
 
@@ -1235,6 +1687,63 @@ export class ColyseusMultiplayerManager {
         yaw: slot.poseScratch.yaw,
         type: slot.team === this.selfTeam ? 'ALLY' : 'HOSTILE',
         label: slot.callsign,
+      });
+    }
+    if (this.room?.state.mode === 'ZOMBIE_COOP') {
+      const zMapId: MultiplayerMapId = this.room.state.mapId ?? 'city_district';
+      const stage = ZOMBIE_CITY_STAGES[zMapId] ?? ZOMBIE_CITY_STAGES.city_district;
+      out.push({
+        id: 'zombie_safe_zone',
+        x: stage.safeZonePos[0],
+        z: stage.safeZonePos[1],
+        yaw: 0,
+        type: 'EXTRACT',
+        label: 'SAFE ZONE',
+      });
+      this.room.state.reconZones?.forEach((rz) => {
+        if (!rz.cleared) {
+          out.push({
+            id: rz.zoneId,
+            x: rz.x,
+            z: rz.z,
+            yaw: 0,
+            type: 'RECON_ZONE',
+            label: rz.scanned ? 'CLEAR' : 'RECON',
+          });
+        }
+      });
+      this.room.state.civilians?.forEach((c) => {
+        if (c.aiState === 'DEAD') return;
+        out.push({
+          id: c.civilianId,
+          x: c.x,
+          z: c.z,
+          yaw: c.yaw,
+          type: 'CIVILIAN',
+          label: c.aiState === 'SAFE' ? 'SAFE' : c.name,
+        });
+      });
+      this.room.state.allySoldiers?.forEach((a) => {
+        if (a.hp <= 0 || a.aiState === 'DEAD') return;
+        out.push({
+          id: a.allyId,
+          x: a.x,
+          z: a.z,
+          yaw: a.yaw,
+          type: 'ALLY',
+          label: a.callsign,
+        });
+      });
+      this.room.state.zombies?.forEach((z) => {
+        if (z.aiState === 'DEAD') return;
+        out.push({
+          id: z.zombieId,
+          x: z.x,
+          z: z.z,
+          yaw: z.yaw,
+          type: 'ZOMBIE',
+          label: z.archetype === 'ALPHA_BOSS' ? 'ALPHA' : undefined,
+        });
       });
     }
     return out;
@@ -1319,6 +1828,8 @@ export class ColyseusMultiplayerManager {
       this.getOrCreatePool(slot.poolKey).release(slot.rig);
     }
     this.remoteSlots.clear();
+    this.zombieVisuals.clearAll();
+    this.zombieVisuals.root.visible = false;
     this.publishLobbySnapshot(true);
   }
 }

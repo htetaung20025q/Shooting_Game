@@ -75,6 +75,7 @@ export class DamageSystem {
     const applied = Math.min(victim.hp, Math.max(1, Math.round(rawDamage)));
     victim.hp -= applied;
     attacker.damageDealt += applied;
+    attacker.roundDamageDealt += applied;
 
     const fatal = victim.hp <= 0;
     if (fatal) {
@@ -82,7 +83,8 @@ export class DamageSystem {
       victim.alive = false;
       victim.isReloading = false;
       victim.deaths += 1;
-      victim.respawnTimerSec = respawnDelaySec;
+      victim.respawnTimerSec =
+        state.ruleset === 'ELIMINATION_BO5' ? 0 : respawnDelaySec;
 
       attacker.kills += 1;
       if (zone === 'HEAD') {
@@ -92,11 +94,13 @@ export class DamageSystem {
         attacker.score += 100;
       }
 
-      const killerTeam = attacker.team as TeamSide;
-      if (killerTeam === 'TATMADAW') {
-        state.tatmadawScore += 1;
-      } else {
-        state.eaoScore += 1;
+      if (state.ruleset === 'DEATHMATCH') {
+        const killerTeam = attacker.team as TeamSide;
+        if (killerTeam === 'TATMADAW') {
+          state.tatmadawScore += 1;
+        } else {
+          state.eaoScore += 1;
+        }
       }
 
       const feed = new KillFeedEntrySchema();

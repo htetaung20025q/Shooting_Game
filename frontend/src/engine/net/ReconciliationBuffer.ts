@@ -5,7 +5,8 @@ import {
 } from '../../../../shared/multiplayerTypes';
 import {
   clampNumber,
-  getMapBoundsHalf,
+  getMapBoundsHalfX,
+  getMapBoundsHalfZ,
   sampleMapTerrainHeight,
   sampleMapWalkableHeight,
 } from '../../../../shared/terrainMath';
@@ -53,7 +54,8 @@ export function createClientKinematicReplayStep(
   let vy = Number.isFinite(initialVy) ? initialVy : 0;
   let vz = Number.isFinite(initialVz) ? initialVz : 0;
   let grounded = Math.abs(vy) < 0.25;
-  const boundsHalf = getMapBoundsHalf(mapId);
+  const boundsHalfX = getMapBoundsHalfX(mapId);
+  const boundsHalfZ = getMapBoundsHalfZ(mapId);
 
   return (x: number, y: number, z: number, cmd: ClientInputCommand) => {
     const dt = clampNumber(cmd.dt, 0.004, 0.08);
@@ -79,10 +81,14 @@ export function createClientKinematicReplayStep(
 
     const forwardReq = cmd.forward || cmd.analogZ < -0.25;
     const touchAutoSprint = cmd.analogZ <= -0.82 && Math.abs(cmd.analogX) < 0.65;
-    const canSprint = (cmd.sprint || touchAutoSprint) && !cmd.crouch && !cmd.ads && forwardReq;
+    const isProne = Boolean(cmd.prone);
+    const isCrouch = cmd.crouch && !isProne;
+    const canSprint = (cmd.sprint || touchAutoSprint) && !isCrouch && !isProne && !cmd.ads && forwardReq;
 
     let maxSpeed = SIMULATION_CONSTANTS.SPEED_STAND * weaponMoveMult;
-    if (cmd.crouch) {
+    if (isProne) {
+      maxSpeed = SIMULATION_CONSTANTS.SPEED_PRONE * weaponMoveMult * Math.max(0.35, analogMag);
+    } else if (isCrouch) {
       maxSpeed = SIMULATION_CONSTANTS.SPEED_CROUCH * weaponMoveMult * Math.max(0.35, analogMag);
     } else if (canSprint && wishX * wishX + wishZ * wishZ > 0.1) {
       maxSpeed = SIMULATION_CONSTANTS.SPEED_SPRINT * weaponMoveMult;
@@ -127,13 +133,13 @@ export function createClientKinematicReplayStep(
       vy = Math.max(-36, vy - SIMULATION_CONSTANTS.GRAVITY * dt);
     }
 
-    if (cmd.jump && grounded && !cmd.crouch) {
+    if (cmd.jump && grounded && !isCrouch && !isProne) {
       vy = SIMULATION_CONSTANTS.JUMP_VELOCITY;
       grounded = false;
     }
 
-    const nextX = clampNumber(x + vx * dt, -boundsHalf, boundsHalf);
-    const nextZ = clampNumber(z + vz * dt, -boundsHalf, boundsHalf);
+    const nextX = clampNumber(x + vx * dt, -boundsHalfX, boundsHalfX);
+    const nextZ = clampNumber(z + vz * dt, -boundsHalfZ, boundsHalfZ);
     let nextY = y + vy * dt;
     const floorY = Math.max(
       sampleMapTerrainHeight(mapId, nextX, nextZ),

@@ -93,7 +93,7 @@ export class RemoteInterpolationBuffer {
       out.z = first.z;
       out.yaw = first.yaw;
       out.horizontalSpeed = Math.hypot(first.vx ?? 0, first.vz ?? 0);
-      out.crouched = first.stance === 'CROUCH';
+      out.crouched = first.stance === 'CROUCH' || first.stance === 'PRONE';
       out.sprinting = first.stance === 'SPRINT';
       out.alive = first.alive;
       out.reloading = first.isReloading;
@@ -119,7 +119,7 @@ export class RemoteInterpolationBuffer {
       out.z = canExtrap ? last.z + vz * extrapSec : last.z;
       out.yaw = last.yaw;
       out.horizontalSpeed = canExtrap ? Math.hypot(vx, vz) : 0;
-      out.crouched = last.stance === 'CROUCH';
+      out.crouched = last.stance === 'CROUCH' || last.stance === 'PRONE';
       out.sprinting = last.stance === 'SPRINT';
       out.alive = last.alive;
       out.reloading = last.isReloading;
@@ -150,8 +150,9 @@ export class RemoteInterpolationBuffer {
           out.yaw = a.yaw + wrapAngleDelta(a.yaw, b.yaw) * alpha;
           out.horizontalSpeed = Math.hypot(dx, dz) / (spanMs / 1000);
         }
-        out.crouched = (alpha < 0.5 ? a.stance : b.stance) === 'CROUCH';
-        out.sprinting = (alpha < 0.5 ? a.stance : b.stance) === 'SPRINT';
+        const st = alpha < 0.5 ? a.stance : b.stance;
+        out.crouched = st === 'CROUCH' || st === 'PRONE';
+        out.sprinting = st === 'SPRINT';
         out.alive = a.alive && b.alive ? true : b.alive;
         out.reloading = b.isReloading;
         out.weaponId = b.weaponId;

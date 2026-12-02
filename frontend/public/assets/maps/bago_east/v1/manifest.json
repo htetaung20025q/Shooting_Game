@@ -1,0 +1,3974 @@
+{
+  "schemaVersion": "1.0.0",
+  "mapId": "bago_east",
+  "mapVersion": "1.0.0",
+  "displayName": "EASTERN BAGO CITY (SHWEMAWDAW — BAGO RIVER)",
+  "displayNameMy": "ပဲခူးမြို့ အရှေ့ပိုင်း (ရွှေမော်ဓော — ပဲခူးမြစ်)",
+  "generatedAtUtc": "2026-12-02T14:36:05.390613+00:00",
+  "crs": {
+    "source_osm": "EPSG:4326",
+    "source_dem": "EPSG:4326",
+    "projected": "EPSG:32646",
+    "local_convention": "+X=East (m), -Z=North (m), +Y=Elevation relative to local datum (m)"
+  },
+  "originUtm46n": {
+    "easting": 870852,
+    "northing": 1920011
+  },
+  "originWgs84": {
+    "lon": 96.488515,
+    "lat": 17.335263
+  },
+  "playableBounds": {
+    "minX": -1080.0,
+    "maxX": 1080.0,
+    "minZ": -820.0,
+    "maxZ": 820.0,
+    "halfX": 1080.0,
+    "halfZ": 820.0
+  },
+  "heightfield": {
+    "binaryPath": "terrain/heightfield.f32",
+    "cols": 769,
+    "rows": 641,
+    "cellSizeM": 4.0,
+    "chunkSizeM": 256.0,
+    "chunkRangeX": [
+      -6,
+      5
+    ],
+    "chunkRangeZ": [
+      -5,
+      4
+    ],
+    "minX": -1536.0,
+    "maxX": 1536.0,
+    "minZ": -1280.0,
+    "maxZ": 1280.0,
+    "minY": -2.31,
+    "maxY": 31.812,
+    "waterSurfaceY": 0.69,
+    "minRoadTerrainClearanceM": 0.1
+  },
+  "streaming": {
+    "chunkSizeM": 256.0,
+    "loadRadiusChunks": 3,
+    "unloadRadiusChunks": 4,
+    "lod0MaxDistM": 240.0,
+    "lod1MaxDistM": 560.0,
+    "maxConcurrentLoads": 6
+  },
+  "landmarks": [
+    {
+      "id": "shwemawdaw_pagoda",
+      "name": "Shwemawdaw Pagoda",
+      "nameMy": "ရွှေမော်ဓောစေတီတော်",
+      "category": "pagoda_landmark",
+      "position": [
+        854.72,
+        21.16,
+        -148.43
+      ],
+      "wgs84": [
+        17.336461,
+        96.496569
+      ],
+      "verifiedHeightM": 114.0,
+      "heightReference": "Documented architectural height (114 m / 374 ft — tallest stupa in Myanmar, rebuilt 1954)",
+      "coordSource": "osm_poi_way:410092154",
+      "glb": "landmarks/shwemawdaw_pagoda.glb",
+      "radiusM": 44.0
+    },
+    {
+      "id": "kanbawzathadi_palace",
+      "name": "Kanbawzathadi Golden Palace (Great Audience Hall)",
+      "nameMy": "ကမ္ဘောဇသာဒီရွှေနန်းတော်",
+      "category": "palace_landmark",
+      "position": [
+        486.48,
+        9.33,
+        544.43
+      ],
+      "wgs84": [
+        17.330271,
+        96.492992
+      ],
+      "verifiedHeightM": 24.0,
+      "heightReference": "Reconstructed 16th-century Bayinnaung pyatthat tiered audience hall (~24 m peak spire)",
+      "coordSource": "osm_building_way:410092153",
+      "glb": "landmarks/kanbawzathadi_palace.glb",
+      "radiusM": 32.0
+    },
+    {
+      "id": "bee_throne_hall",
+      "name": "Bhamarathana (Bee Throne Hall)",
+      "nameMy": "ဘမရာသနပလ္လင်တော်ဆောင်",
+      "category": "palace_landmark",
+      "position": [
+        801.61,
+        10.5,
+        603.89
+      ],
+      "wgs84": [
+        17.329683,
+        96.495942
+      ],
+      "verifiedHeightM": 21.0,
+      "heightReference": "Reconstructed gilded pyatthat throne pavilion inside Kanbawzathadi compound (~21 m spire)",
+      "coordSource": "osm_building_way:410092151",
+      "glb": "landmarks/bee_throne_hall.glb",
+      "radiusM": 20.0
+    },
+    {
+      "id": "bago_clock_tower",
+      "name": "Bago Clock Tower",
+      "nameMy": "ပဲခူးနာရီစင်",
+      "category": "civic_landmark",
+      "position": [
+        -476.36,
+        6.34,
+        10.15
+      ],
+      "wgs84": [
+        17.335249,
+        96.484038
+      ],
+      "verifiedHeightM": 18.5,
+      "heightReference": "Estimated from Bago central roundabout civic clock tower proportions (~18.5 m)",
+      "coordSource": "osm_poi_node:1727769675",
+      "glb": "landmarks/bago_clock_tower.glb",
+      "radiusM": 6.5
+    },
+    {
+      "id": "myoma_market",
+      "name": "Bago Myoma Central Market",
+      "nameMy": "မြို့မဈေး",
+      "category": "market_landmark",
+      "position": [
+        -828.78,
+        12.98,
+        36.24
+      ],
+      "wgs84": [
+        17.335071,
+        96.480723
+      ],
+      "verifiedHeightM": 12.5,
+      "heightReference": "OSM-named 'Myoma Three-story Market' (3 commercial stories × 3.8 m + roof = 12.5 m)",
+      "coordSource": "osm_building_way:399558512",
+      "glb": "landmarks/myoma_market.glb",
+      "radiusM": 26.0
+    },
+    {
+      "id": "bago_region_govt_office",
+      "name": "Bago Region Government Office",
+      "nameMy": "ပဲခူးတိုင်းဒေသကြီးအစိုးရအဖွဲ့ရုံး",
+      "category": "civic_landmark",
+      "position": [
+        -247.35,
+        8.7,
+        -328.42
+      ],
+      "wgs84": [
+        17.338266,
+        96.486247
+      ],
+      "verifiedHeightM": 15.0,
+      "heightReference": "Multi-story regional administrative complex (3 stories + pitched civic roof, ~15 m)",
+      "coordSource": "osm_building_way:400102587",
+      "glb": "landmarks/bago_region_govt_office.glb",
+      "radiusM": 28.0
+    },
+    {
+      "id": "bago_river_trunk_bridge",
+      "name": "Bago River Bridge (Yangon–Mandalay Highway)",
+      "nameMy": "ပဲခူးမြစ်ကူးတံတား",
+      "category": "bridge_landmark",
+      "position": [
+        -943.43,
+        -2.31,
+        184.33
+      ],
+      "wgs84": [
+        17.333754,
+        96.479621
+      ],
+      "verifiedHeightM": 6.5,
+      "heightReference": "Multi-span reinforced concrete river bridge over Bago River (~6.5 m deck clearance/parapet)",
+      "coordSource": "osm_bridge_way:105892843",
+      "glb": null,
+      "radiusM": 45.0
+    }
+  ],
+  "tacticalPoints": {
+    "tatmadawBase": [
+      -449.09,
+      7.07,
+      16.64
+    ],
+    "eaoBase": [
+      459.93,
+      8.68,
+      20.74
+    ],
+    "zones": [
+      {
+        "id": "zone_a",
+        "label": "A • BAGO CLOCK TOWER SQUARE",
+        "pos": [
+          -449.09,
+          7.07,
+          16.64
+        ],
+        "radius": 18.0
+      },
+      {
+        "id": "zone_b",
+        "label": "B • CENTRAL PAGODA AVENUE",
+        "pos": [
+          167.19,
+          7.28,
+          -156.73
+        ],
+        "radius": 20.0
+      },
+      {
+        "id": "zone_c",
+        "label": "C • SHWEMAWDAW APPROACH",
+        "pos": [
+          459.93,
+          8.68,
+          20.74
+        ],
+        "radius": 20.0
+      }
+    ]
+  },
+  "attributions": [
+    "© OpenStreetMap contributors (ODbL 1.0)",
+    "Copernicus DEM GLO-30 © DLR e.V. & Airbus Defence and Space (ESA / EU)",
+    "Geographic reference: Myanmar Information Management Unit (MIMU)"
+  ],
+  "chunks": [
+    {
+      "key": "-6_-5",
+      "cx": -6,
+      "cz": -5,
+      "bounds": [
+        -1536.0,
+        -1280.0,
+        -1280.0,
+        -1024.0
+      ],
+      "center": [
+        -1408.0,
+        -1152.0
+      ],
+      "terrainGlb": "chunks/terrain_-6_-5.glb",
+      "roadsGlb": null,
+      "buildingsLod0Glb": null,
+      "buildingsLod1Glb": null,
+      "buildingsLod2Glb": null,
+      "collisionJson": null,
+      "buildingCount": 0,
+      "colliderCount": 0,
+      "hasWater": false,
+      "triangles": {
+        "terrain": 8192,
+        "roads": 0,
+        "lod0": 0,
+        "lod1": 0,
+        "lod2": 0
+      }
+    },
+    {
+      "key": "-5_-5",
+      "cx": -5,
+      "cz": -5,
+      "bounds": [
+        -1280.0,
+        -1280.0,
+        -1024.0,
+        -1024.0
+      ],
+      "center": [
+        -1152.0,
+        -1152.0
+      ],
+      "terrainGlb": "chunks/terrain_-5_-5.glb",
+      "roadsGlb": null,
+      "buildingsLod0Glb": null,
+      "buildingsLod1Glb": null,
+      "buildingsLod2Glb": null,
+      "collisionJson": null,
+      "buildingCount": 0,
+      "colliderCount": 0,
+      "hasWater": false,
+      "triangles": {
+        "terrain": 8192,
+        "roads": 0,
+        "lod0": 0,
+        "lod1": 0,
+        "lod2": 0
+      }
+    },
+    {
+      "key": "-4_-5",
+      "cx": -4,
+      "cz": -5,
+      "bounds": [
+        -1024.0,
+        -1280.0,
+        -768.0,
+        -1024.0
+      ],
+      "center": [
+        -896.0,
+        -1152.0
+      ],
+      "terrainGlb": "chunks/terrain_-4_-5.glb",
+      "roadsGlb": null,
+      "buildingsLod0Glb": null,
+      "buildingsLod1Glb": null,
+      "buildingsLod2Glb": null,
+      "collisionJson": null,
+      "buildingCount": 0,
+      "colliderCount": 0,
+      "hasWater": false,
+      "triangles": {
+        "terrain": 8192,
+        "roads": 0,
+        "lod0": 0,
+        "lod1": 0,
+        "lod2": 0
+      }
+    },
+    {
+      "key": "-3_-5",
+      "cx": -3,
+      "cz": -5,
+      "bounds": [
+        -768.0,
+        -1280.0,
+        -512.0,
+        -1024.0
+      ],
+      "center": [
+        -640.0,
+        -1152.0
+      ],
+      "terrainGlb": "chunks/terrain_-3_-5.glb",
+      "roadsGlb": null,
+      "buildingsLod0Glb": null,
+      "buildingsLod1Glb": null,
+      "buildingsLod2Glb": null,
+      "collisionJson": null,
+      "buildingCount": 0,
+      "colliderCount": 0,
+      "hasWater": false,
+      "triangles": {
+        "terrain": 8192,
+        "roads": 0,
+        "lod0": 0,
+        "lod1": 0,
+        "lod2": 0
+      }
+    },
+    {
+      "key": "-2_-5",
+      "cx": -2,
+      "cz": -5,
+      "bounds": [
+        -512.0,
+        -1280.0,
+        -256.0,
+        -1024.0
+      ],
+      "center": [
+        -384.0,
+        -1152.0
+      ],
+      "terrainGlb": "chunks/terrain_-2_-5.glb",
+      "roadsGlb": null,
+      "buildingsLod0Glb": null,
+      "buildingsLod1Glb": null,
+      "buildingsLod2Glb": null,
+      "collisionJson": null,
+      "buildingCount": 0,
+      "colliderCount": 0,
+      "hasWater": false,
+      "triangles": {
+        "terrain": 8192,
+        "roads": 0,
+        "lod0": 0,
+        "lod1": 0,
+        "lod2": 0
+      }
+    },
+    {
+      "key": "-1_-5",
+      "cx": -1,
+      "cz": -5,
+      "bounds": [
+        -256.0,
+        -1280.0,
+        0.0,
+        -1024.0
+      ],
+      "center": [
+        -128.0,
+        -1152.0
+      ],
+      "terrainGlb": "chunks/terrain_-1_-5.glb",
+      "roadsGlb": "chunks/roads_-1_-5.glb",
+      "buildingsLod0Glb": null,
+      "buildingsLod1Glb": null,
+      "buildingsLod2Glb": null,
+      "collisionJson": null,
+      "buildingCount": 0,
+      "colliderCount": 0,
+      "hasWater": false,
+      "triangles": {
+        "terrain": 8192,
+        "roads": 6,
+        "lod0": 0,
+        "lod1": 0,
+        "lod2": 0
+      }
+    },
+    {
+      "key": "0_-5",
+      "cx": 0,
+      "cz": -5,
+      "bounds": [
+        0.0,
+        -1280.0,
+        256.0,
+        -1024.0
+      ],
+      "center": [
+        128.0,
+        -1152.0
+      ],
+      "terrainGlb": "chunks/terrain_0_-5.glb",
+      "roadsGlb": null,
+      "buildingsLod0Glb": null,
+      "buildingsLod1Glb": null,
+      "buildingsLod2Glb": null,
+      "collisionJson": null,
+      "buildingCount": 0,
+      "colliderCount": 0,
+      "hasWater": false,
+      "triangles": {
+        "terrain": 8192,
+        "roads": 0,
+        "lod0": 0,
+        "lod1": 0,
+        "lod2": 0
+      }
+    },
+    {
+      "key": "1_-5",
+      "cx": 1,
+      "cz": -5,
+      "bounds": [
+        256.0,
+        -1280.0,
+        512.0,
+        -1024.0
+      ],
+      "center": [
+        384.0,
+        -1152.0
+      ],
+      "terrainGlb": "chunks/terrain_1_-5.glb",
+      "roadsGlb": null,
+      "buildingsLod0Glb": null,
+      "buildingsLod1Glb": null,
+      "buildingsLod2Glb": null,
+      "collisionJson": null,
+      "buildingCount": 0,
+      "colliderCount": 0,
+      "hasWater": false,
+      "triangles": {
+        "terrain": 8192,
+        "roads": 0,
+        "lod0": 0,
+        "lod1": 0,
+        "lod2": 0
+      }
+    },
+    {
+      "key": "2_-5",
+      "cx": 2,
+      "cz": -5,
+      "bounds": [
+        512.0,
+        -1280.0,
+        768.0,
+        -1024.0
+      ],
+      "center": [
+        640.0,
+        -1152.0
+      ],
+      "terrainGlb": "chunks/terrain_2_-5.glb",
+      "roadsGlb": null,
+      "buildingsLod0Glb": null,
+      "buildingsLod1Glb": null,
+      "buildingsLod2Glb": null,
+      "collisionJson": null,
+      "buildingCount": 0,
+      "colliderCount": 0,
+      "hasWater": false,
+      "triangles": {
+        "terrain": 8192,
+        "roads": 0,
+        "lod0": 0,
+        "lod1": 0,
+        "lod2": 0
+      }
+    },
+    {
+      "key": "3_-5",
+      "cx": 3,
+      "cz": -5,
+      "bounds": [
+        768.0,
+        -1280.0,
+        1024.0,
+        -1024.0
+      ],
+      "center": [
+        896.0,
+        -1152.0
+      ],
+      "terrainGlb": "chunks/terrain_3_-5.glb",
+      "roadsGlb": null,
+      "buildingsLod0Glb": null,
+      "buildingsLod1Glb": null,
+      "buildingsLod2Glb": null,
+      "collisionJson": null,
+      "buildingCount": 0,
+      "colliderCount": 0,
+      "hasWater": false,
+      "triangles": {
+        "terrain": 8192,
+        "roads": 0,
+        "lod0": 0,
+        "lod1": 0,
+        "lod2": 0
+      }
+    },
+    {
+      "key": "4_-5",
+      "cx": 4,
+      "cz": -5,
+      "bounds": [
+        1024.0,
+        -1280.0,
+        1280.0,
+        -1024.0
+      ],
+      "center": [
+        1152.0,
+        -1152.0
+      ],
+      "terrainGlb": "chunks/terrain_4_-5.glb",
+      "roadsGlb": null,
+      "buildingsLod0Glb": null,
+      "buildingsLod1Glb": null,
+      "buildingsLod2Glb": null,
+      "collisionJson": null,
+      "buildingCount": 0,
+      "colliderCount": 0,
+      "hasWater": false,
+      "triangles": {
+        "terrain": 8192,
+        "roads": 0,
+        "lod0": 0,
+        "lod1": 0,
+        "lod2": 0
+      }
+    },
+    {
+      "key": "5_-5",
+      "cx": 5,
+      "cz": -5,
+      "bounds": [
+        1280.0,
+        -1280.0,
+        1536.0,
+        -1024.0
+      ],
+      "center": [
+        1408.0,
+        -1152.0
+      ],
+      "terrainGlb": "chunks/terrain_5_-5.glb",
+      "roadsGlb": null,
+      "buildingsLod0Glb": null,
+      "buildingsLod1Glb": null,
+      "buildingsLod2Glb": null,
+      "collisionJson": null,
+      "buildingCount": 0,
+      "colliderCount": 0,
+      "hasWater": false,
+      "triangles": {
+        "terrain": 8192,
+        "roads": 0,
+        "lod0": 0,
+        "lod1": 0,
+        "lod2": 0
+      }
+    },
+    {
+      "key": "-6_-4",
+      "cx": -6,
+      "cz": -4,
+      "bounds": [
+        -1536.0,
+        -1024.0,
+        -1280.0,
+        -768.0
+      ],
+      "center": [
+        -1408.0,
+        -896.0
+      ],
+      "terrainGlb": "chunks/terrain_-6_-4.glb",
+      "roadsGlb": null,
+      "buildingsLod0Glb": null,
+      "buildingsLod1Glb": null,
+      "buildingsLod2Glb": null,
+      "collisionJson": null,
+      "buildingCount": 0,
+      "colliderCount": 0,
+      "hasWater": false,
+      "triangles": {
+        "terrain": 8192,
+        "roads": 0,
+        "lod0": 0,
+        "lod1": 0,
+        "lod2": 0
+      }
+    },
+    {
+      "key": "-5_-4",
+      "cx": -5,
+      "cz": -4,
+      "bounds": [
+        -1280.0,
+        -1024.0,
+        -1024.0,
+        -768.0
+      ],
+      "center": [
+        -1152.0,
+        -896.0
+      ],
+      "terrainGlb": "chunks/terrain_-5_-4.glb",
+      "roadsGlb": null,
+      "buildingsLod0Glb": null,
+      "buildingsLod1Glb": null,
+      "buildingsLod2Glb": null,
+      "collisionJson": null,
+      "buildingCount": 0,
+      "colliderCount": 0,
+      "hasWater": true,
+      "triangles": {
+        "terrain": 8854,
+        "roads": 0,
+        "lod0": 0,
+        "lod1": 0,
+        "lod2": 0
+      }
+    },
+    {
+      "key": "-4_-4",
+      "cx": -4,
+      "cz": -4,
+      "bounds": [
+        -1024.0,
+        -1024.0,
+        -768.0,
+        -768.0
+      ],
+      "center": [
+        -896.0,
+        -896.0
+      ],
+      "terrainGlb": "chunks/terrain_-4_-4.glb",
+      "roadsGlb": "chunks/roads_-4_-4.glb",
+      "buildingsLod0Glb": "chunks/buildings_-4_-4_lod0.glb",
+      "buildingsLod1Glb": "chunks/buildings_-4_-4_lod1.glb",
+      "buildingsLod2Glb": "chunks/buildings_-4_-4_lod2.glb",
+      "collisionJson": "collision/chunk_-4_-4.col.json",
+      "buildingCount": 24,
+      "colliderCount": 24,
+      "hasWater": true,
+      "triangles": {
+        "terrain": 9310,
+        "roads": 504,
+        "lod0": 708,
+        "lod1": 288,
+        "lod2": 288
+      }
+    },
+    {
+      "key": "-3_-4",
+      "cx": -3,
+      "cz": -4,
+      "bounds": [
+        -768.0,
+        -1024.0,
+        -512.0,
+        -768.0
+      ],
+      "center": [
+        -640.0,
+        -896.0
+      ],
+      "terrainGlb": "chunks/terrain_-3_-4.glb",
+      "roadsGlb": "chunks/roads_-3_-4.glb",
+      "buildingsLod0Glb": "chunks/buildings_-3_-4_lod0.glb",
+      "buildingsLod1Glb": "chunks/buildings_-3_-4_lod1.glb",
+      "buildingsLod2Glb": "chunks/buildings_-3_-4_lod2.glb",
+      "collisionJson": "collision/chunk_-3_-4.col.json",
+      "buildingCount": 14,
+      "colliderCount": 14,
+      "hasWater": true,
+      "triangles": {
+        "terrain": 8692,
+        "roads": 438,
+        "lod0": 480,
+        "lod1": 168,
+        "lod2": 168
+      }
+    },
+    {
+      "key": "-2_-4",
+      "cx": -2,
+      "cz": -4,
+      "bounds": [
+        -512.0,
+        -1024.0,
+        -256.0,
+        -768.0
+      ],
+      "center": [
+        -384.0,
+        -896.0
+      ],
+      "terrainGlb": "chunks/terrain_-2_-4.glb",
+      "roadsGlb": "chunks/roads_-2_-4.glb",
+      "buildingsLod0Glb": "chunks/buildings_-2_-4_lod0.glb",
+      "buildingsLod1Glb": "chunks/buildings_-2_-4_lod1.glb",
+      "buildingsLod2Glb": "chunks/buildings_-2_-4_lod2.glb",
+      "collisionJson": "collision/chunk_-2_-4.col.json",
+      "buildingCount": 25,
+      "colliderCount": 25,
+      "hasWater": true,
+      "triangles": {
+        "terrain": 9628,
+        "roads": 1428,
+        "lod0": 668,
+        "lod1": 300,
+        "lod2": 300
+      }
+    },
+    {
+      "key": "-1_-4",
+      "cx": -1,
+      "cz": -4,
+      "bounds": [
+        -256.0,
+        -1024.0,
+        0.0,
+        -768.0
+      ],
+      "center": [
+        -128.0,
+        -896.0
+      ],
+      "terrainGlb": "chunks/terrain_-1_-4.glb",
+      "roadsGlb": "chunks/roads_-1_-4.glb",
+      "buildingsLod0Glb": "chunks/buildings_-1_-4_lod0.glb",
+      "buildingsLod1Glb": "chunks/buildings_-1_-4_lod1.glb",
+      "buildingsLod2Glb": "chunks/buildings_-1_-4_lod2.glb",
+      "collisionJson": "collision/chunk_-1_-4.col.json",
+      "buildingCount": 36,
+      "colliderCount": 36,
+      "hasWater": true,
+      "triangles": {
+        "terrain": 9280,
+        "roads": 1422,
+        "lod0": 1118,
+        "lod1": 438,
+        "lod2": 432
+      }
+    },
+    {
+      "key": "0_-4",
+      "cx": 0,
+      "cz": -4,
+      "bounds": [
+        0.0,
+        -1024.0,
+        256.0,
+        -768.0
+      ],
+      "center": [
+        128.0,
+        -896.0
+      ],
+      "terrainGlb": "chunks/terrain_0_-4.glb",
+      "roadsGlb": "chunks/roads_0_-4.glb",
+      "buildingsLod0Glb": "chunks/buildings_0_-4_lod0.glb",
+      "buildingsLod1Glb": "chunks/buildings_0_-4_lod1.glb",
+      "buildingsLod2Glb": "chunks/buildings_0_-4_lod2.glb",
+      "collisionJson": "collision/chunk_0_-4.col.json",
+      "buildingCount": 12,
+      "colliderCount": 12,
+      "hasWater": true,
+      "triangles": {
+        "terrain": 9274,
+        "roads": 1236,
+        "lod0": 360,
+        "lod1": 144,
+        "lod2": 144
+      }
+    },
+    {
+      "key": "1_-4",
+      "cx": 1,
+      "cz": -4,
+      "bounds": [
+        256.0,
+        -1024.0,
+        512.0,
+        -768.0
+      ],
+      "center": [
+        384.0,
+        -896.0
+      ],
+      "terrainGlb": "chunks/terrain_1_-4.glb",
+      "roadsGlb": "chunks/roads_1_-4.glb",
+      "buildingsLod0Glb": null,
+      "buildingsLod1Glb": null,
+      "buildingsLod2Glb": null,
+      "collisionJson": null,
+      "buildingCount": 0,
+      "colliderCount": 0,
+      "hasWater": true,
+      "triangles": {
+        "terrain": 8674,
+        "roads": 2758,
+        "lod0": 0,
+        "lod1": 0,
+        "lod2": 0
+      }
+    },
+    {
+      "key": "2_-4",
+      "cx": 2,
+      "cz": -4,
+      "bounds": [
+        512.0,
+        -1024.0,
+        768.0,
+        -768.0
+      ],
+      "center": [
+        640.0,
+        -896.0
+      ],
+      "terrainGlb": "chunks/terrain_2_-4.glb",
+      "roadsGlb": "chunks/roads_2_-4.glb",
+      "buildingsLod0Glb": null,
+      "buildingsLod1Glb": null,
+      "buildingsLod2Glb": null,
+      "collisionJson": null,
+      "buildingCount": 0,
+      "colliderCount": 0,
+      "hasWater": true,
+      "triangles": {
+        "terrain": 8312,
+        "roads": 1576,
+        "lod0": 0,
+        "lod1": 0,
+        "lod2": 0
+      }
+    },
+    {
+      "key": "3_-4",
+      "cx": 3,
+      "cz": -4,
+      "bounds": [
+        768.0,
+        -1024.0,
+        1024.0,
+        -768.0
+      ],
+      "center": [
+        896.0,
+        -896.0
+      ],
+      "terrainGlb": "chunks/terrain_3_-4.glb",
+      "roadsGlb": "chunks/roads_3_-4.glb",
+      "buildingsLod0Glb": null,
+      "buildingsLod1Glb": null,
+      "buildingsLod2Glb": null,
+      "collisionJson": null,
+      "buildingCount": 0,
+      "colliderCount": 0,
+      "hasWater": false,
+      "triangles": {
+        "terrain": 8192,
+        "roads": 402,
+        "lod0": 0,
+        "lod1": 0,
+        "lod2": 0
+      }
+    },
+    {
+      "key": "4_-4",
+      "cx": 4,
+      "cz": -4,
+      "bounds": [
+        1024.0,
+        -1024.0,
+        1280.0,
+        -768.0
+      ],
+      "center": [
+        1152.0,
+        -896.0
+      ],
+      "terrainGlb": "chunks/terrain_4_-4.glb",
+      "roadsGlb": null,
+      "buildingsLod0Glb": null,
+      "buildingsLod1Glb": null,
+      "buildingsLod2Glb": null,
+      "collisionJson": null,
+      "buildingCount": 0,
+      "colliderCount": 0,
+      "hasWater": false,
+      "triangles": {
+        "terrain": 8192,
+        "roads": 0,
+        "lod0": 0,
+        "lod1": 0,
+        "lod2": 0
+      }
+    },
+    {
+      "key": "5_-4",
+      "cx": 5,
+      "cz": -4,
+      "bounds": [
+        1280.0,
+        -1024.0,
+        1536.0,
+        -768.0
+      ],
+      "center": [
+        1408.0,
+        -896.0
+      ],
+      "terrainGlb": "chunks/terrain_5_-4.glb",
+      "roadsGlb": null,
+      "buildingsLod0Glb": null,
+      "buildingsLod1Glb": null,
+      "buildingsLod2Glb": null,
+      "collisionJson": null,
+      "buildingCount": 0,
+      "colliderCount": 0,
+      "hasWater": false,
+      "triangles": {
+        "terrain": 8192,
+        "roads": 0,
+        "lod0": 0,
+        "lod1": 0,
+        "lod2": 0
+      }
+    },
+    {
+      "key": "-6_-3",
+      "cx": -6,
+      "cz": -3,
+      "bounds": [
+        -1536.0,
+        -768.0,
+        -1280.0,
+        -512.0
+      ],
+      "center": [
+        -1408.0,
+        -640.0
+      ],
+      "terrainGlb": "chunks/terrain_-6_-3.glb",
+      "roadsGlb": null,
+      "buildingsLod0Glb": null,
+      "buildingsLod1Glb": null,
+      "buildingsLod2Glb": null,
+      "collisionJson": null,
+      "buildingCount": 0,
+      "colliderCount": 0,
+      "hasWater": false,
+      "triangles": {
+        "terrain": 8192,
+        "roads": 0,
+        "lod0": 0,
+        "lod1": 0,
+        "lod2": 0
+      }
+    },
+    {
+      "key": "-5_-3",
+      "cx": -5,
+      "cz": -3,
+      "bounds": [
+        -1280.0,
+        -768.0,
+        -1024.0,
+        -512.0
+      ],
+      "center": [
+        -1152.0,
+        -640.0
+      ],
+      "terrainGlb": "chunks/terrain_-5_-3.glb",
+      "roadsGlb": "chunks/roads_-5_-3.glb",
+      "buildingsLod0Glb": "chunks/buildings_-5_-3_lod0.glb",
+      "buildingsLod1Glb": "chunks/buildings_-5_-3_lod1.glb",
+      "buildingsLod2Glb": "chunks/buildings_-5_-3_lod2.glb",
+      "collisionJson": "collision/chunk_-5_-3.col.json",
+      "buildingCount": 5,
+      "colliderCount": 5,
+      "hasWater": true,
+      "triangles": {
+        "terrain": 10654,
+        "roads": 498,
+        "lod0": 228,
+        "lod1": 60,
+        "lod2": 60
+      }
+    },
+    {
+      "key": "-4_-3",
+      "cx": -4,
+      "cz": -3,
+      "bounds": [
+        -1024.0,
+        -768.0,
+        -768.0,
+        -512.0
+      ],
+      "center": [
+        -896.0,
+        -640.0
+      ],
+      "terrainGlb": "chunks/terrain_-4_-3.glb",
+      "roadsGlb": "chunks/roads_-4_-3.glb",
+      "buildingsLod0Glb": "chunks/buildings_-4_-3_lod0.glb",
+      "buildingsLod1Glb": "chunks/buildings_-4_-3_lod1.glb",
+      "buildingsLod2Glb": "chunks/buildings_-4_-3_lod2.glb",
+      "collisionJson": "collision/chunk_-4_-3.col.json",
+      "buildingCount": 167,
+      "colliderCount": 167,
+      "hasWater": true,
+      "triangles": {
+        "terrain": 8216,
+        "roads": 774,
+        "lod0": 5646,
+        "lod1": 2028,
+        "lod2": 2004
+      }
+    },
+    {
+      "key": "-3_-3",
+      "cx": -3,
+      "cz": -3,
+      "bounds": [
+        -768.0,
+        -768.0,
+        -512.0,
+        -512.0
+      ],
+      "center": [
+        -640.0,
+        -640.0
+      ],
+      "terrainGlb": "chunks/terrain_-3_-3.glb",
+      "roadsGlb": "chunks/roads_-3_-3.glb",
+      "buildingsLod0Glb": "chunks/buildings_-3_-3_lod0.glb",
+      "buildingsLod1Glb": "chunks/buildings_-3_-3_lod1.glb",
+      "buildingsLod2Glb": "chunks/buildings_-3_-3_lod2.glb",
+      "collisionJson": "collision/chunk_-3_-3.col.json",
+      "buildingCount": 84,
+      "colliderCount": 84,
+      "hasWater": true,
+      "triangles": {
+        "terrain": 11092,
+        "roads": 1122,
+        "lod0": 2728,
+        "lod1": 1032,
+        "lod2": 1008
+      }
+    },
+    {
+      "key": "-2_-3",
+      "cx": -2,
+      "cz": -3,
+      "bounds": [
+        -512.0,
+        -768.0,
+        -256.0,
+        -512.0
+      ],
+      "center": [
+        -384.0,
+        -640.0
+      ],
+      "terrainGlb": "chunks/terrain_-2_-3.glb",
+      "roadsGlb": "chunks/roads_-2_-3.glb",
+      "buildingsLod0Glb": "chunks/buildings_-2_-3_lod0.glb",
+      "buildingsLod1Glb": "chunks/buildings_-2_-3_lod1.glb",
+      "buildingsLod2Glb": "chunks/buildings_-2_-3_lod2.glb",
+      "collisionJson": "collision/chunk_-2_-3.col.json",
+      "buildingCount": 98,
+      "colliderCount": 98,
+      "hasWater": true,
+      "triangles": {
+        "terrain": 9616,
+        "roads": 1548,
+        "lod0": 3172,
+        "lod1": 1236,
+        "lod2": 1176
+      }
+    },
+    {
+      "key": "-1_-3",
+      "cx": -1,
+      "cz": -3,
+      "bounds": [
+        -256.0,
+        -768.0,
+        0.0,
+        -512.0
+      ],
+      "center": [
+        -128.0,
+        -640.0
+      ],
+      "terrainGlb": "chunks/terrain_-1_-3.glb",
+      "roadsGlb": "chunks/roads_-1_-3.glb",
+      "buildingsLod0Glb": "chunks/buildings_-1_-3_lod0.glb",
+      "buildingsLod1Glb": "chunks/buildings_-1_-3_lod1.glb",
+      "buildingsLod2Glb": "chunks/buildings_-1_-3_lod2.glb",
+      "collisionJson": "collision/chunk_-1_-3.col.json",
+      "buildingCount": 86,
+      "colliderCount": 86,
+      "hasWater": true,
+      "triangles": {
+        "terrain": 9728,
+        "roads": 942,
+        "lod0": 2606,
+        "lod1": 1044,
+        "lod2": 1032
+      }
+    },
+    {
+      "key": "0_-3",
+      "cx": 0,
+      "cz": -3,
+      "bounds": [
+        0.0,
+        -768.0,
+        256.0,
+        -512.0
+      ],
+      "center": [
+        128.0,
+        -640.0
+      ],
+      "terrainGlb": "chunks/terrain_0_-3.glb",
+      "roadsGlb": "chunks/roads_0_-3.glb",
+      "buildingsLod0Glb": "chunks/buildings_0_-3_lod0.glb",
+      "buildingsLod1Glb": "chunks/buildings_0_-3_lod1.glb",
+      "buildingsLod2Glb": "chunks/buildings_0_-3_lod2.glb",
+      "collisionJson": "collision/chunk_0_-3.col.json",
+      "buildingCount": 44,
+      "colliderCount": 44,
+      "hasWater": true,
+      "triangles": {
+        "terrain": 9844,
+        "roads": 2264,
+        "lod0": 1276,
+        "lod1": 534,
+        "lod2": 528
+      }
+    },
+    {
+      "key": "1_-3",
+      "cx": 1,
+      "cz": -3,
+      "bounds": [
+        256.0,
+        -768.0,
+        512.0,
+        -512.0
+      ],
+      "center": [
+        384.0,
+        -640.0
+      ],
+      "terrainGlb": "chunks/terrain_1_-3.glb",
+      "roadsGlb": "chunks/roads_1_-3.glb",
+      "buildingsLod0Glb": "chunks/buildings_1_-3_lod0.glb",
+      "buildingsLod1Glb": "chunks/buildings_1_-3_lod1.glb",
+      "buildingsLod2Glb": "chunks/buildings_1_-3_lod2.glb",
+      "collisionJson": "collision/chunk_1_-3.col.json",
+      "buildingCount": 38,
+      "colliderCount": 38,
+      "hasWater": true,
+      "triangles": {
+        "terrain": 8760,
+        "roads": 1994,
+        "lod0": 1056,
+        "lod1": 456,
+        "lod2": 456
+      }
+    },
+    {
+      "key": "2_-3",
+      "cx": 2,
+      "cz": -3,
+      "bounds": [
+        512.0,
+        -768.0,
+        768.0,
+        -512.0
+      ],
+      "center": [
+        640.0,
+        -640.0
+      ],
+      "terrainGlb": "chunks/terrain_2_-3.glb",
+      "roadsGlb": "chunks/roads_2_-3.glb",
+      "buildingsLod0Glb": "chunks/buildings_2_-3_lod0.glb",
+      "buildingsLod1Glb": "chunks/buildings_2_-3_lod1.glb",
+      "buildingsLod2Glb": "chunks/buildings_2_-3_lod2.glb",
+      "collisionJson": "collision/chunk_2_-3.col.json",
+      "buildingCount": 181,
+      "colliderCount": 181,
+      "hasWater": true,
+      "triangles": {
+        "terrain": 8526,
+        "roads": 1368,
+        "lod0": 5350,
+        "lod1": 2178,
+        "lod2": 2172
+      }
+    },
+    {
+      "key": "3_-3",
+      "cx": 3,
+      "cz": -3,
+      "bounds": [
+        768.0,
+        -768.0,
+        1024.0,
+        -512.0
+      ],
+      "center": [
+        896.0,
+        -640.0
+      ],
+      "terrainGlb": "chunks/terrain_3_-3.glb",
+      "roadsGlb": "chunks/roads_3_-3.glb",
+      "buildingsLod0Glb": "chunks/buildings_3_-3_lod0.glb",
+      "buildingsLod1Glb": "chunks/buildings_3_-3_lod1.glb",
+      "buildingsLod2Glb": "chunks/buildings_3_-3_lod2.glb",
+      "collisionJson": "collision/chunk_3_-3.col.json",
+      "buildingCount": 158,
+      "colliderCount": 158,
+      "hasWater": false,
+      "triangles": {
+        "terrain": 8192,
+        "roads": 1392,
+        "lod0": 4938,
+        "lod1": 1938,
+        "lod2": 1896
+      }
+    },
+    {
+      "key": "4_-3",
+      "cx": 4,
+      "cz": -3,
+      "bounds": [
+        1024.0,
+        -768.0,
+        1280.0,
+        -512.0
+      ],
+      "center": [
+        1152.0,
+        -640.0
+      ],
+      "terrainGlb": "chunks/terrain_4_-3.glb",
+      "roadsGlb": "chunks/roads_4_-3.glb",
+      "buildingsLod0Glb": null,
+      "buildingsLod1Glb": null,
+      "buildingsLod2Glb": null,
+      "collisionJson": null,
+      "buildingCount": 0,
+      "colliderCount": 0,
+      "hasWater": false,
+      "triangles": {
+        "terrain": 8192,
+        "roads": 588,
+        "lod0": 0,
+        "lod1": 0,
+        "lod2": 0
+      }
+    },
+    {
+      "key": "5_-3",
+      "cx": 5,
+      "cz": -3,
+      "bounds": [
+        1280.0,
+        -768.0,
+        1536.0,
+        -512.0
+      ],
+      "center": [
+        1408.0,
+        -640.0
+      ],
+      "terrainGlb": "chunks/terrain_5_-3.glb",
+      "roadsGlb": null,
+      "buildingsLod0Glb": null,
+      "buildingsLod1Glb": null,
+      "buildingsLod2Glb": null,
+      "collisionJson": null,
+      "buildingCount": 0,
+      "colliderCount": 0,
+      "hasWater": false,
+      "triangles": {
+        "terrain": 8192,
+        "roads": 0,
+        "lod0": 0,
+        "lod1": 0,
+        "lod2": 0
+      }
+    },
+    {
+      "key": "-6_-2",
+      "cx": -6,
+      "cz": -2,
+      "bounds": [
+        -1536.0,
+        -512.0,
+        -1280.0,
+        -256.0
+      ],
+      "center": [
+        -1408.0,
+        -384.0
+      ],
+      "terrainGlb": "chunks/terrain_-6_-2.glb",
+      "roadsGlb": null,
+      "buildingsLod0Glb": null,
+      "buildingsLod1Glb": null,
+      "buildingsLod2Glb": null,
+      "collisionJson": null,
+      "buildingCount": 0,
+      "colliderCount": 0,
+      "hasWater": true,
+      "triangles": {
+        "terrain": 8196,
+        "roads": 0,
+        "lod0": 0,
+        "lod1": 0,
+        "lod2": 0
+      }
+    },
+    {
+      "key": "-5_-2",
+      "cx": -5,
+      "cz": -2,
+      "bounds": [
+        -1280.0,
+        -512.0,
+        -1024.0,
+        -256.0
+      ],
+      "center": [
+        -1152.0,
+        -384.0
+      ],
+      "terrainGlb": "chunks/terrain_-5_-2.glb",
+      "roadsGlb": "chunks/roads_-5_-2.glb",
+      "buildingsLod0Glb": "chunks/buildings_-5_-2_lod0.glb",
+      "buildingsLod1Glb": "chunks/buildings_-5_-2_lod1.glb",
+      "buildingsLod2Glb": "chunks/buildings_-5_-2_lod2.glb",
+      "collisionJson": "collision/chunk_-5_-2.col.json",
+      "buildingCount": 58,
+      "colliderCount": 58,
+      "hasWater": true,
+      "triangles": {
+        "terrain": 9490,
+        "roads": 1074,
+        "lod0": 2036,
+        "lod1": 696,
+        "lod2": 696
+      }
+    },
+    {
+      "key": "-4_-2",
+      "cx": -4,
+      "cz": -2,
+      "bounds": [
+        -1024.0,
+        -512.0,
+        -768.0,
+        -256.0
+      ],
+      "center": [
+        -896.0,
+        -384.0
+      ],
+      "terrainGlb": "chunks/terrain_-4_-2.glb",
+      "roadsGlb": "chunks/roads_-4_-2.glb",
+      "buildingsLod0Glb": "chunks/buildings_-4_-2_lod0.glb",
+      "buildingsLod1Glb": "chunks/buildings_-4_-2_lod1.glb",
+      "buildingsLod2Glb": "chunks/buildings_-4_-2_lod2.glb",
+      "collisionJson": "collision/chunk_-4_-2.col.json",
+      "buildingCount": 174,
+      "colliderCount": 174,
+      "hasWater": false,
+      "triangles": {
+        "terrain": 8192,
+        "roads": 1296,
+        "lod0": 5926,
+        "lod1": 2106,
+        "lod2": 2088
+      }
+    },
+    {
+      "key": "-3_-2",
+      "cx": -3,
+      "cz": -2,
+      "bounds": [
+        -768.0,
+        -512.0,
+        -512.0,
+        -256.0
+      ],
+      "center": [
+        -640.0,
+        -384.0
+      ],
+      "terrainGlb": "chunks/terrain_-3_-2.glb",
+      "roadsGlb": "chunks/roads_-3_-2.glb",
+      "buildingsLod0Glb": "chunks/buildings_-3_-2_lod0.glb",
+      "buildingsLod1Glb": "chunks/buildings_-3_-2_lod1.glb",
+      "buildingsLod2Glb": "chunks/buildings_-3_-2_lod2.glb",
+      "collisionJson": "collision/chunk_-3_-2.col.json",
+      "buildingCount": 91,
+      "colliderCount": 91,
+      "hasWater": true,
+      "triangles": {
+        "terrain": 10078,
+        "roads": 1914,
+        "lod0": 3306,
+        "lod1": 1140,
+        "lod2": 1092
+      }
+    },
+    {
+      "key": "-2_-2",
+      "cx": -2,
+      "cz": -2,
+      "bounds": [
+        -512.0,
+        -512.0,
+        -256.0,
+        -256.0
+      ],
+      "center": [
+        -384.0,
+        -384.0
+      ],
+      "terrainGlb": "chunks/terrain_-2_-2.glb",
+      "roadsGlb": "chunks/roads_-2_-2.glb",
+      "buildingsLod0Glb": "chunks/buildings_-2_-2_lod0.glb",
+      "buildingsLod1Glb": "chunks/buildings_-2_-2_lod1.glb",
+      "buildingsLod2Glb": "chunks/buildings_-2_-2_lod2.glb",
+      "collisionJson": "collision/chunk_-2_-2.col.json",
+      "buildingCount": 127,
+      "colliderCount": 127,
+      "hasWater": false,
+      "triangles": {
+        "terrain": 8192,
+        "roads": 1488,
+        "lod0": 3986,
+        "lod1": 1608,
+        "lod2": 1524
+      }
+    },
+    {
+      "key": "-1_-2",
+      "cx": -1,
+      "cz": -2,
+      "bounds": [
+        -256.0,
+        -512.0,
+        0.0,
+        -256.0
+      ],
+      "center": [
+        -128.0,
+        -384.0
+      ],
+      "terrainGlb": "chunks/terrain_-1_-2.glb",
+      "roadsGlb": "chunks/roads_-1_-2.glb",
+      "buildingsLod0Glb": "chunks/buildings_-1_-2_lod0.glb",
+      "buildingsLod1Glb": "chunks/buildings_-1_-2_lod1.glb",
+      "buildingsLod2Glb": "chunks/buildings_-1_-2_lod2.glb",
+      "collisionJson": "collision/chunk_-1_-2.col.json",
+      "buildingCount": 79,
+      "colliderCount": 80,
+      "hasWater": false,
+      "triangles": {
+        "terrain": 8192,
+        "roads": 2668,
+        "lod0": 2440,
+        "lod1": 1008,
+        "lod2": 948
+      }
+    },
+    {
+      "key": "0_-2",
+      "cx": 0,
+      "cz": -2,
+      "bounds": [
+        0.0,
+        -512.0,
+        256.0,
+        -256.0
+      ],
+      "center": [
+        128.0,
+        -384.0
+      ],
+      "terrainGlb": "chunks/terrain_0_-2.glb",
+      "roadsGlb": "chunks/roads_0_-2.glb",
+      "buildingsLod0Glb": "chunks/buildings_0_-2_lod0.glb",
+      "buildingsLod1Glb": "chunks/buildings_0_-2_lod1.glb",
+      "buildingsLod2Glb": "chunks/buildings_0_-2_lod2.glb",
+      "collisionJson": "collision/chunk_0_-2.col.json",
+      "buildingCount": 81,
+      "colliderCount": 81,
+      "hasWater": false,
+      "triangles": {
+        "terrain": 8192,
+        "roads": 2006,
+        "lod0": 2881,
+        "lod1": 1041,
+        "lod2": 972
+      }
+    },
+    {
+      "key": "1_-2",
+      "cx": 1,
+      "cz": -2,
+      "bounds": [
+        256.0,
+        -512.0,
+        512.0,
+        -256.0
+      ],
+      "center": [
+        384.0,
+        -384.0
+      ],
+      "terrainGlb": "chunks/terrain_1_-2.glb",
+      "roadsGlb": "chunks/roads_1_-2.glb",
+      "buildingsLod0Glb": "chunks/buildings_1_-2_lod0.glb",
+      "buildingsLod1Glb": "chunks/buildings_1_-2_lod1.glb",
+      "buildingsLod2Glb": "chunks/buildings_1_-2_lod2.glb",
+      "collisionJson": "collision/chunk_1_-2.col.json",
+      "buildingCount": 36,
+      "colliderCount": 36,
+      "hasWater": false,
+      "triangles": {
+        "terrain": 8192,
+        "roads": 630,
+        "lod0": 1162,
+        "lod1": 444,
+        "lod2": 432
+      }
+    },
+    {
+      "key": "2_-2",
+      "cx": 2,
+      "cz": -2,
+      "bounds": [
+        512.0,
+        -512.0,
+        768.0,
+        -256.0
+      ],
+      "center": [
+        640.0,
+        -384.0
+      ],
+      "terrainGlb": "chunks/terrain_2_-2.glb",
+      "roadsGlb": "chunks/roads_2_-2.glb",
+      "buildingsLod0Glb": "chunks/buildings_2_-2_lod0.glb",
+      "buildingsLod1Glb": "chunks/buildings_2_-2_lod1.glb",
+      "buildingsLod2Glb": "chunks/buildings_2_-2_lod2.glb",
+      "collisionJson": "collision/chunk_2_-2.col.json",
+      "buildingCount": 57,
+      "colliderCount": 57,
+      "hasWater": true,
+      "triangles": {
+        "terrain": 8532,
+        "roads": 804,
+        "lod0": 1686,
+        "lod1": 684,
+        "lod2": 684
+      }
+    },
+    {
+      "key": "3_-2",
+      "cx": 3,
+      "cz": -2,
+      "bounds": [
+        768.0,
+        -512.0,
+        1024.0,
+        -256.0
+      ],
+      "center": [
+        896.0,
+        -384.0
+      ],
+      "terrainGlb": "chunks/terrain_3_-2.glb",
+      "roadsGlb": "chunks/roads_3_-2.glb",
+      "buildingsLod0Glb": "chunks/buildings_3_-2_lod0.glb",
+      "buildingsLod1Glb": "chunks/buildings_3_-2_lod1.glb",
+      "buildingsLod2Glb": "chunks/buildings_3_-2_lod2.glb",
+      "collisionJson": "collision/chunk_3_-2.col.json",
+      "buildingCount": 183,
+      "colliderCount": 183,
+      "hasWater": true,
+      "triangles": {
+        "terrain": 8282,
+        "roads": 1230,
+        "lod0": 5360,
+        "lod1": 2232,
+        "lod2": 2196
+      }
+    },
+    {
+      "key": "4_-2",
+      "cx": 4,
+      "cz": -2,
+      "bounds": [
+        1024.0,
+        -512.0,
+        1280.0,
+        -256.0
+      ],
+      "center": [
+        1152.0,
+        -384.0
+      ],
+      "terrainGlb": "chunks/terrain_4_-2.glb",
+      "roadsGlb": "chunks/roads_4_-2.glb",
+      "buildingsLod0Glb": "chunks/buildings_4_-2_lod0.glb",
+      "buildingsLod1Glb": "chunks/buildings_4_-2_lod1.glb",
+      "buildingsLod2Glb": "chunks/buildings_4_-2_lod2.glb",
+      "collisionJson": "collision/chunk_4_-2.col.json",
+      "buildingCount": 56,
+      "colliderCount": 56,
+      "hasWater": false,
+      "triangles": {
+        "terrain": 8192,
+        "roads": 978,
+        "lod0": 1688,
+        "lod1": 690,
+        "lod2": 672
+      }
+    },
+    {
+      "key": "5_-2",
+      "cx": 5,
+      "cz": -2,
+      "bounds": [
+        1280.0,
+        -512.0,
+        1536.0,
+        -256.0
+      ],
+      "center": [
+        1408.0,
+        -384.0
+      ],
+      "terrainGlb": "chunks/terrain_5_-2.glb",
+      "roadsGlb": "chunks/roads_5_-2.glb",
+      "buildingsLod0Glb": null,
+      "buildingsLod1Glb": null,
+      "buildingsLod2Glb": null,
+      "collisionJson": null,
+      "buildingCount": 0,
+      "colliderCount": 0,
+      "hasWater": false,
+      "triangles": {
+        "terrain": 8192,
+        "roads": 72,
+        "lod0": 0,
+        "lod1": 0,
+        "lod2": 0
+      }
+    },
+    {
+      "key": "-6_-1",
+      "cx": -6,
+      "cz": -1,
+      "bounds": [
+        -1536.0,
+        -256.0,
+        -1280.0,
+        0.0
+      ],
+      "center": [
+        -1408.0,
+        -128.0
+      ],
+      "terrainGlb": "chunks/terrain_-6_-1.glb",
+      "roadsGlb": "chunks/roads_-6_-1.glb",
+      "buildingsLod0Glb": null,
+      "buildingsLod1Glb": null,
+      "buildingsLod2Glb": null,
+      "collisionJson": null,
+      "buildingCount": 0,
+      "colliderCount": 0,
+      "hasWater": false,
+      "triangles": {
+        "terrain": 8192,
+        "roads": 30,
+        "lod0": 0,
+        "lod1": 0,
+        "lod2": 0
+      }
+    },
+    {
+      "key": "-5_-1",
+      "cx": -5,
+      "cz": -1,
+      "bounds": [
+        -1280.0,
+        -256.0,
+        -1024.0,
+        0.0
+      ],
+      "center": [
+        -1152.0,
+        -128.0
+      ],
+      "terrainGlb": "chunks/terrain_-5_-1.glb",
+      "roadsGlb": "chunks/roads_-5_-1.glb",
+      "buildingsLod0Glb": "chunks/buildings_-5_-1_lod0.glb",
+      "buildingsLod1Glb": "chunks/buildings_-5_-1_lod1.glb",
+      "buildingsLod2Glb": "chunks/buildings_-5_-1_lod2.glb",
+      "collisionJson": "collision/chunk_-5_-1.col.json",
+      "buildingCount": 31,
+      "colliderCount": 31,
+      "hasWater": true,
+      "triangles": {
+        "terrain": 10808,
+        "roads": 1440,
+        "lod0": 1172,
+        "lod1": 372,
+        "lod2": 372
+      }
+    },
+    {
+      "key": "-4_-1",
+      "cx": -4,
+      "cz": -1,
+      "bounds": [
+        -1024.0,
+        -256.0,
+        -768.0,
+        0.0
+      ],
+      "center": [
+        -896.0,
+        -128.0
+      ],
+      "terrainGlb": "chunks/terrain_-4_-1.glb",
+      "roadsGlb": "chunks/roads_-4_-1.glb",
+      "buildingsLod0Glb": "chunks/buildings_-4_-1_lod0.glb",
+      "buildingsLod1Glb": "chunks/buildings_-4_-1_lod1.glb",
+      "buildingsLod2Glb": "chunks/buildings_-4_-1_lod2.glb",
+      "collisionJson": "collision/chunk_-4_-1.col.json",
+      "buildingCount": 155,
+      "colliderCount": 155,
+      "hasWater": true,
+      "triangles": {
+        "terrain": 8318,
+        "roads": 2130,
+        "lod0": 5372,
+        "lod1": 1866,
+        "lod2": 1860
+      }
+    },
+    {
+      "key": "-3_-1",
+      "cx": -3,
+      "cz": -1,
+      "bounds": [
+        -768.0,
+        -256.0,
+        -512.0,
+        0.0
+      ],
+      "center": [
+        -640.0,
+        -128.0
+      ],
+      "terrainGlb": "chunks/terrain_-3_-1.glb",
+      "roadsGlb": "chunks/roads_-3_-1.glb",
+      "buildingsLod0Glb": "chunks/buildings_-3_-1_lod0.glb",
+      "buildingsLod1Glb": "chunks/buildings_-3_-1_lod1.glb",
+      "buildingsLod2Glb": "chunks/buildings_-3_-1_lod2.glb",
+      "collisionJson": "collision/chunk_-3_-1.col.json",
+      "buildingCount": 73,
+      "colliderCount": 73,
+      "hasWater": true,
+      "triangles": {
+        "terrain": 10146,
+        "roads": 1524,
+        "lod0": 2638,
+        "lod1": 1008,
+        "lod2": 876
+      }
+    },
+    {
+      "key": "-2_-1",
+      "cx": -2,
+      "cz": -1,
+      "bounds": [
+        -512.0,
+        -256.0,
+        -256.0,
+        0.0
+      ],
+      "center": [
+        -384.0,
+        -128.0
+      ],
+      "terrainGlb": "chunks/terrain_-2_-1.glb",
+      "roadsGlb": "chunks/roads_-2_-1.glb",
+      "buildingsLod0Glb": "chunks/buildings_-2_-1_lod0.glb",
+      "buildingsLod1Glb": "chunks/buildings_-2_-1_lod1.glb",
+      "buildingsLod2Glb": "chunks/buildings_-2_-1_lod2.glb",
+      "collisionJson": "collision/chunk_-2_-1.col.json",
+      "buildingCount": 84,
+      "colliderCount": 84,
+      "hasWater": false,
+      "triangles": {
+        "terrain": 8192,
+        "roads": 3992,
+        "lod0": 3050,
+        "lod1": 1176,
+        "lod2": 1008
+      }
+    },
+    {
+      "key": "-1_-1",
+      "cx": -1,
+      "cz": -1,
+      "bounds": [
+        -256.0,
+        -256.0,
+        0.0,
+        0.0
+      ],
+      "center": [
+        -128.0,
+        -128.0
+      ],
+      "terrainGlb": "chunks/terrain_-1_-1.glb",
+      "roadsGlb": "chunks/roads_-1_-1.glb",
+      "buildingsLod0Glb": "chunks/buildings_-1_-1_lod0.glb",
+      "buildingsLod1Glb": "chunks/buildings_-1_-1_lod1.glb",
+      "buildingsLod2Glb": "chunks/buildings_-1_-1_lod2.glb",
+      "collisionJson": "collision/chunk_-1_-1.col.json",
+      "buildingCount": 107,
+      "colliderCount": 107,
+      "hasWater": false,
+      "triangles": {
+        "terrain": 8192,
+        "roads": 3084,
+        "lod0": 3662,
+        "lod1": 1368,
+        "lod2": 1284
+      }
+    },
+    {
+      "key": "0_-1",
+      "cx": 0,
+      "cz": -1,
+      "bounds": [
+        0.0,
+        -256.0,
+        256.0,
+        0.0
+      ],
+      "center": [
+        128.0,
+        -128.0
+      ],
+      "terrainGlb": "chunks/terrain_0_-1.glb",
+      "roadsGlb": "chunks/roads_0_-1.glb",
+      "buildingsLod0Glb": "chunks/buildings_0_-1_lod0.glb",
+      "buildingsLod1Glb": "chunks/buildings_0_-1_lod1.glb",
+      "buildingsLod2Glb": "chunks/buildings_0_-1_lod2.glb",
+      "collisionJson": "collision/chunk_0_-1.col.json",
+      "buildingCount": 158,
+      "colliderCount": 158,
+      "hasWater": false,
+      "triangles": {
+        "terrain": 8192,
+        "roads": 2812,
+        "lod0": 5086,
+        "lod1": 1944,
+        "lod2": 1896
+      }
+    },
+    {
+      "key": "1_-1",
+      "cx": 1,
+      "cz": -1,
+      "bounds": [
+        256.0,
+        -256.0,
+        512.0,
+        0.0
+      ],
+      "center": [
+        384.0,
+        -128.0
+      ],
+      "terrainGlb": "chunks/terrain_1_-1.glb",
+      "roadsGlb": "chunks/roads_1_-1.glb",
+      "buildingsLod0Glb": "chunks/buildings_1_-1_lod0.glb",
+      "buildingsLod1Glb": "chunks/buildings_1_-1_lod1.glb",
+      "buildingsLod2Glb": "chunks/buildings_1_-1_lod2.glb",
+      "collisionJson": "collision/chunk_1_-1.col.json",
+      "buildingCount": 109,
+      "colliderCount": 109,
+      "hasWater": false,
+      "triangles": {
+        "terrain": 8192,
+        "roads": 2766,
+        "lod0": 3699,
+        "lod1": 1323,
+        "lod2": 1308
+      }
+    },
+    {
+      "key": "2_-1",
+      "cx": 2,
+      "cz": -1,
+      "bounds": [
+        512.0,
+        -256.0,
+        768.0,
+        0.0
+      ],
+      "center": [
+        640.0,
+        -128.0
+      ],
+      "terrainGlb": "chunks/terrain_2_-1.glb",
+      "roadsGlb": "chunks/roads_2_-1.glb",
+      "buildingsLod0Glb": "chunks/buildings_2_-1_lod0.glb",
+      "buildingsLod1Glb": "chunks/buildings_2_-1_lod1.glb",
+      "buildingsLod2Glb": "chunks/buildings_2_-1_lod2.glb",
+      "collisionJson": "collision/chunk_2_-1.col.json",
+      "buildingCount": 80,
+      "colliderCount": 80,
+      "hasWater": false,
+      "triangles": {
+        "terrain": 8192,
+        "roads": 2380,
+        "lod0": 2280,
+        "lod1": 1008,
+        "lod2": 960
+      }
+    },
+    {
+      "key": "3_-1",
+      "cx": 3,
+      "cz": -1,
+      "bounds": [
+        768.0,
+        -256.0,
+        1024.0,
+        0.0
+      ],
+      "center": [
+        896.0,
+        -128.0
+      ],
+      "terrainGlb": "chunks/terrain_3_-1.glb",
+      "roadsGlb": "chunks/roads_3_-1.glb",
+      "buildingsLod0Glb": "chunks/buildings_3_-1_lod0.glb",
+      "buildingsLod1Glb": "chunks/buildings_3_-1_lod1.glb",
+      "buildingsLod2Glb": "chunks/buildings_3_-1_lod2.glb",
+      "collisionJson": "collision/chunk_3_-1.col.json",
+      "buildingCount": 66,
+      "colliderCount": 67,
+      "hasWater": false,
+      "triangles": {
+        "terrain": 8192,
+        "roads": 1038,
+        "lod0": 2119,
+        "lod1": 909,
+        "lod2": 792
+      }
+    },
+    {
+      "key": "4_-1",
+      "cx": 4,
+      "cz": -1,
+      "bounds": [
+        1024.0,
+        -256.0,
+        1280.0,
+        0.0
+      ],
+      "center": [
+        1152.0,
+        -128.0
+      ],
+      "terrainGlb": "chunks/terrain_4_-1.glb",
+      "roadsGlb": "chunks/roads_4_-1.glb",
+      "buildingsLod0Glb": "chunks/buildings_4_-1_lod0.glb",
+      "buildingsLod1Glb": "chunks/buildings_4_-1_lod1.glb",
+      "buildingsLod2Glb": "chunks/buildings_4_-1_lod2.glb",
+      "collisionJson": "collision/chunk_4_-1.col.json",
+      "buildingCount": 61,
+      "colliderCount": 61,
+      "hasWater": false,
+      "triangles": {
+        "terrain": 8192,
+        "roads": 1128,
+        "lod0": 1984,
+        "lod1": 822,
+        "lod2": 732
+      }
+    },
+    {
+      "key": "5_-1",
+      "cx": 5,
+      "cz": -1,
+      "bounds": [
+        1280.0,
+        -256.0,
+        1536.0,
+        0.0
+      ],
+      "center": [
+        1408.0,
+        -128.0
+      ],
+      "terrainGlb": "chunks/terrain_5_-1.glb",
+      "roadsGlb": "chunks/roads_5_-1.glb",
+      "buildingsLod0Glb": null,
+      "buildingsLod1Glb": null,
+      "buildingsLod2Glb": null,
+      "collisionJson": null,
+      "buildingCount": 0,
+      "colliderCount": 0,
+      "hasWater": false,
+      "triangles": {
+        "terrain": 8192,
+        "roads": 228,
+        "lod0": 0,
+        "lod1": 0,
+        "lod2": 0
+      }
+    },
+    {
+      "key": "-6_0",
+      "cx": -6,
+      "cz": 0,
+      "bounds": [
+        -1536.0,
+        0.0,
+        -1280.0,
+        256.0
+      ],
+      "center": [
+        -1408.0,
+        128.0
+      ],
+      "terrainGlb": "chunks/terrain_-6_0.glb",
+      "roadsGlb": "chunks/roads_-6_0.glb",
+      "buildingsLod0Glb": null,
+      "buildingsLod1Glb": null,
+      "buildingsLod2Glb": null,
+      "collisionJson": null,
+      "buildingCount": 0,
+      "colliderCount": 0,
+      "hasWater": false,
+      "triangles": {
+        "terrain": 8192,
+        "roads": 570,
+        "lod0": 0,
+        "lod1": 0,
+        "lod2": 0
+      }
+    },
+    {
+      "key": "-5_0",
+      "cx": -5,
+      "cz": 0,
+      "bounds": [
+        -1280.0,
+        0.0,
+        -1024.0,
+        256.0
+      ],
+      "center": [
+        -1152.0,
+        128.0
+      ],
+      "terrainGlb": "chunks/terrain_-5_0.glb",
+      "roadsGlb": "chunks/roads_-5_0.glb",
+      "buildingsLod0Glb": "chunks/buildings_-5_0_lod0.glb",
+      "buildingsLod1Glb": "chunks/buildings_-5_0_lod1.glb",
+      "buildingsLod2Glb": "chunks/buildings_-5_0_lod2.glb",
+      "collisionJson": "collision/chunk_-5_0.col.json",
+      "buildingCount": 91,
+      "colliderCount": 91,
+      "hasWater": true,
+      "triangles": {
+        "terrain": 8456,
+        "roads": 3234,
+        "lod0": 2856,
+        "lod1": 1092,
+        "lod2": 1092
+      }
+    },
+    {
+      "key": "-4_0",
+      "cx": -4,
+      "cz": 0,
+      "bounds": [
+        -1024.0,
+        0.0,
+        -768.0,
+        256.0
+      ],
+      "center": [
+        -896.0,
+        128.0
+      ],
+      "terrainGlb": "chunks/terrain_-4_0.glb",
+      "roadsGlb": "chunks/roads_-4_0.glb",
+      "buildingsLod0Glb": "chunks/buildings_-4_0_lod0.glb",
+      "buildingsLod1Glb": "chunks/buildings_-4_0_lod1.glb",
+      "buildingsLod2Glb": "chunks/buildings_-4_0_lod2.glb",
+      "collisionJson": "collision/chunk_-4_0.col.json",
+      "buildingCount": 85,
+      "colliderCount": 86,
+      "hasWater": true,
+      "triangles": {
+        "terrain": 10336,
+        "roads": 4264,
+        "lod0": 2442,
+        "lod1": 1020,
+        "lod2": 1020
+      }
+    },
+    {
+      "key": "-3_0",
+      "cx": -3,
+      "cz": 0,
+      "bounds": [
+        -768.0,
+        0.0,
+        -512.0,
+        256.0
+      ],
+      "center": [
+        -640.0,
+        128.0
+      ],
+      "terrainGlb": "chunks/terrain_-3_0.glb",
+      "roadsGlb": "chunks/roads_-3_0.glb",
+      "buildingsLod0Glb": "chunks/buildings_-3_0_lod0.glb",
+      "buildingsLod1Glb": "chunks/buildings_-3_0_lod1.glb",
+      "buildingsLod2Glb": "chunks/buildings_-3_0_lod2.glb",
+      "collisionJson": "collision/chunk_-3_0.col.json",
+      "buildingCount": 129,
+      "colliderCount": 129,
+      "hasWater": true,
+      "triangles": {
+        "terrain": 9110,
+        "roads": 3648,
+        "lod0": 4175,
+        "lod1": 1581,
+        "lod2": 1548
+      }
+    },
+    {
+      "key": "-2_0",
+      "cx": -2,
+      "cz": 0,
+      "bounds": [
+        -512.0,
+        0.0,
+        -256.0,
+        256.0
+      ],
+      "center": [
+        -384.0,
+        128.0
+      ],
+      "terrainGlb": "chunks/terrain_-2_0.glb",
+      "roadsGlb": "chunks/roads_-2_0.glb",
+      "buildingsLod0Glb": "chunks/buildings_-2_0_lod0.glb",
+      "buildingsLod1Glb": "chunks/buildings_-2_0_lod1.glb",
+      "buildingsLod2Glb": "chunks/buildings_-2_0_lod2.glb",
+      "collisionJson": "collision/chunk_-2_0.col.json",
+      "buildingCount": 81,
+      "colliderCount": 82,
+      "hasWater": true,
+      "triangles": {
+        "terrain": 10122,
+        "roads": 2082,
+        "lod0": 2726,
+        "lod1": 1014,
+        "lod2": 972
+      }
+    },
+    {
+      "key": "-1_0",
+      "cx": -1,
+      "cz": 0,
+      "bounds": [
+        -256.0,
+        0.0,
+        0.0,
+        256.0
+      ],
+      "center": [
+        -128.0,
+        128.0
+      ],
+      "terrainGlb": "chunks/terrain_-1_0.glb",
+      "roadsGlb": "chunks/roads_-1_0.glb",
+      "buildingsLod0Glb": "chunks/buildings_-1_0_lod0.glb",
+      "buildingsLod1Glb": "chunks/buildings_-1_0_lod1.glb",
+      "buildingsLod2Glb": "chunks/buildings_-1_0_lod2.glb",
+      "collisionJson": "collision/chunk_-1_0.col.json",
+      "buildingCount": 23,
+      "colliderCount": 23,
+      "hasWater": true,
+      "triangles": {
+        "terrain": 10712,
+        "roads": 1068,
+        "lod0": 624,
+        "lod1": 276,
+        "lod2": 276
+      }
+    },
+    {
+      "key": "0_0",
+      "cx": 0,
+      "cz": 0,
+      "bounds": [
+        0.0,
+        0.0,
+        256.0,
+        256.0
+      ],
+      "center": [
+        128.0,
+        128.0
+      ],
+      "terrainGlb": "chunks/terrain_0_0.glb",
+      "roadsGlb": "chunks/roads_0_0.glb",
+      "buildingsLod0Glb": "chunks/buildings_0_0_lod0.glb",
+      "buildingsLod1Glb": "chunks/buildings_0_0_lod1.glb",
+      "buildingsLod2Glb": "chunks/buildings_0_0_lod2.glb",
+      "collisionJson": "collision/chunk_0_0.col.json",
+      "buildingCount": 110,
+      "colliderCount": 110,
+      "hasWater": false,
+      "triangles": {
+        "terrain": 8192,
+        "roads": 2012,
+        "lod0": 3531,
+        "lod1": 1329,
+        "lod2": 1320
+      }
+    },
+    {
+      "key": "1_0",
+      "cx": 1,
+      "cz": 0,
+      "bounds": [
+        256.0,
+        0.0,
+        512.0,
+        256.0
+      ],
+      "center": [
+        384.0,
+        128.0
+      ],
+      "terrainGlb": "chunks/terrain_1_0.glb",
+      "roadsGlb": "chunks/roads_1_0.glb",
+      "buildingsLod0Glb": "chunks/buildings_1_0_lod0.glb",
+      "buildingsLod1Glb": "chunks/buildings_1_0_lod1.glb",
+      "buildingsLod2Glb": "chunks/buildings_1_0_lod2.glb",
+      "collisionJson": "collision/chunk_1_0.col.json",
+      "buildingCount": 155,
+      "colliderCount": 155,
+      "hasWater": false,
+      "triangles": {
+        "terrain": 8192,
+        "roads": 2004,
+        "lod0": 5060,
+        "lod1": 1860,
+        "lod2": 1860
+      }
+    },
+    {
+      "key": "2_0",
+      "cx": 2,
+      "cz": 0,
+      "bounds": [
+        512.0,
+        0.0,
+        768.0,
+        256.0
+      ],
+      "center": [
+        640.0,
+        128.0
+      ],
+      "terrainGlb": "chunks/terrain_2_0.glb",
+      "roadsGlb": "chunks/roads_2_0.glb",
+      "buildingsLod0Glb": "chunks/buildings_2_0_lod0.glb",
+      "buildingsLod1Glb": "chunks/buildings_2_0_lod1.glb",
+      "buildingsLod2Glb": "chunks/buildings_2_0_lod2.glb",
+      "collisionJson": "collision/chunk_2_0.col.json",
+      "buildingCount": 271,
+      "colliderCount": 271,
+      "hasWater": false,
+      "triangles": {
+        "terrain": 8192,
+        "roads": 2604,
+        "lod0": 8720,
+        "lod1": 3330,
+        "lod2": 3252
+      }
+    },
+    {
+      "key": "3_0",
+      "cx": 3,
+      "cz": 0,
+      "bounds": [
+        768.0,
+        0.0,
+        1024.0,
+        256.0
+      ],
+      "center": [
+        896.0,
+        128.0
+      ],
+      "terrainGlb": "chunks/terrain_3_0.glb",
+      "roadsGlb": "chunks/roads_3_0.glb",
+      "buildingsLod0Glb": "chunks/buildings_3_0_lod0.glb",
+      "buildingsLod1Glb": "chunks/buildings_3_0_lod1.glb",
+      "buildingsLod2Glb": "chunks/buildings_3_0_lod2.glb",
+      "collisionJson": "collision/chunk_3_0.col.json",
+      "buildingCount": 214,
+      "colliderCount": 214,
+      "hasWater": false,
+      "triangles": {
+        "terrain": 8192,
+        "roads": 3346,
+        "lod0": 6896,
+        "lod1": 2802,
+        "lod2": 2568
+      }
+    },
+    {
+      "key": "4_0",
+      "cx": 4,
+      "cz": 0,
+      "bounds": [
+        1024.0,
+        0.0,
+        1280.0,
+        256.0
+      ],
+      "center": [
+        1152.0,
+        128.0
+      ],
+      "terrainGlb": "chunks/terrain_4_0.glb",
+      "roadsGlb": "chunks/roads_4_0.glb",
+      "buildingsLod0Glb": "chunks/buildings_4_0_lod0.glb",
+      "buildingsLod1Glb": "chunks/buildings_4_0_lod1.glb",
+      "buildingsLod2Glb": "chunks/buildings_4_0_lod2.glb",
+      "collisionJson": "collision/chunk_4_0.col.json",
+      "buildingCount": 94,
+      "colliderCount": 94,
+      "hasWater": true,
+      "triangles": {
+        "terrain": 8260,
+        "roads": 2790,
+        "lod0": 3064,
+        "lod1": 1230,
+        "lod2": 1128
+      }
+    },
+    {
+      "key": "5_0",
+      "cx": 5,
+      "cz": 0,
+      "bounds": [
+        1280.0,
+        0.0,
+        1536.0,
+        256.0
+      ],
+      "center": [
+        1408.0,
+        128.0
+      ],
+      "terrainGlb": "chunks/terrain_5_0.glb",
+      "roadsGlb": "chunks/roads_5_0.glb",
+      "buildingsLod0Glb": null,
+      "buildingsLod1Glb": null,
+      "buildingsLod2Glb": null,
+      "collisionJson": null,
+      "buildingCount": 0,
+      "colliderCount": 0,
+      "hasWater": false,
+      "triangles": {
+        "terrain": 8192,
+        "roads": 200,
+        "lod0": 0,
+        "lod1": 0,
+        "lod2": 0
+      }
+    },
+    {
+      "key": "-6_1",
+      "cx": -6,
+      "cz": 1,
+      "bounds": [
+        -1536.0,
+        256.0,
+        -1280.0,
+        512.0
+      ],
+      "center": [
+        -1408.0,
+        384.0
+      ],
+      "terrainGlb": "chunks/terrain_-6_1.glb",
+      "roadsGlb": "chunks/roads_-6_1.glb",
+      "buildingsLod0Glb": null,
+      "buildingsLod1Glb": null,
+      "buildingsLod2Glb": null,
+      "collisionJson": null,
+      "buildingCount": 0,
+      "colliderCount": 0,
+      "hasWater": false,
+      "triangles": {
+        "terrain": 8192,
+        "roads": 246,
+        "lod0": 0,
+        "lod1": 0,
+        "lod2": 0
+      }
+    },
+    {
+      "key": "-5_1",
+      "cx": -5,
+      "cz": 1,
+      "bounds": [
+        -1280.0,
+        256.0,
+        -1024.0,
+        512.0
+      ],
+      "center": [
+        -1152.0,
+        384.0
+      ],
+      "terrainGlb": "chunks/terrain_-5_1.glb",
+      "roadsGlb": "chunks/roads_-5_1.glb",
+      "buildingsLod0Glb": "chunks/buildings_-5_1_lod0.glb",
+      "buildingsLod1Glb": "chunks/buildings_-5_1_lod1.glb",
+      "buildingsLod2Glb": "chunks/buildings_-5_1_lod2.glb",
+      "collisionJson": "collision/chunk_-5_1.col.json",
+      "buildingCount": 155,
+      "colliderCount": 155,
+      "hasWater": false,
+      "triangles": {
+        "terrain": 8192,
+        "roads": 1938,
+        "lod0": 4590,
+        "lod1": 1866,
+        "lod2": 1860
+      }
+    },
+    {
+      "key": "-4_1",
+      "cx": -4,
+      "cz": 1,
+      "bounds": [
+        -1024.0,
+        256.0,
+        -768.0,
+        512.0
+      ],
+      "center": [
+        -896.0,
+        384.0
+      ],
+      "terrainGlb": "chunks/terrain_-4_1.glb",
+      "roadsGlb": "chunks/roads_-4_1.glb",
+      "buildingsLod0Glb": "chunks/buildings_-4_1_lod0.glb",
+      "buildingsLod1Glb": "chunks/buildings_-4_1_lod1.glb",
+      "buildingsLod2Glb": "chunks/buildings_-4_1_lod2.glb",
+      "collisionJson": "collision/chunk_-4_1.col.json",
+      "buildingCount": 125,
+      "colliderCount": 125,
+      "hasWater": true,
+      "triangles": {
+        "terrain": 10592,
+        "roads": 2856,
+        "lod0": 4194,
+        "lod1": 1512,
+        "lod2": 1500
+      }
+    },
+    {
+      "key": "-3_1",
+      "cx": -3,
+      "cz": 1,
+      "bounds": [
+        -768.0,
+        256.0,
+        -512.0,
+        512.0
+      ],
+      "center": [
+        -640.0,
+        384.0
+      ],
+      "terrainGlb": "chunks/terrain_-3_1.glb",
+      "roadsGlb": "chunks/roads_-3_1.glb",
+      "buildingsLod0Glb": "chunks/buildings_-3_1_lod0.glb",
+      "buildingsLod1Glb": "chunks/buildings_-3_1_lod1.glb",
+      "buildingsLod2Glb": "chunks/buildings_-3_1_lod2.glb",
+      "collisionJson": "collision/chunk_-3_1.col.json",
+      "buildingCount": 127,
+      "colliderCount": 127,
+      "hasWater": true,
+      "triangles": {
+        "terrain": 8816,
+        "roads": 1992,
+        "lod0": 4340,
+        "lod1": 1572,
+        "lod2": 1524
+      }
+    },
+    {
+      "key": "-2_1",
+      "cx": -2,
+      "cz": 1,
+      "bounds": [
+        -512.0,
+        256.0,
+        -256.0,
+        512.0
+      ],
+      "center": [
+        -384.0,
+        384.0
+      ],
+      "terrainGlb": "chunks/terrain_-2_1.glb",
+      "roadsGlb": "chunks/roads_-2_1.glb",
+      "buildingsLod0Glb": "chunks/buildings_-2_1_lod0.glb",
+      "buildingsLod1Glb": "chunks/buildings_-2_1_lod1.glb",
+      "buildingsLod2Glb": "chunks/buildings_-2_1_lod2.glb",
+      "collisionJson": "collision/chunk_-2_1.col.json",
+      "buildingCount": 43,
+      "colliderCount": 43,
+      "hasWater": false,
+      "triangles": {
+        "terrain": 8192,
+        "roads": 480,
+        "lod0": 1322,
+        "lod1": 606,
+        "lod2": 516
+      }
+    },
+    {
+      "key": "-1_1",
+      "cx": -1,
+      "cz": 1,
+      "bounds": [
+        -256.0,
+        256.0,
+        0.0,
+        512.0
+      ],
+      "center": [
+        -128.0,
+        384.0
+      ],
+      "terrainGlb": "chunks/terrain_-1_1.glb",
+      "roadsGlb": "chunks/roads_-1_1.glb",
+      "buildingsLod0Glb": "chunks/buildings_-1_1_lod0.glb",
+      "buildingsLod1Glb": "chunks/buildings_-1_1_lod1.glb",
+      "buildingsLod2Glb": "chunks/buildings_-1_1_lod2.glb",
+      "collisionJson": "collision/chunk_-1_1.col.json",
+      "buildingCount": 155,
+      "colliderCount": 155,
+      "hasWater": false,
+      "triangles": {
+        "terrain": 8192,
+        "roads": 1170,
+        "lod0": 4884,
+        "lod1": 1878,
+        "lod2": 1860
+      }
+    },
+    {
+      "key": "0_1",
+      "cx": 0,
+      "cz": 1,
+      "bounds": [
+        0.0,
+        256.0,
+        256.0,
+        512.0
+      ],
+      "center": [
+        128.0,
+        384.0
+      ],
+      "terrainGlb": "chunks/terrain_0_1.glb",
+      "roadsGlb": "chunks/roads_0_1.glb",
+      "buildingsLod0Glb": "chunks/buildings_0_1_lod0.glb",
+      "buildingsLod1Glb": "chunks/buildings_0_1_lod1.glb",
+      "buildingsLod2Glb": "chunks/buildings_0_1_lod2.glb",
+      "collisionJson": "collision/chunk_0_1.col.json",
+      "buildingCount": 160,
+      "colliderCount": 160,
+      "hasWater": false,
+      "triangles": {
+        "terrain": 8192,
+        "roads": 1812,
+        "lod0": 4679,
+        "lod1": 1959,
+        "lod2": 1920
+      }
+    },
+    {
+      "key": "1_1",
+      "cx": 1,
+      "cz": 1,
+      "bounds": [
+        256.0,
+        256.0,
+        512.0,
+        512.0
+      ],
+      "center": [
+        384.0,
+        384.0
+      ],
+      "terrainGlb": "chunks/terrain_1_1.glb",
+      "roadsGlb": "chunks/roads_1_1.glb",
+      "buildingsLod0Glb": "chunks/buildings_1_1_lod0.glb",
+      "buildingsLod1Glb": "chunks/buildings_1_1_lod1.glb",
+      "buildingsLod2Glb": "chunks/buildings_1_1_lod2.glb",
+      "collisionJson": "collision/chunk_1_1.col.json",
+      "buildingCount": 56,
+      "colliderCount": 56,
+      "hasWater": false,
+      "triangles": {
+        "terrain": 8192,
+        "roads": 870,
+        "lod0": 1564,
+        "lod1": 690,
+        "lod2": 672
+      }
+    },
+    {
+      "key": "2_1",
+      "cx": 2,
+      "cz": 1,
+      "bounds": [
+        512.0,
+        256.0,
+        768.0,
+        512.0
+      ],
+      "center": [
+        640.0,
+        384.0
+      ],
+      "terrainGlb": "chunks/terrain_2_1.glb",
+      "roadsGlb": "chunks/roads_2_1.glb",
+      "buildingsLod0Glb": "chunks/buildings_2_1_lod0.glb",
+      "buildingsLod1Glb": "chunks/buildings_2_1_lod1.glb",
+      "buildingsLod2Glb": "chunks/buildings_2_1_lod2.glb",
+      "collisionJson": "collision/chunk_2_1.col.json",
+      "buildingCount": 48,
+      "colliderCount": 48,
+      "hasWater": false,
+      "triangles": {
+        "terrain": 8192,
+        "roads": 954,
+        "lod0": 1452,
+        "lod1": 606,
+        "lod2": 576
+      }
+    },
+    {
+      "key": "3_1",
+      "cx": 3,
+      "cz": 1,
+      "bounds": [
+        768.0,
+        256.0,
+        1024.0,
+        512.0
+      ],
+      "center": [
+        896.0,
+        384.0
+      ],
+      "terrainGlb": "chunks/terrain_3_1.glb",
+      "roadsGlb": "chunks/roads_3_1.glb",
+      "buildingsLod0Glb": "chunks/buildings_3_1_lod0.glb",
+      "buildingsLod1Glb": "chunks/buildings_3_1_lod1.glb",
+      "buildingsLod2Glb": "chunks/buildings_3_1_lod2.glb",
+      "collisionJson": "collision/chunk_3_1.col.json",
+      "buildingCount": 182,
+      "colliderCount": 182,
+      "hasWater": false,
+      "triangles": {
+        "terrain": 8192,
+        "roads": 2058,
+        "lod0": 6018,
+        "lod1": 2232,
+        "lod2": 2184
+      }
+    },
+    {
+      "key": "4_1",
+      "cx": 4,
+      "cz": 1,
+      "bounds": [
+        1024.0,
+        256.0,
+        1280.0,
+        512.0
+      ],
+      "center": [
+        1152.0,
+        384.0
+      ],
+      "terrainGlb": "chunks/terrain_4_1.glb",
+      "roadsGlb": "chunks/roads_4_1.glb",
+      "buildingsLod0Glb": "chunks/buildings_4_1_lod0.glb",
+      "buildingsLod1Glb": "chunks/buildings_4_1_lod1.glb",
+      "buildingsLod2Glb": "chunks/buildings_4_1_lod2.glb",
+      "collisionJson": "collision/chunk_4_1.col.json",
+      "buildingCount": 74,
+      "colliderCount": 74,
+      "hasWater": true,
+      "triangles": {
+        "terrain": 8340,
+        "roads": 2394,
+        "lod0": 2186,
+        "lod1": 906,
+        "lod2": 888
+      }
+    },
+    {
+      "key": "5_1",
+      "cx": 5,
+      "cz": 1,
+      "bounds": [
+        1280.0,
+        256.0,
+        1536.0,
+        512.0
+      ],
+      "center": [
+        1408.0,
+        384.0
+      ],
+      "terrainGlb": "chunks/terrain_5_1.glb",
+      "roadsGlb": null,
+      "buildingsLod0Glb": null,
+      "buildingsLod1Glb": null,
+      "buildingsLod2Glb": null,
+      "collisionJson": null,
+      "buildingCount": 0,
+      "colliderCount": 0,
+      "hasWater": false,
+      "triangles": {
+        "terrain": 8192,
+        "roads": 0,
+        "lod0": 0,
+        "lod1": 0,
+        "lod2": 0
+      }
+    },
+    {
+      "key": "-6_2",
+      "cx": -6,
+      "cz": 2,
+      "bounds": [
+        -1536.0,
+        512.0,
+        -1280.0,
+        768.0
+      ],
+      "center": [
+        -1408.0,
+        640.0
+      ],
+      "terrainGlb": "chunks/terrain_-6_2.glb",
+      "roadsGlb": "chunks/roads_-6_2.glb",
+      "buildingsLod0Glb": null,
+      "buildingsLod1Glb": null,
+      "buildingsLod2Glb": null,
+      "collisionJson": null,
+      "buildingCount": 0,
+      "colliderCount": 0,
+      "hasWater": true,
+      "triangles": {
+        "terrain": 8220,
+        "roads": 48,
+        "lod0": 0,
+        "lod1": 0,
+        "lod2": 0
+      }
+    },
+    {
+      "key": "-5_2",
+      "cx": -5,
+      "cz": 2,
+      "bounds": [
+        -1280.0,
+        512.0,
+        -1024.0,
+        768.0
+      ],
+      "center": [
+        -1152.0,
+        640.0
+      ],
+      "terrainGlb": "chunks/terrain_-5_2.glb",
+      "roadsGlb": "chunks/roads_-5_2.glb",
+      "buildingsLod0Glb": "chunks/buildings_-5_2_lod0.glb",
+      "buildingsLod1Glb": "chunks/buildings_-5_2_lod1.glb",
+      "buildingsLod2Glb": "chunks/buildings_-5_2_lod2.glb",
+      "collisionJson": "collision/chunk_-5_2.col.json",
+      "buildingCount": 101,
+      "colliderCount": 101,
+      "hasWater": true,
+      "triangles": {
+        "terrain": 8512,
+        "roads": 1332,
+        "lod0": 2540,
+        "lod1": 1212,
+        "lod2": 1212
+      }
+    },
+    {
+      "key": "-4_2",
+      "cx": -4,
+      "cz": 2,
+      "bounds": [
+        -1024.0,
+        512.0,
+        -768.0,
+        768.0
+      ],
+      "center": [
+        -896.0,
+        640.0
+      ],
+      "terrainGlb": "chunks/terrain_-4_2.glb",
+      "roadsGlb": "chunks/roads_-4_2.glb",
+      "buildingsLod0Glb": "chunks/buildings_-4_2_lod0.glb",
+      "buildingsLod1Glb": "chunks/buildings_-4_2_lod1.glb",
+      "buildingsLod2Glb": "chunks/buildings_-4_2_lod2.glb",
+      "collisionJson": "collision/chunk_-4_2.col.json",
+      "buildingCount": 139,
+      "colliderCount": 139,
+      "hasWater": true,
+      "triangles": {
+        "terrain": 9022,
+        "roads": 1848,
+        "lod0": 4088,
+        "lod1": 1668,
+        "lod2": 1668
+      }
+    },
+    {
+      "key": "-3_2",
+      "cx": -3,
+      "cz": 2,
+      "bounds": [
+        -768.0,
+        512.0,
+        -512.0,
+        768.0
+      ],
+      "center": [
+        -640.0,
+        640.0
+      ],
+      "terrainGlb": "chunks/terrain_-3_2.glb",
+      "roadsGlb": "chunks/roads_-3_2.glb",
+      "buildingsLod0Glb": "chunks/buildings_-3_2_lod0.glb",
+      "buildingsLod1Glb": "chunks/buildings_-3_2_lod1.glb",
+      "buildingsLod2Glb": "chunks/buildings_-3_2_lod2.glb",
+      "collisionJson": "collision/chunk_-3_2.col.json",
+      "buildingCount": 72,
+      "colliderCount": 72,
+      "hasWater": true,
+      "triangles": {
+        "terrain": 10454,
+        "roads": 1466,
+        "lod0": 2166,
+        "lod1": 942,
+        "lod2": 864
+      }
+    },
+    {
+      "key": "-2_2",
+      "cx": -2,
+      "cz": 2,
+      "bounds": [
+        -512.0,
+        512.0,
+        -256.0,
+        768.0
+      ],
+      "center": [
+        -384.0,
+        640.0
+      ],
+      "terrainGlb": "chunks/terrain_-2_2.glb",
+      "roadsGlb": "chunks/roads_-2_2.glb",
+      "buildingsLod0Glb": "chunks/buildings_-2_2_lod0.glb",
+      "buildingsLod1Glb": "chunks/buildings_-2_2_lod1.glb",
+      "buildingsLod2Glb": "chunks/buildings_-2_2_lod2.glb",
+      "collisionJson": "collision/chunk_-2_2.col.json",
+      "buildingCount": 149,
+      "colliderCount": 149,
+      "hasWater": false,
+      "triangles": {
+        "terrain": 8192,
+        "roads": 1398,
+        "lod0": 4804,
+        "lod1": 1866,
+        "lod2": 1788
+      }
+    },
+    {
+      "key": "-1_2",
+      "cx": -1,
+      "cz": 2,
+      "bounds": [
+        -256.0,
+        512.0,
+        0.0,
+        768.0
+      ],
+      "center": [
+        -128.0,
+        640.0
+      ],
+      "terrainGlb": "chunks/terrain_-1_2.glb",
+      "roadsGlb": "chunks/roads_-1_2.glb",
+      "buildingsLod0Glb": "chunks/buildings_-1_2_lod0.glb",
+      "buildingsLod1Glb": "chunks/buildings_-1_2_lod1.glb",
+      "buildingsLod2Glb": "chunks/buildings_-1_2_lod2.glb",
+      "collisionJson": "collision/chunk_-1_2.col.json",
+      "buildingCount": 230,
+      "colliderCount": 230,
+      "hasWater": false,
+      "triangles": {
+        "terrain": 8192,
+        "roads": 1716,
+        "lod0": 7303,
+        "lod1": 2925,
+        "lod2": 2760
+      }
+    },
+    {
+      "key": "0_2",
+      "cx": 0,
+      "cz": 2,
+      "bounds": [
+        0.0,
+        512.0,
+        256.0,
+        768.0
+      ],
+      "center": [
+        128.0,
+        640.0
+      ],
+      "terrainGlb": "chunks/terrain_0_2.glb",
+      "roadsGlb": "chunks/roads_0_2.glb",
+      "buildingsLod0Glb": "chunks/buildings_0_2_lod0.glb",
+      "buildingsLod1Glb": "chunks/buildings_0_2_lod1.glb",
+      "buildingsLod2Glb": "chunks/buildings_0_2_lod2.glb",
+      "collisionJson": "collision/chunk_0_2.col.json",
+      "buildingCount": 225,
+      "colliderCount": 225,
+      "hasWater": false,
+      "triangles": {
+        "terrain": 8192,
+        "roads": 2160,
+        "lod0": 6372,
+        "lod1": 2718,
+        "lod2": 2700
+      }
+    },
+    {
+      "key": "1_2",
+      "cx": 1,
+      "cz": 2,
+      "bounds": [
+        256.0,
+        512.0,
+        512.0,
+        768.0
+      ],
+      "center": [
+        384.0,
+        640.0
+      ],
+      "terrainGlb": "chunks/terrain_1_2.glb",
+      "roadsGlb": "chunks/roads_1_2.glb",
+      "buildingsLod0Glb": "chunks/buildings_1_2_lod0.glb",
+      "buildingsLod1Glb": "chunks/buildings_1_2_lod1.glb",
+      "buildingsLod2Glb": "chunks/buildings_1_2_lod2.glb",
+      "collisionJson": "collision/chunk_1_2.col.json",
+      "buildingCount": 71,
+      "colliderCount": 72,
+      "hasWater": false,
+      "triangles": {
+        "terrain": 8192,
+        "roads": 912,
+        "lod0": 1990,
+        "lod1": 858,
+        "lod2": 852
+      }
+    },
+    {
+      "key": "2_2",
+      "cx": 2,
+      "cz": 2,
+      "bounds": [
+        512.0,
+        512.0,
+        768.0,
+        768.0
+      ],
+      "center": [
+        640.0,
+        640.0
+      ],
+      "terrainGlb": "chunks/terrain_2_2.glb",
+      "roadsGlb": "chunks/roads_2_2.glb",
+      "buildingsLod0Glb": "chunks/buildings_2_2_lod0.glb",
+      "buildingsLod1Glb": "chunks/buildings_2_2_lod1.glb",
+      "buildingsLod2Glb": "chunks/buildings_2_2_lod2.glb",
+      "collisionJson": "collision/chunk_2_2.col.json",
+      "buildingCount": 3,
+      "colliderCount": 3,
+      "hasWater": true,
+      "triangles": {
+        "terrain": 8360,
+        "roads": 744,
+        "lod0": 96,
+        "lod1": 48,
+        "lod2": 36
+      }
+    },
+    {
+      "key": "3_2",
+      "cx": 3,
+      "cz": 2,
+      "bounds": [
+        768.0,
+        512.0,
+        1024.0,
+        768.0
+      ],
+      "center": [
+        896.0,
+        640.0
+      ],
+      "terrainGlb": "chunks/terrain_3_2.glb",
+      "roadsGlb": "chunks/roads_3_2.glb",
+      "buildingsLod0Glb": "chunks/buildings_3_2_lod0.glb",
+      "buildingsLod1Glb": "chunks/buildings_3_2_lod1.glb",
+      "buildingsLod2Glb": "chunks/buildings_3_2_lod2.glb",
+      "collisionJson": "collision/chunk_3_2.col.json",
+      "buildingCount": 104,
+      "colliderCount": 105,
+      "hasWater": false,
+      "triangles": {
+        "terrain": 8192,
+        "roads": 2342,
+        "lod0": 2852,
+        "lod1": 1248,
+        "lod2": 1248
+      }
+    },
+    {
+      "key": "4_2",
+      "cx": 4,
+      "cz": 2,
+      "bounds": [
+        1024.0,
+        512.0,
+        1280.0,
+        768.0
+      ],
+      "center": [
+        1152.0,
+        640.0
+      ],
+      "terrainGlb": "chunks/terrain_4_2.glb",
+      "roadsGlb": "chunks/roads_4_2.glb",
+      "buildingsLod0Glb": "chunks/buildings_4_2_lod0.glb",
+      "buildingsLod1Glb": "chunks/buildings_4_2_lod1.glb",
+      "buildingsLod2Glb": "chunks/buildings_4_2_lod2.glb",
+      "collisionJson": "collision/chunk_4_2.col.json",
+      "buildingCount": 21,
+      "colliderCount": 21,
+      "hasWater": false,
+      "triangles": {
+        "terrain": 8192,
+        "roads": 1368,
+        "lod0": 644,
+        "lod1": 252,
+        "lod2": 252
+      }
+    },
+    {
+      "key": "5_2",
+      "cx": 5,
+      "cz": 2,
+      "bounds": [
+        1280.0,
+        512.0,
+        1536.0,
+        768.0
+      ],
+      "center": [
+        1408.0,
+        640.0
+      ],
+      "terrainGlb": "chunks/terrain_5_2.glb",
+      "roadsGlb": null,
+      "buildingsLod0Glb": null,
+      "buildingsLod1Glb": null,
+      "buildingsLod2Glb": null,
+      "collisionJson": null,
+      "buildingCount": 0,
+      "colliderCount": 0,
+      "hasWater": false,
+      "triangles": {
+        "terrain": 8192,
+        "roads": 0,
+        "lod0": 0,
+        "lod1": 0,
+        "lod2": 0
+      }
+    },
+    {
+      "key": "-6_3",
+      "cx": -6,
+      "cz": 3,
+      "bounds": [
+        -1536.0,
+        768.0,
+        -1280.0,
+        1024.0
+      ],
+      "center": [
+        -1408.0,
+        896.0
+      ],
+      "terrainGlb": "chunks/terrain_-6_3.glb",
+      "roadsGlb": null,
+      "buildingsLod0Glb": null,
+      "buildingsLod1Glb": null,
+      "buildingsLod2Glb": null,
+      "collisionJson": null,
+      "buildingCount": 0,
+      "colliderCount": 0,
+      "hasWater": true,
+      "triangles": {
+        "terrain": 8198,
+        "roads": 0,
+        "lod0": 0,
+        "lod1": 0,
+        "lod2": 0
+      }
+    },
+    {
+      "key": "-5_3",
+      "cx": -5,
+      "cz": 3,
+      "bounds": [
+        -1280.0,
+        768.0,
+        -1024.0,
+        1024.0
+      ],
+      "center": [
+        -1152.0,
+        896.0
+      ],
+      "terrainGlb": "chunks/terrain_-5_3.glb",
+      "roadsGlb": "chunks/roads_-5_3.glb",
+      "buildingsLod0Glb": "chunks/buildings_-5_3_lod0.glb",
+      "buildingsLod1Glb": "chunks/buildings_-5_3_lod1.glb",
+      "buildingsLod2Glb": "chunks/buildings_-5_3_lod2.glb",
+      "collisionJson": "collision/chunk_-5_3.col.json",
+      "buildingCount": 16,
+      "colliderCount": 16,
+      "hasWater": true,
+      "triangles": {
+        "terrain": 9696,
+        "roads": 2676,
+        "lod0": 352,
+        "lod1": 192,
+        "lod2": 192
+      }
+    },
+    {
+      "key": "-4_3",
+      "cx": -4,
+      "cz": 3,
+      "bounds": [
+        -1024.0,
+        768.0,
+        -768.0,
+        1024.0
+      ],
+      "center": [
+        -896.0,
+        896.0
+      ],
+      "terrainGlb": "chunks/terrain_-4_3.glb",
+      "roadsGlb": "chunks/roads_-4_3.glb",
+      "buildingsLod0Glb": "chunks/buildings_-4_3_lod0.glb",
+      "buildingsLod1Glb": "chunks/buildings_-4_3_lod1.glb",
+      "buildingsLod2Glb": "chunks/buildings_-4_3_lod2.glb",
+      "collisionJson": "collision/chunk_-4_3.col.json",
+      "buildingCount": 33,
+      "colliderCount": 33,
+      "hasWater": true,
+      "triangles": {
+        "terrain": 10100,
+        "roads": 2832,
+        "lod0": 748,
+        "lod1": 396,
+        "lod2": 396
+      }
+    },
+    {
+      "key": "-3_3",
+      "cx": -3,
+      "cz": 3,
+      "bounds": [
+        -768.0,
+        768.0,
+        -512.0,
+        1024.0
+      ],
+      "center": [
+        -640.0,
+        896.0
+      ],
+      "terrainGlb": "chunks/terrain_-3_3.glb",
+      "roadsGlb": "chunks/roads_-3_3.glb",
+      "buildingsLod0Glb": "chunks/buildings_-3_3_lod0.glb",
+      "buildingsLod1Glb": "chunks/buildings_-3_3_lod1.glb",
+      "buildingsLod2Glb": "chunks/buildings_-3_3_lod2.glb",
+      "collisionJson": "collision/chunk_-3_3.col.json",
+      "buildingCount": 28,
+      "colliderCount": 28,
+      "hasWater": true,
+      "triangles": {
+        "terrain": 11270,
+        "roads": 1460,
+        "lod0": 876,
+        "lod1": 354,
+        "lod2": 336
+      }
+    },
+    {
+      "key": "-2_3",
+      "cx": -2,
+      "cz": 3,
+      "bounds": [
+        -512.0,
+        768.0,
+        -256.0,
+        1024.0
+      ],
+      "center": [
+        -384.0,
+        896.0
+      ],
+      "terrainGlb": "chunks/terrain_-2_3.glb",
+      "roadsGlb": "chunks/roads_-2_3.glb",
+      "buildingsLod0Glb": "chunks/buildings_-2_3_lod0.glb",
+      "buildingsLod1Glb": "chunks/buildings_-2_3_lod1.glb",
+      "buildingsLod2Glb": "chunks/buildings_-2_3_lod2.glb",
+      "collisionJson": "collision/chunk_-2_3.col.json",
+      "buildingCount": 65,
+      "colliderCount": 65,
+      "hasWater": false,
+      "triangles": {
+        "terrain": 8192,
+        "roads": 1746,
+        "lod0": 2012,
+        "lod1": 786,
+        "lod2": 780
+      }
+    },
+    {
+      "key": "-1_3",
+      "cx": -1,
+      "cz": 3,
+      "bounds": [
+        -256.0,
+        768.0,
+        0.0,
+        1024.0
+      ],
+      "center": [
+        -128.0,
+        896.0
+      ],
+      "terrainGlb": "chunks/terrain_-1_3.glb",
+      "roadsGlb": "chunks/roads_-1_3.glb",
+      "buildingsLod0Glb": "chunks/buildings_-1_3_lod0.glb",
+      "buildingsLod1Glb": "chunks/buildings_-1_3_lod1.glb",
+      "buildingsLod2Glb": "chunks/buildings_-1_3_lod2.glb",
+      "collisionJson": "collision/chunk_-1_3.col.json",
+      "buildingCount": 39,
+      "colliderCount": 39,
+      "hasWater": true,
+      "triangles": {
+        "terrain": 9348,
+        "roads": 1296,
+        "lod0": 1396,
+        "lod1": 474,
+        "lod2": 468
+      }
+    },
+    {
+      "key": "0_3",
+      "cx": 0,
+      "cz": 3,
+      "bounds": [
+        0.0,
+        768.0,
+        256.0,
+        1024.0
+      ],
+      "center": [
+        128.0,
+        896.0
+      ],
+      "terrainGlb": "chunks/terrain_0_3.glb",
+      "roadsGlb": "chunks/roads_0_3.glb",
+      "buildingsLod0Glb": "chunks/buildings_0_3_lod0.glb",
+      "buildingsLod1Glb": "chunks/buildings_0_3_lod1.glb",
+      "buildingsLod2Glb": "chunks/buildings_0_3_lod2.glb",
+      "collisionJson": "collision/chunk_0_3.col.json",
+      "buildingCount": 72,
+      "colliderCount": 72,
+      "hasWater": true,
+      "triangles": {
+        "terrain": 8910,
+        "roads": 1470,
+        "lod0": 2064,
+        "lod1": 882,
+        "lod2": 864
+      }
+    },
+    {
+      "key": "1_3",
+      "cx": 1,
+      "cz": 3,
+      "bounds": [
+        256.0,
+        768.0,
+        512.0,
+        1024.0
+      ],
+      "center": [
+        384.0,
+        896.0
+      ],
+      "terrainGlb": "chunks/terrain_1_3.glb",
+      "roadsGlb": "chunks/roads_1_3.glb",
+      "buildingsLod0Glb": "chunks/buildings_1_3_lod0.glb",
+      "buildingsLod1Glb": "chunks/buildings_1_3_lod1.glb",
+      "buildingsLod2Glb": "chunks/buildings_1_3_lod2.glb",
+      "collisionJson": "collision/chunk_1_3.col.json",
+      "buildingCount": 113,
+      "colliderCount": 113,
+      "hasWater": false,
+      "triangles": {
+        "terrain": 8192,
+        "roads": 1650,
+        "lod0": 3196,
+        "lod1": 1356,
+        "lod2": 1356
+      }
+    },
+    {
+      "key": "2_3",
+      "cx": 2,
+      "cz": 3,
+      "bounds": [
+        512.0,
+        768.0,
+        768.0,
+        1024.0
+      ],
+      "center": [
+        640.0,
+        896.0
+      ],
+      "terrainGlb": "chunks/terrain_2_3.glb",
+      "roadsGlb": "chunks/roads_2_3.glb",
+      "buildingsLod0Glb": "chunks/buildings_2_3_lod0.glb",
+      "buildingsLod1Glb": "chunks/buildings_2_3_lod1.glb",
+      "buildingsLod2Glb": "chunks/buildings_2_3_lod2.glb",
+      "collisionJson": "collision/chunk_2_3.col.json",
+      "buildingCount": 57,
+      "colliderCount": 57,
+      "hasWater": true,
+      "triangles": {
+        "terrain": 8390,
+        "roads": 2022,
+        "lod0": 1524,
+        "lod1": 684,
+        "lod2": 684
+      }
+    },
+    {
+      "key": "3_3",
+      "cx": 3,
+      "cz": 3,
+      "bounds": [
+        768.0,
+        768.0,
+        1024.0,
+        1024.0
+      ],
+      "center": [
+        896.0,
+        896.0
+      ],
+      "terrainGlb": "chunks/terrain_3_3.glb",
+      "roadsGlb": "chunks/roads_3_3.glb",
+      "buildingsLod0Glb": null,
+      "buildingsLod1Glb": null,
+      "buildingsLod2Glb": null,
+      "collisionJson": null,
+      "buildingCount": 0,
+      "colliderCount": 0,
+      "hasWater": true,
+      "triangles": {
+        "terrain": 8336,
+        "roads": 1352,
+        "lod0": 0,
+        "lod1": 0,
+        "lod2": 0
+      }
+    },
+    {
+      "key": "4_3",
+      "cx": 4,
+      "cz": 3,
+      "bounds": [
+        1024.0,
+        768.0,
+        1280.0,
+        1024.0
+      ],
+      "center": [
+        1152.0,
+        896.0
+      ],
+      "terrainGlb": "chunks/terrain_4_3.glb",
+      "roadsGlb": "chunks/roads_4_3.glb",
+      "buildingsLod0Glb": null,
+      "buildingsLod1Glb": null,
+      "buildingsLod2Glb": null,
+      "collisionJson": null,
+      "buildingCount": 0,
+      "colliderCount": 0,
+      "hasWater": false,
+      "triangles": {
+        "terrain": 8192,
+        "roads": 132,
+        "lod0": 0,
+        "lod1": 0,
+        "lod2": 0
+      }
+    },
+    {
+      "key": "5_3",
+      "cx": 5,
+      "cz": 3,
+      "bounds": [
+        1280.0,
+        768.0,
+        1536.0,
+        1024.0
+      ],
+      "center": [
+        1408.0,
+        896.0
+      ],
+      "terrainGlb": "chunks/terrain_5_3.glb",
+      "roadsGlb": null,
+      "buildingsLod0Glb": null,
+      "buildingsLod1Glb": null,
+      "buildingsLod2Glb": null,
+      "collisionJson": null,
+      "buildingCount": 0,
+      "colliderCount": 0,
+      "hasWater": false,
+      "triangles": {
+        "terrain": 8192,
+        "roads": 0,
+        "lod0": 0,
+        "lod1": 0,
+        "lod2": 0
+      }
+    },
+    {
+      "key": "-6_4",
+      "cx": -6,
+      "cz": 4,
+      "bounds": [
+        -1536.0,
+        1024.0,
+        -1280.0,
+        1280.0
+      ],
+      "center": [
+        -1408.0,
+        1152.0
+      ],
+      "terrainGlb": "chunks/terrain_-6_4.glb",
+      "roadsGlb": null,
+      "buildingsLod0Glb": null,
+      "buildingsLod1Glb": null,
+      "buildingsLod2Glb": null,
+      "collisionJson": null,
+      "buildingCount": 0,
+      "colliderCount": 0,
+      "hasWater": false,
+      "triangles": {
+        "terrain": 8192,
+        "roads": 0,
+        "lod0": 0,
+        "lod1": 0,
+        "lod2": 0
+      }
+    },
+    {
+      "key": "-5_4",
+      "cx": -5,
+      "cz": 4,
+      "bounds": [
+        -1280.0,
+        1024.0,
+        -1024.0,
+        1280.0
+      ],
+      "center": [
+        -1152.0,
+        1152.0
+      ],
+      "terrainGlb": "chunks/terrain_-5_4.glb",
+      "roadsGlb": null,
+      "buildingsLod0Glb": null,
+      "buildingsLod1Glb": null,
+      "buildingsLod2Glb": null,
+      "collisionJson": null,
+      "buildingCount": 0,
+      "colliderCount": 0,
+      "hasWater": false,
+      "triangles": {
+        "terrain": 8192,
+        "roads": 0,
+        "lod0": 0,
+        "lod1": 0,
+        "lod2": 0
+      }
+    },
+    {
+      "key": "-4_4",
+      "cx": -4,
+      "cz": 4,
+      "bounds": [
+        -1024.0,
+        1024.0,
+        -768.0,
+        1280.0
+      ],
+      "center": [
+        -896.0,
+        1152.0
+      ],
+      "terrainGlb": "chunks/terrain_-4_4.glb",
+      "roadsGlb": null,
+      "buildingsLod0Glb": null,
+      "buildingsLod1Glb": null,
+      "buildingsLod2Glb": null,
+      "collisionJson": null,
+      "buildingCount": 0,
+      "colliderCount": 0,
+      "hasWater": false,
+      "triangles": {
+        "terrain": 8192,
+        "roads": 0,
+        "lod0": 0,
+        "lod1": 0,
+        "lod2": 0
+      }
+    },
+    {
+      "key": "-3_4",
+      "cx": -3,
+      "cz": 4,
+      "bounds": [
+        -768.0,
+        1024.0,
+        -512.0,
+        1280.0
+      ],
+      "center": [
+        -640.0,
+        1152.0
+      ],
+      "terrainGlb": "chunks/terrain_-3_4.glb",
+      "roadsGlb": null,
+      "buildingsLod0Glb": null,
+      "buildingsLod1Glb": null,
+      "buildingsLod2Glb": null,
+      "collisionJson": null,
+      "buildingCount": 0,
+      "colliderCount": 0,
+      "hasWater": false,
+      "triangles": {
+        "terrain": 8192,
+        "roads": 0,
+        "lod0": 0,
+        "lod1": 0,
+        "lod2": 0
+      }
+    },
+    {
+      "key": "-2_4",
+      "cx": -2,
+      "cz": 4,
+      "bounds": [
+        -512.0,
+        1024.0,
+        -256.0,
+        1280.0
+      ],
+      "center": [
+        -384.0,
+        1152.0
+      ],
+      "terrainGlb": "chunks/terrain_-2_4.glb",
+      "roadsGlb": null,
+      "buildingsLod0Glb": null,
+      "buildingsLod1Glb": null,
+      "buildingsLod2Glb": null,
+      "collisionJson": null,
+      "buildingCount": 0,
+      "colliderCount": 0,
+      "hasWater": false,
+      "triangles": {
+        "terrain": 8192,
+        "roads": 0,
+        "lod0": 0,
+        "lod1": 0,
+        "lod2": 0
+      }
+    },
+    {
+      "key": "-1_4",
+      "cx": -1,
+      "cz": 4,
+      "bounds": [
+        -256.0,
+        1024.0,
+        0.0,
+        1280.0
+      ],
+      "center": [
+        -128.0,
+        1152.0
+      ],
+      "terrainGlb": "chunks/terrain_-1_4.glb",
+      "roadsGlb": null,
+      "buildingsLod0Glb": null,
+      "buildingsLod1Glb": null,
+      "buildingsLod2Glb": null,
+      "collisionJson": null,
+      "buildingCount": 0,
+      "colliderCount": 0,
+      "hasWater": false,
+      "triangles": {
+        "terrain": 8192,
+        "roads": 0,
+        "lod0": 0,
+        "lod1": 0,
+        "lod2": 0
+      }
+    },
+    {
+      "key": "0_4",
+      "cx": 0,
+      "cz": 4,
+      "bounds": [
+        0.0,
+        1024.0,
+        256.0,
+        1280.0
+      ],
+      "center": [
+        128.0,
+        1152.0
+      ],
+      "terrainGlb": "chunks/terrain_0_4.glb",
+      "roadsGlb": "chunks/roads_0_4.glb",
+      "buildingsLod0Glb": null,
+      "buildingsLod1Glb": null,
+      "buildingsLod2Glb": null,
+      "collisionJson": null,
+      "buildingCount": 0,
+      "colliderCount": 0,
+      "hasWater": false,
+      "triangles": {
+        "terrain": 8192,
+        "roads": 6,
+        "lod0": 0,
+        "lod1": 0,
+        "lod2": 0
+      }
+    },
+    {
+      "key": "1_4",
+      "cx": 1,
+      "cz": 4,
+      "bounds": [
+        256.0,
+        1024.0,
+        512.0,
+        1280.0
+      ],
+      "center": [
+        384.0,
+        1152.0
+      ],
+      "terrainGlb": "chunks/terrain_1_4.glb",
+      "roadsGlb": null,
+      "buildingsLod0Glb": null,
+      "buildingsLod1Glb": null,
+      "buildingsLod2Glb": null,
+      "collisionJson": null,
+      "buildingCount": 0,
+      "colliderCount": 0,
+      "hasWater": false,
+      "triangles": {
+        "terrain": 8192,
+        "roads": 0,
+        "lod0": 0,
+        "lod1": 0,
+        "lod2": 0
+      }
+    },
+    {
+      "key": "2_4",
+      "cx": 2,
+      "cz": 4,
+      "bounds": [
+        512.0,
+        1024.0,
+        768.0,
+        1280.0
+      ],
+      "center": [
+        640.0,
+        1152.0
+      ],
+      "terrainGlb": "chunks/terrain_2_4.glb",
+      "roadsGlb": null,
+      "buildingsLod0Glb": null,
+      "buildingsLod1Glb": null,
+      "buildingsLod2Glb": null,
+      "collisionJson": null,
+      "buildingCount": 0,
+      "colliderCount": 0,
+      "hasWater": false,
+      "triangles": {
+        "terrain": 8192,
+        "roads": 0,
+        "lod0": 0,
+        "lod1": 0,
+        "lod2": 0
+      }
+    },
+    {
+      "key": "3_4",
+      "cx": 3,
+      "cz": 4,
+      "bounds": [
+        768.0,
+        1024.0,
+        1024.0,
+        1280.0
+      ],
+      "center": [
+        896.0,
+        1152.0
+      ],
+      "terrainGlb": "chunks/terrain_3_4.glb",
+      "roadsGlb": null,
+      "buildingsLod0Glb": null,
+      "buildingsLod1Glb": null,
+      "buildingsLod2Glb": null,
+      "collisionJson": null,
+      "buildingCount": 0,
+      "colliderCount": 0,
+      "hasWater": false,
+      "triangles": {
+        "terrain": 8192,
+        "roads": 0,
+        "lod0": 0,
+        "lod1": 0,
+        "lod2": 0
+      }
+    },
+    {
+      "key": "4_4",
+      "cx": 4,
+      "cz": 4,
+      "bounds": [
+        1024.0,
+        1024.0,
+        1280.0,
+        1280.0
+      ],
+      "center": [
+        1152.0,
+        1152.0
+      ],
+      "terrainGlb": "chunks/terrain_4_4.glb",
+      "roadsGlb": null,
+      "buildingsLod0Glb": null,
+      "buildingsLod1Glb": null,
+      "buildingsLod2Glb": null,
+      "collisionJson": null,
+      "buildingCount": 0,
+      "colliderCount": 0,
+      "hasWater": false,
+      "triangles": {
+        "terrain": 8192,
+        "roads": 0,
+        "lod0": 0,
+        "lod1": 0,
+        "lod2": 0
+      }
+    },
+    {
+      "key": "5_4",
+      "cx": 5,
+      "cz": 4,
+      "bounds": [
+        1280.0,
+        1024.0,
+        1536.0,
+        1280.0
+      ],
+      "center": [
+        1408.0,
+        1152.0
+      ],
+      "terrainGlb": "chunks/terrain_5_4.glb",
+      "roadsGlb": null,
+      "buildingsLod0Glb": null,
+      "buildingsLod1Glb": null,
+      "buildingsLod2Glb": null,
+      "collisionJson": null,
+      "buildingCount": 0,
+      "colliderCount": 0,
+      "hasWater": false,
+      "triangles": {
+        "terrain": 8192,
+        "roads": 0,
+        "lod0": 0,
+        "lod1": 0,
+        "lod2": 0
+      }
+    }
+  ]
+}
