@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import {
   SettingsSchema,
+  type BagoActivityMode,
   type DamageIndicator,
   type FactionId,
   type GameModeId,
@@ -67,13 +68,15 @@ import {
   sampleOpenWorldWalkableHeight,
 } from './world/OpenWorldHeightfield';
 import { buildOpenWorldMapDefinition } from './world/OpenWorldMapBuilder';
+import { BagoOperationsManager } from './world/BagoOperationsManager';
 import { CityLifeSystem } from './world/CityLifeSystem';
 import { EnvironmentManager } from './world/EnvironmentManager';
 import { RegionManager } from './world/RegionManager';
 import { MissionLocationManager } from './world/MissionLocationManager';
 import { worldUiController } from './world/WorldUIController';
 import { SquadManager } from './mission/SquadManager';
-import { PassengerSystem } from './vehicle/PassengerSystem';
+import { SquadNavigation } from './mission/SquadNavigation';
+import { PassengerSystem, type PassengerAgent } from './vehicle/PassengerSystem';
 import { getDefaultVehicleForFaction, getVehicleDescriptor } from './vehicle/VehicleConfig';
 import {
   evaluateVehicleCoverForTarget,
@@ -145,7 +148,10 @@ export class GameEngine {
   public missionLocationManager: MissionLocationManager | null = null;
   public openWorldSquad: SquadManager | null = null;
   public readonly passengerSystem = new PassengerSystem();
+  private readonly fallbackSquadNav = new SquadNavigation();
+  public readonly bagoOps = new BagoOperationsManager();
   public readonly cityLife = new CityLifeSystem();
+  private selectedBagoActivity: BagoActivityMode = 'FREE_ROAM';
   public vehicleManager!: VehicleManager;
   public netClient!: MultiplayerClient;
   public colyseusMp!: ColyseusMultiplayerManager;
@@ -542,6 +548,7 @@ export class GameEngine {
 
       activeScene.add(this.entitiesRoot);
       this.aiSystem = new EnemyAISystem(this.assets, this.entitiesRoot);
+      this.aiSystem.setPassengerSystem(this.passengerSystem);
       this.missionManager = new MissionManager(
         this.assets,
         this.entitiesRoot,
@@ -1423,14 +1430,14 @@ export class GameEngine {
           this.colyseusMp.sendZombieSquadOrder('CYCLE');
         } else if (this.activeMode === 'CAMPAIGN_MISSION') {
           this.missionManager?.issueSquadCommand('FOLLOW', this.player.feetPos);
-        } else if (this.activeMode === 'OPEN_WORLD') {
+        } else if (this.activeMode === 'OPEN_WORLD' || this.activeMode === 'BAGO_OPEN_WORLD') {
           this.openWorldSquad?.issueCommand('FOLLOW', this.player.feetPos);
         }
         break;
       case 'KeyH':
         if (this.activeMode === 'CAMPAIGN_MISSION') {
           this.missionManager?.issueSquadCommand('HOLD', this.player.feetPos);
-        } else if (this.activeMode === 'OPEN_WORLD') {
+        } else if (this.activeMode === 'OPEN_WORLD' || this.activeMode === 'BAGO_OPEN_WORLD') {
           this.openWorldSquad?.issueCommand('HOLD', this.player.feetPos);
         } else if (!e.repeat) {
           this.triggerSelfHeal();
@@ -1441,31 +1448,13 @@ export class GameEngine {
           this.colyseusMp.sendZombieSquadOrder('DEFEND_HOLDOUT');
         } else if (this.activeMode === 'CAMPAIGN_MISSION') {
           this.missionManager?.issueSquadCommand('REGROUP', this.player.feetPos);
-        } else if (this.activeMode === 'OPEN_WORLD') {
+        } else if (this.activeMode === 'OPEN_WORLD' || this.activeMode === 'BAGO_OPEN_WORLD') {
           this.openWorldSquad?.issueCommand('REGROUP', this.player.feetPos);
         }
         break;
       case 'KeyT':
         if (!e.repeat && this.vehicleManager) {
-          const activeSquad =
-            this.activeMode === 'CAMPAIGN_MISSION'
-              ? this.missionManager?.squad
-              : this.openWorldSquad;
-          const convoyVehs = this.vehicleManager.getConvoyVehicles();
-          if (activeSquad && convoyVehs.length > 0) {
-            if (this.passengerSystem.hasAnyConvoyPassengers(convoyVehs)) {
-              this.vehicleManager.setConvoyFollowEnabled(false);
-              this.passengerSystem.orderDisembarkConvoy(
-                convoyVehs,
-                activeSquad.members,
-                (x, z) => this.sampleActiveWalkableHeight(x, z)
-              );
-            } else {
-              this.vehicleManager.setConvoyFollowEnabled(true);
-              this.passengerSystem.orderBoardConvoy(convoyVehs, activeSquad.members);
-            }
-            this.emitSnapshot();
-          }
+          this.toggleSquadVehicleBoarding();
         }
         break;
       case 'KeyX':
@@ -2319,6 +2308,253 @@ export class GameEngine {
     this.startOpenWorldMission(activeId, diff);
   }
 
+  public setSelectedBagoActivity(activity: BagoActivityMode): void {
+    this.selectedBagoActivity = activity;
+    if (this.activeMode === 'BAGO_OPEN_WORLD') {
+      this.bagoOps.setActivityMode(activity);
+    }
+    this.emitSnapshot();
+  }
+
+  public getSelectedBagoActivity(): BagoActivityMode {
+    return this.selectedBagoActivity;
+  }
+
+  public setBagoCustomWaypoint(
+    x: number,
+    z: number,
+    labelEn?: string,
+    labelMm?: string
+  ): void {
+    this.bagoOps.setCustomWaypoint(x, z, labelEn, labelMm);
+    this.audio.play2D('weapon_switch', 0.45, 0.03);
+    this.emitSnapshot();
+  }
+
+  public clearBagoCustomWaypoint(): void {
+    this.bagoOps.clearCustomWaypoint();
+    this.emitSnapshot();
+  }
+
+  public issueBagoSquadCommand(command: 'FOLLOW' | 'HOLD' | 'REGROUP'): void {
+    if (this.activeMode === 'CAMPAIGN_MISSION') {
+      this.missionManager?.issueSquadCommand(command, this.player.feetPos);
+    } else if (this.activeMode === 'OPEN_WORLD' || this.activeMode === 'BAGO_OPEN_WORLD') {
+      this.openWorldSquad?.issueCommand(command, this.player.feetPos);
+    }
+    this.emitSnapshot();
+  }
+
+  private getActivePassengerRoster(): {
+    readonly members: ReadonlyArray<PassengerAgent>;
+    readonly nav: SquadNavigation;
+  } {
+    if (this.activeMode === 'CAMPAIGN_MISSION' && this.missionManager) {
+      return {
+        members: this.missionManager.squad.members,
+        nav: this.missionManager.squad.navigation,
+      };
+    }
+    if (
+      (this.activeMode === 'OPEN_WORLD' || this.activeMode === 'BAGO_OPEN_WORLD') &&
+      this.openWorldSquad
+    ) {
+      return {
+        members: this.openWorldSquad.members,
+        nav: this.openWorldSquad.navigation,
+      };
+    }
+    return {
+      members: this.aiSystem ? this.aiSystem.getAlliedPassengerAgents() : [],
+      nav: this.openWorldSquad?.navigation ?? this.fallbackSquadNav,
+    };
+  }
+
+  /**
+   * Loads or unloads allied teammates into the player's current (or nearest) Truck / Car
+   * and companion convoy vehicles. Works across Bago Open-World, Patrol, Recon, and War modes.
+   */
+  public toggleSquadVehicleBoarding(): void {
+    if (!this.vehicleManager) return;
+    const roster = this.getActivePassengerRoster();
+    if (roster.members.length === 0) return;
+
+    const mountedVeh = this.vehicleManager.getPlayerVehicle();
+    const nearbyVeh =
+      mountedVeh ?? this.vehicleManager.findNearestInteractable(this.player.feetPos, 8.5)?.vehicle ?? null;
+    const convoyVehs = this.vehicleManager.getConvoyVehicles();
+    const targetVehs = nearbyVeh
+      ? [nearbyVeh, ...convoyVehs.filter((v) => v.id !== nearbyVeh.id && !v.destroyed)]
+      : convoyVehs;
+
+    if (targetVehs.length === 0) return;
+
+    if (this.passengerSystem.hasAnyConvoyPassengers(targetVehs)) {
+      this.vehicleManager.setConvoyFollowEnabled(false);
+      this.passengerSystem.orderDisembarkConvoy(
+        targetVehs,
+        roster.members,
+        (x, z) => this.sampleActiveWalkableHeight(x, z)
+      );
+      this.scoreNotification = {
+        text: 'SQUAD DISEMBARKING VEHICLES',
+        bonus: 'တပ်ဖွဲ့ဝင်များ ကားပေါ်မှ ဆင်းနေသည်',
+        timestamp: performance.now(),
+      };
+    } else {
+      this.vehicleManager.setConvoyFollowEnabled(true);
+      let loaded = 0;
+      if (nearbyVeh) {
+        loaded += this.passengerSystem.orderBoardVehicle(nearbyVeh, roster.members, false);
+        const escorts = targetVehs.filter(
+          (v) => v.id !== nearbyVeh.id && v.convoyRole === 'AI_ESCORT'
+        );
+        if (escorts.length > 0) {
+          loaded += this.passengerSystem.orderBoardConvoy(escorts, roster.members);
+        }
+      } else {
+        loaded += this.passengerSystem.orderBoardConvoy(targetVehs, roster.members);
+      }
+      if (loaded > 0) {
+        this.scoreNotification = {
+          text: `${loaded} TEAMMATES BOARDING TRUCK / CAR`,
+          bonus: `တပ်ဖွဲ့ဝင် (${loaded}) ဦး ကားပေါ်တက်နေသည်`,
+          timestamp: performance.now(),
+        };
+      }
+    }
+    this.emitSnapshot();
+  }
+
+  private spawnBagoEastMotorPool(playerFaction: FactionId): void {
+    if (!this.vehicleManager) return;
+    const yB = (x: number, z: number): number => sampleMapWalkableHeight('bago_east', x, z) + 0.15;
+    const isMm = playerFaction === 'TATMADAW';
+
+    // Myanmar Army Compound Motor Pool: 2x 6x6 Troop Carrier Trucks (8 seats each) + 2x Ford Raptor 4x4 Cars (6 seats each)
+    this.vehicleManager.spawnVehicle({
+      id: 'bago_mm_truck_1',
+      typeId: 'military_truck',
+      faction: 'TATMADAW',
+      hasCanopy: true,
+      convoyRole: isMm ? 'PLAYER_LEAD' : 'AI_ESCORT',
+      convoyOrderIndex: isMm ? 0 : 10,
+      pos: [-232, yB(-232, -256), -256],
+      yaw: Math.PI,
+    });
+    this.vehicleManager.spawnVehicle({
+      id: 'bago_mm_truck_2',
+      typeId: 'military_truck',
+      faction: 'TATMADAW',
+      hasCanopy: true,
+      convoyRole: isMm ? 'AI_ESCORT' : 'AI_ESCORT',
+      convoyOrderIndex: isMm ? 1 : 11,
+      pos: [-218, yB(-218, -256), -256],
+      yaw: Math.PI,
+    });
+    this.vehicleManager.spawnVehicle({
+      id: 'bago_mm_raptor_1',
+      typeId: 'ford_raptor',
+      faction: 'TATMADAW',
+      convoyRole: isMm ? 'AI_ESCORT' : 'AI_ESCORT',
+      convoyOrderIndex: isMm ? 2 : 12,
+      pos: [-238, yB(-238, -236), -236],
+      yaw: Math.PI,
+    });
+    this.vehicleManager.spawnVehicle({
+      id: 'bago_mm_raptor_2',
+      typeId: 'ford_raptor',
+      faction: 'TATMADAW',
+      convoyRole: isMm ? 'AI_ESCORT' : 'AI_ESCORT',
+      convoyOrderIndex: isMm ? 3 : 13,
+      pos: [-224, yB(-224, -236), -236],
+      yaw: Math.PI,
+    });
+
+    // EAO Forward Outpost Motor Pool: 1x 6x6 Troop Carrier Truck (8 seats) + 2x Ford Raptor 4x4 Cars (6 seats each)
+    this.vehicleManager.spawnVehicle({
+      id: 'bago_eao_raptor_1',
+      typeId: 'ford_raptor',
+      faction: 'EAO',
+      convoyRole: !isMm ? 'PLAYER_LEAD' : 'AI_ESCORT',
+      convoyOrderIndex: !isMm ? 0 : 14,
+      pos: [-94, yB(-94, 4), 4],
+      yaw: 0.45,
+    });
+    this.vehicleManager.spawnVehicle({
+      id: 'bago_eao_truck_1',
+      typeId: 'military_truck',
+      faction: 'EAO',
+      hasCanopy: false,
+      convoyRole: !isMm ? 'AI_ESCORT' : 'AI_ESCORT',
+      convoyOrderIndex: !isMm ? 1 : 15,
+      pos: [-66, yB(-66, 8), 8],
+      yaw: 0.45,
+    });
+    this.vehicleManager.spawnVehicle({
+      id: 'bago_eao_raptor_2',
+      typeId: 'ford_raptor',
+      faction: 'EAO',
+      convoyRole: !isMm ? 'AI_ESCORT' : 'AI_ESCORT',
+      convoyOrderIndex: !isMm ? 2 : 16,
+      pos: [-88, yB(-88, -8), -8],
+      yaw: 0.45,
+    });
+  }
+
+  public startBagoOpenWorld(activity: BagoActivityMode = this.selectedBagoActivity): void {
+    this.selectedBagoActivity = activity;
+    if (!this.initialized) {
+      this.pendingSoloLaunch = { mode: 'BAGO_OPEN_WORLD', arenaMapId: 'bago_east' };
+      return;
+    }
+    this.ensureTerrainMode(false, 'bago_east');
+    this.missionManager?.clearRuntimeEntities();
+    this.netClient?.disconnect();
+    this.isMultiplayer = false;
+    this.isPrivateColyseusMp = false;
+    void this.colyseusMp?.disconnect(true);
+    this.activeMode = 'BAGO_OPEN_WORLD';
+    this.resetCommonMatchState();
+
+    this.viewModel.setFaction(this.playerFaction);
+    const factionSpawns = this.mapDef.spawns.filter((s) => s.team === this.playerFaction);
+    const sp = factionSpawns[0] ?? this.mapDef.spawns[0];
+    this.player.resetAt(sp.pos, this.physics);
+    this.fpCamera.yaw = sp.yaw;
+    this.fpCamera.pitch = 0;
+    this.scoreLimit = 999;
+    this.matchTimerSec = 9999;
+
+    // Spawn 11 controllable allied teammates beside the player (12-soldier squad total!)
+    // They follow on foot ([G/H/J]) AND board/ride in Trucks (8 seats) & Cars (6 seats) via [E] / [T]!
+    this.openWorldSquad?.spawnSquad(
+      11,
+      this.playerFaction,
+      { x: sp.pos[0], z: sp.pos[2], yaw: sp.yaw },
+      (x, z) => sampleMapWalkableHeight('bago_east', x, z)
+    );
+
+    // Spawn localized rival garrison guards in passive roam mode (only engage if base is intruded or shots fired!)
+    this.aiSystem.configureRespawn(true, 12.0);
+    this.aiSystem.setPassiveRoamMode(true);
+    this.aiSystem.spawnTeamSquads(this.playerFaction, 0, 6, this.mapDef);
+
+    // Stage full Eastern Bago Truck & Car motor pool for squad transport & patrol
+    this.spawnBagoEastMotorPool(this.playerFaction);
+
+    // Start Bago Open-World / Patrol / Recon Operations Manager
+    this.bagoOps.start(activity, this.playerFaction, sp.pos[0], sp.pos[2]);
+
+    this.configureObjectiveVisuals('BAGO_OPEN_WORLD');
+    this.screenState = 'IN_GAME';
+    this.viewModel.rig.visible = true;
+    void this.audio.unlockAndInit();
+    this.audio.missionAudio.onMissionGameplayStart(this.playerFaction);
+    this.requestPointerLock();
+    this.emitSnapshot();
+  }
+
   public startSoloMatch(mode: GameModeId, arenaMapId?: MultiplayerMapId): void {
     if (mode === 'CAMPAIGN_MISSION') {
       this.startCampaignMission(
@@ -2331,6 +2567,10 @@ export class GameEngine {
       const wm = worldUiController.worldManager;
       const targetId = wm.plannerMode === 'CUSTOM' ? 'ow_custom_battle' : wm.selectedMissionId;
       this.startOpenWorldMission(targetId, wm.getMissionById(targetId).recommendedDifficulty);
+      return;
+    }
+    if (mode === 'BAGO_OPEN_WORLD') {
+      this.startBagoOpenWorld(this.selectedBagoActivity);
       return;
     }
     const targetArena: MultiplayerMapId =
@@ -2413,30 +2653,9 @@ export class GameEngine {
       this.spawnAutonomousCombatDrones(false);
     }
 
-    // Stage drivable military vehicles inside Eastern Bago's Tatmadaw Compound Motor Pool & EAO Outpost
+    // Stage drivable military Trucks (8 seats) & Ford Raptor Cars (6 seats) inside Eastern Bago bases
     if (this.activeArenaMapId === 'bago_east' && mode !== 'PRACTICE_RANGE' && this.vehicleManager) {
-      const yB = (x: number, z: number): number => sampleMapWalkableHeight('bago_east', x, z) + 0.15;
-      this.vehicleManager.spawnVehicle({
-        id: 'bago_mm_truck_1',
-        typeId: 'military_truck',
-        faction: 'TATMADAW',
-        pos: [-232, yB(-232, -256), -256],
-        yaw: Math.PI,
-      });
-      this.vehicleManager.spawnVehicle({
-        id: 'bago_mm_raptor_1',
-        typeId: 'ford_raptor',
-        faction: 'TATMADAW',
-        pos: [-238, yB(-238, -236), -236],
-        yaw: Math.PI,
-      });
-      this.vehicleManager.spawnVehicle({
-        id: 'bago_eao_raptor_1',
-        typeId: 'ford_raptor',
-        faction: 'EAO',
-        pos: [-94, yB(-94, 4), 4],
-        yaw: 0.45,
-      });
+      this.spawnBagoEastMotorPool(this.playerFaction);
     }
 
     this.configureObjectiveVisuals(mode);
@@ -2514,6 +2733,8 @@ export class GameEngine {
     this.vehicleCoverHudTimer = 0;
     this.passiveCoverProbeTimer = 0;
     this.passengerSystem.clear();
+    this.bagoOps.reset();
+    this.aiSystem?.setPassiveRoamMode(false);
     this.missionLocationManager?.clearRuntime();
     this.openWorldSquad?.clearSquad();
     this.vehicleManager?.clearAll();
@@ -2641,6 +2862,8 @@ export class GameEngine {
     this.vehicleCoverHudTimer = 0;
     this.passiveCoverProbeTimer = 0;
     this.passengerSystem.clear();
+    this.bagoOps.reset();
+    this.aiSystem?.setPassiveRoamMode(false);
     this.missionLocationManager?.clearRuntime();
     this.openWorldSquad?.clearSquad();
     this.vehicleManager?.clearAll();
@@ -2750,7 +2973,9 @@ export class GameEngine {
       } else if (
         !this.isMultiplayer &&
         this.activeMode !== 'PRACTICE_RANGE' &&
-        this.activeMode !== 'TDM'
+        this.activeMode !== 'TDM' &&
+        this.activeMode !== 'OPEN_WORLD' &&
+        this.activeMode !== 'BAGO_OPEN_WORLD'
       ) {
         // Strict Permadeath in Solo Skirmish / Domination: fallen soldiers do NOT revive!
         if (this.screenState === 'IN_GAME') {
@@ -2783,8 +3008,7 @@ export class GameEngine {
     }
 
     // Consume edge-triggered [E] vehicle mount / dismount interaction & auto-coordinate squad boarding
-    const activeSquad =
-      this.activeMode === 'CAMPAIGN_MISSION' ? this.missionManager?.squad : this.openWorldSquad;
+    const passengerRoster = this.getActivePassengerRoster();
     const interactTriggered = this.interactJustPressed;
     this.interactJustPressed = false;
     if (this.isPrivateColyseusMp && activePlay && this.health > 0 && !this.isDroneFpActive) {
@@ -2815,10 +3039,14 @@ export class GameEngine {
           this.fpCamera.setOrientation(exit.exitYaw, 0);
           this.viewModel.rig.visible = true;
           this.vehicleManager.setConvoyFollowEnabled(false);
-          if (activeSquad) {
+          if (passengerRoster.members.length > 0) {
+            const targetVehs = [
+              mountedNow,
+              ...this.vehicleManager.getConvoyVehicles().filter((v) => v.id !== mountedNow.id),
+            ];
             this.passengerSystem.orderDisembarkConvoy(
-              this.vehicleManager.getConvoyVehicles(),
-              activeSquad.members,
+              targetVehs,
+              passengerRoster.members,
               (x, z) => this.sampleActiveWalkableHeight(x, z)
             );
           }
@@ -2832,11 +3060,22 @@ export class GameEngine {
           this.player.input.fireHeld = false;
           this.player.input.adsHeld = false;
           this.vehicleManager.setConvoyFollowEnabled(true);
-          if (activeSquad) {
-            this.passengerSystem.orderBoardConvoy(
-              this.vehicleManager.getConvoyVehicles(),
-              activeSquad.members
-            );
+          if (passengerRoster.members.length > 0) {
+            // Fill the player's own Truck (up to 7 teammates) or Car (up to 5 teammates) first!
+            this.passengerSystem.orderBoardVehicle(near.vehicle, passengerRoster.members, false);
+            // Overflow remaining squadmates into same-faction escort convoy vehicles if present
+            const escorts = this.vehicleManager
+              .getConvoyVehicles()
+              .filter(
+                (v) =>
+                  v.id !== near.vehicle.id &&
+                  !v.destroyed &&
+                  v.convoyRole === 'AI_ESCORT' &&
+                  (v.faction === 'SHARED' || v.faction === this.playerFaction)
+              );
+            if (escorts.length > 0 && (this.activeMode === 'OPEN_WORLD' || this.activeMode === 'BAGO_OPEN_WORLD' || this.activeMode === 'CAMPAIGN_MISSION')) {
+              this.passengerSystem.orderBoardConvoy(escorts, passengerRoster.members);
+            }
           }
           this.emitSnapshot();
         }
@@ -2956,10 +3195,10 @@ export class GameEngine {
             1.4
           );
           this.audio.play3D('explosion', destroyedVehicle.physics.pos, 1.4, 9.0, 130.0, 0.04);
-          if (activeSquad) {
+          if (passengerRoster.members.length > 0) {
             this.passengerSystem.ejectAllOnDestroyed(
               destroyedVehicle,
-              activeSquad.members,
+              passengerRoster.members,
               (x, z) => this.sampleActiveWalkableHeight(x, z)
             );
           }
@@ -2976,20 +3215,20 @@ export class GameEngine {
       );
 
       // Step AI Squad Vehicle Boarding, Seated Synchronization & Safe Disembarking
-      if (activePlay && activeSquad) {
+      if (activePlay && passengerRoster.members.length > 0) {
         this.passengerSystem.step(
           dt,
-          activeSquad.members,
+          passengerRoster.members,
           this.vehicleManager,
           (x, z) => this.sampleActiveWalkableHeight(x, z),
           this.mapDef,
-          activeSquad.navigation
+          passengerRoster.nav
         );
       }
 
       if (
         activePlay &&
-        this.activeMode === 'OPEN_WORLD' &&
+        (this.activeMode === 'OPEN_WORLD' || this.activeMode === 'BAGO_OPEN_WORLD') &&
         this.openWorldSquad &&
         !this.missionLocationManager?.activeMission
       ) {
@@ -3004,12 +3243,18 @@ export class GameEngine {
           this.mapRenderer,
           () => {},
           undefined,
-          {
-            sampleWalkableHeight: sampleOpenWorldWalkableHeight,
-            sampleRiverCenterX: sampleOpenWorldRiverCenterX,
-            bridges: OPEN_WORLD_BRIDGES,
-            mapDef: this.mapDef,
-          }
+          this.activeMode === 'BAGO_OPEN_WORLD'
+            ? {
+                sampleWalkableHeight: (x: number, z: number) =>
+                  sampleMapWalkableHeight('bago_east', x, z),
+                mapDef: this.mapDef,
+              }
+            : {
+                sampleWalkableHeight: sampleOpenWorldWalkableHeight,
+                sampleRiverCenterX: sampleOpenWorldRiverCenterX,
+                bridges: OPEN_WORLD_BRIDGES,
+                mapDef: this.mapDef,
+              }
         );
       }
 
@@ -3354,6 +3599,8 @@ export class GameEngine {
 
     if (this.activeMode === 'PRACTICE_RANGE') {
       this.rangeShotsFired += 1;
+    } else if (this.activeMode === 'BAGO_OPEN_WORLD') {
+      this.aiSystem?.notifyPlayerWeaponFiredInRoam();
     } else if (this.activeMode === 'CAMPAIGN_MISSION') {
       this.missionManager?.notifyPlayerWeaponFired(
         this.player.feetPos,
@@ -4939,7 +5186,37 @@ export class GameEngine {
       return;
     }
 
-    this.matchTimerSec = Math.max(0, this.matchTimerSec - dt);
+    if (this.activeMode !== 'BAGO_OPEN_WORLD') {
+      this.matchTimerSec = Math.max(0, this.matchTimerSec - dt);
+    }
+
+    if (this.activeMode === 'BAGO_OPEN_WORLD') {
+      const obsX = this.isDroneFpActive ? this.droneFpPos.x : this.player.feetPos.x;
+      const obsZ = this.isDroneFpActive ? this.droneFpPos.z : this.player.feetPos.z;
+      const seatedCount = this.passengerSystem.getTotalActivePassengerCount();
+      const totalSquad = this.openWorldSquad?.members.filter((m) => m.alive).length ?? 0;
+      const opsRes = this.bagoOps.update({
+        dt,
+        playerX: this.player.feetPos.x,
+        playerZ: this.player.feetPos.z,
+        observerX: obsX,
+        observerZ: obsZ,
+        isAdsOrOptic: (this.viewModel?.adsBlend ?? 0) > 0.5 || this.tankOpticZoomHeld,
+        isDroneActive: this.isDroneFpActive,
+        hostilesAlerted: this.aiSystem.isHostileAlerted(),
+        squadCommand: this.openWorldSquad?.activeCommand ?? 'FOLLOW',
+        squadSeatedCount: seatedCount,
+        squadTotalCount: totalSquad,
+      });
+      if (opsRes.newlyCompletedLabel) {
+        this.audio.play2D('reload_mag_in', 0.85, 0.04);
+        this.scoreNotification = {
+          text: opsRes.newlyCompletedLabel.en,
+          bonus: opsRes.newlyCompletedLabel.mm,
+          timestamp: performance.now(),
+        };
+      }
+    }
 
     this.aiSystem.update(
       dt,
@@ -5056,6 +5333,7 @@ export class GameEngine {
     if (
       this.activeMode !== 'PRACTICE_RANGE' &&
       this.activeMode !== 'OPEN_WORLD' &&
+      this.activeMode !== 'BAGO_OPEN_WORLD' &&
       this.activeMode !== 'TDM' &&
       platoonCounts.enemiesTotal > 0 &&
       platoonCounts.enemiesAlive === 0
@@ -5077,6 +5355,7 @@ export class GameEngine {
     if (
       this.activeMode !== 'PRACTICE_RANGE' &&
       this.activeMode !== 'OPEN_WORLD' &&
+      this.activeMode !== 'BAGO_OPEN_WORLD' &&
       (this.tatmadawScore >= this.scoreLimit ||
         this.eaoScore >= this.scoreLimit ||
         this.matchTimerSec <= 0)
@@ -5665,8 +5944,9 @@ export class GameEngine {
                 captureProgress: z.progress,
               }));
 
+    const isBagoOpenWorld = this.activeMode === 'BAGO_OPEN_WORLD';
     const isOpenWorldSquad =
-      this.activeMode === 'OPEN_WORLD' && this.openWorldSquad !== null;
+      (this.activeMode === 'OPEN_WORLD' || isBagoOpenWorld) && this.openWorldSquad !== null;
 
     const minimapEntities = this.isPrivateColyseusMp
       ? this.colyseusMp?.getMinimapEntities() ?? []
@@ -5676,9 +5956,25 @@ export class GameEngine {
           ? this.missionManager!.getMinimapEntities()
           : isOpenWorldMission
             ? this.missionLocationManager!.getMinimapEntities(this.openWorldSquad)
-            : isOpenWorldSquad
-              ? this.openWorldSquad!.getMinimapEntities()
-              : this.aiSystem?.getMinimapEntities() ?? [];
+            : isBagoOpenWorld
+              ? [
+                  ...(this.openWorldSquad?.getMinimapEntities() ?? []),
+                  ...(this.aiSystem?.getMinimapEntities() ?? []),
+                  ...(this.vehicleManager?.vehicles
+                    .filter((v) => !v.destroyed)
+                    .map((v) => ({
+                      id: v.id,
+                      x: v.physics.pos.x,
+                      z: v.physics.pos.z,
+                      yaw: v.physics.yaw,
+                      type: 'VEHICLE' as const,
+                      label: v.displayName,
+                    })) ?? []),
+                  ...this.bagoOps.getMinimapEntities(),
+                ]
+              : isOpenWorldSquad
+                ? this.openWorldSquad!.getMinimapEntities()
+                : this.aiSystem?.getMinimapEntities() ?? [];
 
     const squadCounts = isCampaign
       ? (() => {
@@ -5702,19 +5998,35 @@ export class GameEngine {
               enemiesTotal: enm.total,
             };
           })()
-        : isOpenWorldSquad
-        ? (() => {
-            const surv = this.openWorldSquad!.getSurvivalRatio();
-            return {
-              alliesAlive: surv.alive,
-              alliesTotal: surv.total,
-              enemiesAlive: 0,
-              enemiesTotal: 0,
-            };
-          })()
-        : this.aiSystem
-          ? this.aiSystem.getSquadAliveCounts()
-          : { alliesAlive: 0, alliesTotal: 0, enemiesAlive: 0, enemiesTotal: 0 };
+        : isBagoOpenWorld
+          ? (() => {
+              const surv = this.openWorldSquad?.getSurvivalRatio() ?? { alive: 0, total: 0 };
+              const aiC = this.aiSystem?.getSquadAliveCounts() ?? {
+                alliesAlive: 0,
+                alliesTotal: 0,
+                enemiesAlive: 0,
+                enemiesTotal: 0,
+              };
+              return {
+                alliesAlive: surv.alive,
+                alliesTotal: surv.total,
+                enemiesAlive: aiC.enemiesAlive,
+                enemiesTotal: aiC.enemiesTotal,
+              };
+            })()
+          : isOpenWorldSquad
+            ? (() => {
+                const surv = this.openWorldSquad!.getSurvivalRatio();
+                return {
+                  alliesAlive: surv.alive,
+                  alliesTotal: surv.total,
+                  enemiesAlive: 0,
+                  enemiesTotal: 0,
+                };
+              })()
+            : this.aiSystem
+              ? this.aiSystem.getSquadAliveCounts()
+              : { alliesAlive: 0, alliesTotal: 0, enemiesAlive: 0, enemiesTotal: 0 };
 
     const scoreboard: ScoreboardRow[] =
       this.isPrivateColyseusMp && this.colyseusMp
@@ -5767,16 +6079,18 @@ export class GameEngine {
               this.player.feetPos.x,
               this.player.feetPos.z
             )
-          : isOpenWorldMission
-            ? this.missionLocationManager!.getNavigationState(
-                this.player.feetPos.x,
-                this.player.feetPos.z,
-                Boolean(this.vehicleManager?.getPlayerVehicle()),
-                worldUiController.worldManager.journeyStage
-              )
-            : this.isPrivateColyseusMp
-              ? this.buildMultiplayerNavigationState()
-              : this.buildSoloNavigationState(objectives);
+          : isBagoOpenWorld
+            ? this.bagoOps.buildNavigationState(this.player.feetPos.x, this.player.feetPos.z)
+            : isOpenWorldMission
+              ? this.missionLocationManager!.getNavigationState(
+                  this.player.feetPos.x,
+                  this.player.feetPos.z,
+                  Boolean(this.vehicleManager?.getPlayerVehicle()),
+                  worldUiController.worldManager.journeyStage
+                )
+              : this.isPrivateColyseusMp
+                ? this.buildMultiplayerNavigationState()
+                : this.buildSoloNavigationState(objectives);
 
     return {
       isEngineReady: this.initialized,
@@ -5907,10 +6221,10 @@ export class GameEngine {
         const veh = near.vehicle;
         const occ = veh.seats.filter((s) => s.occupantId !== null).length;
         if (!veh.seats[0]?.occupantId) {
-          return `[E] DRIVE ${veh.displayName}`;
+          return `[E] DRIVE ${veh.displayName} (${veh.seats.length} SEATS) • [T] LOAD SQUAD`;
         }
         if (occ < veh.seats.length) {
-          return `[E] RIDE ${veh.displayName} (${occ}/${veh.seats.length})`;
+          return `[E] RIDE ${veh.displayName} (${occ}/${veh.seats.length}) • [T] LOAD SQUAD`;
         }
         return `${veh.displayName} FULL`;
       })(),
@@ -5924,6 +6238,7 @@ export class GameEngine {
         this.isPrivateColyseusMp && this.colyseusMp
           ? this.colyseusMp.getZombieHudState(this.player.feetPos.x, this.player.feetPos.z)
           : null,
+      bagoOps: isBagoOpenWorld ? this.bagoOps.getHudState() : null,
     };
   }
 }

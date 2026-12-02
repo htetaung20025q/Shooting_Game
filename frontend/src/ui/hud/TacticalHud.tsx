@@ -279,6 +279,130 @@ export const TacticalHud: React.FC = () => {
             onOpenFullMap={() => gameEngineSingleton.setTacticalMapOpen(true)}
           />
 
+          {/* CLIPPED EASTERN BAGO OPEN-WORLD / PATROL / RECON TAB ([O] to expand/collapse) */}
+          {!mHud && hud.bagoOps?.active && (
+            <div className="flex flex-col items-start">
+              <button
+                type="button"
+                onClick={() => setMissionOpen((v) => !v)}
+                className="pointer-events-auto bg-bg-primary/70 hover:bg-bg-primary/90 backdrop-blur-md border border-accent/60 hover:border-accent rounded-xs px-2 py-1 flex items-center gap-1.5 font-mono text-[11px] leading-none text-text-primary transition-colors cursor-pointer"
+              >
+                {missionOpen ? (
+                  <ChevronDown className="w-3 h-3 text-accent shrink-0" />
+                ) : (
+                  <ChevronRight className="w-3 h-3 text-accent shrink-0" />
+                )}
+                <Target className="w-3 h-3 text-accent shrink-0" />
+                <span className="font-semibold tracking-wide font-myanmar">
+                  {hud.bagoOps.activityMode === 'CITY_PATROL'
+                    ? tCompact('PATROL', 'မြို့ပတ်', lang)
+                    : hud.bagoOps.activityMode === 'RECON'
+                      ? tCompact('RECON', 'ကင်းထောက်', lang)
+                      : tCompact('FREE ROAM', 'စိတ်ကြိုက်', lang)}
+                </span>
+                {hud.bagoOps.totalCount > 0 ? (
+                  <span className="text-accent font-bold">
+                    {hud.bagoOps.completedCount}/{hud.bagoOps.totalCount}
+                  </span>
+                ) : (
+                  <span className="text-ally font-bold">
+                    {hud.bagoOps.visitedLandmarksCount}/{hud.bagoOps.totalLandmarksCount}
+                  </span>
+                )}
+                <span className="text-text-muted text-[9px] ml-0.5">[O]</span>
+              </button>
+
+              {missionOpen && (
+                <div className="pointer-events-auto mt-1 bg-bg-primary/82 backdrop-blur-md border border-surface-border rounded-xs p-2.5 w-72 space-y-2 shadow-panel">
+                  <div className="grid grid-cols-3 gap-1">
+                    {(
+                      [
+                        { id: 'FREE_ROAM' as const, en: 'FREE', mm: 'စိတ်ကြိုက်' },
+                        { id: 'CITY_PATROL' as const, en: 'PATROL', mm: 'မြို့ပတ်' },
+                        { id: 'RECON' as const, en: 'RECON', mm: 'ကင်းထောက်' },
+                      ] as const
+                    ).map((tab) => (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => gameEngineSingleton.setSelectedBagoActivity(tab.id)}
+                        className={`px-1.5 py-1 rounded-xs border font-mono text-[10px] font-myanmar transition-colors cursor-pointer ${
+                          hud.bagoOps?.activityMode === tab.id
+                            ? 'bg-accent-muted border-accent text-accent font-bold'
+                            : 'bg-surface-muted border-surface-border text-text-secondary hover:border-text-muted'
+                        }`}
+                      >
+                        {tCompact(tab.en, tab.mm, lang)}
+                      </button>
+                    ))}
+                  </div>
+
+                  {hud.bagoOps.checkpoints.length > 0 ? (
+                    <div className="space-y-1 max-h-44 overflow-y-auto pr-0.5">
+                      {hud.bagoOps.checkpoints.map((cp) => (
+                        <div
+                          key={cp.id}
+                          className="flex items-center justify-between gap-1.5 font-mono text-[10px] font-myanmar"
+                        >
+                          <span className="inline-flex items-center gap-1 min-w-0">
+                            {cp.completed ? (
+                              <CheckCircle2 className="w-3 h-3 text-success shrink-0" />
+                            ) : (
+                              <Circle
+                                className={`w-3 h-3 shrink-0 ${
+                                  cp.active ? 'text-accent' : 'text-text-muted'
+                                }`}
+                              />
+                            )}
+                            <span
+                              className={`truncate ${
+                                cp.completed
+                                  ? 'text-text-muted line-through'
+                                  : cp.active
+                                    ? 'text-text-primary font-semibold'
+                                    : 'text-text-secondary'
+                              }`}
+                            >
+                              {tCompact(cp.labelEn, cp.labelMm, lang)}
+                            </span>
+                          </span>
+                          <span className="text-accent shrink-0">
+                            {cp.completed
+                              ? 'OK'
+                              : cp.kind === 'RECON' && cp.progressPct > 0
+                                ? `${cp.progressPct}%`
+                                : `${cp.distanceMeters}m`}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="font-mono text-[10px] text-text-secondary font-myanmar leading-relaxed">
+                      {tText(
+                        'Open-World Free Roam active. Press [M] to click anywhere on the Bago map and pin a GPS destination.',
+                        'ပဲခူးမြို့အတွင်း စိတ်ကြိုက်သွားလာနိုင်သည်။ [M] မြေပုံဖွင့်ပြီး သွားလိုရာနေရာကို နှိပ်၍ GPS မှတ်နိုင်သည်။',
+                        lang
+                      )}
+                    </div>
+                  )}
+
+                  <div className="pt-1.5 border-t border-surface-border flex items-center justify-between font-mono text-[10px] text-ally">
+                    <span>
+                      SQUAD IN VEH: {hud.bagoOps.squadSeatedCount}/{hud.bagoOps.squadTotalCount}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => gameEngineSingleton.toggleSquadVehicleBoarding()}
+                      className="px-1.5 py-0.5 rounded-xs bg-ally-muted border border-ally/60 text-ally hover:border-ally cursor-pointer"
+                    >
+                      [T] BOARD / EXIT
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
           {/* CLIPPED MISSION TAB ([O] to expand/collapse) */}
           {mHud && (
             <div className="flex flex-col items-start">
@@ -491,11 +615,14 @@ export const TacticalHud: React.FC = () => {
                       );
                     })}
                   </div>
-                  {(mHud || hud.mode === 'OPEN_WORLD') && (
+                  {(mHud ||
+                    hud.mode === 'OPEN_WORLD' ||
+                    hud.mode === 'BAGO_OPEN_WORLD' ||
+                    hud.mapId === 'bago_east') && (
                     <div className="pt-1 border-t border-surface-border font-mono text-[10px] text-text-secondary font-myanmar">
                       {tCompact(
-                        '[G] FOLLOW • [H] HOLD • [J] REGROUP • [T] BOARD/EXIT',
-                        '[G] လိုက်ပါ • [H] နေရာယူ • [J] ပြန်စုဖွဲ့ • [T] ကားတက်/ဆင်း',
+                        '[G] FOLLOW • [H] HOLD • [J] REGROUP • [T] BOARD/EXIT TRUCK/CAR',
+                        '[G] လိုက်ပါ • [H] နေရာယူ • [J] ပြန်စုဖွဲ့ • [T] ကား/ထရပ် တက်/ဆင်း',
                         lang
                       )}
                     </div>
@@ -573,6 +700,30 @@ export const TacticalHud: React.FC = () => {
               <span className="inline-flex items-center gap-1.5 text-text-primary font-bold">
                 <span className={`w-2 h-2 rounded-full ${alertDotClass(mHud.alertState)}`} />
                 <span>{formatClock(mHud.remainingTimeSec)}</span>
+              </span>
+            ) : hud.bagoOps?.active ? (
+              <span className="inline-flex items-center gap-2 font-bold text-text-primary font-myanmar">
+                <span className="text-accent">
+                  {hud.bagoOps.activityMode === 'CITY_PATROL'
+                    ? tCompact('BAGO PATROL', 'မြို့ပတ်', lang)
+                    : hud.bagoOps.activityMode === 'RECON'
+                      ? tCompact('BAGO RECON', 'ကင်းထောက်', lang)
+                      : tCompact('BAGO FREE ROAM', 'ပဲခူး စိတ်ကြိုက်', lang)}
+                </span>
+                {hud.bagoOps.totalCount > 0 ? (
+                  <span className="text-success">
+                    {hud.bagoOps.completedCount}/{hud.bagoOps.totalCount}
+                  </span>
+                ) : (
+                  <span className="text-ally">
+                    LM {hud.bagoOps.visitedLandmarksCount}/{hud.bagoOps.totalLandmarksCount}
+                  </span>
+                )}
+                {hud.bagoOps.squadSeatedCount > 0 && (
+                  <span className="text-ally">
+                    IN VEH {hud.bagoOps.squadSeatedCount}
+                  </span>
+                )}
               </span>
             ) : hud.openWorldMission ? (
               <span className="inline-flex items-center gap-2 font-bold text-text-primary">
@@ -752,6 +903,37 @@ export const TacticalHud: React.FC = () => {
                 variant={activeCaptureZone.isContested ? 'hostile' : 'ally'}
                 size="sm"
               />
+            </div>
+          )}
+
+          {/* Slim Transient Notification Banner (Campaign OR Eastern Bago Open-World) */}
+          {hud.bagoOps?.completionBanner && (
+            <div className="bg-bg-primary/80 backdrop-blur-md px-3.5 py-1 rounded-xs border border-accent/70 text-center font-myanmar">
+              <span className="font-display text-xs uppercase tracking-wider text-accent">
+                {tText(
+                  hud.bagoOps.completionBanner.titleEn,
+                  hud.bagoOps.completionBanner.titleMm,
+                  lang
+                )}
+              </span>
+            </div>
+          )}
+
+          {/* Active Bago Recon Intel Scan Bar */}
+          {hud.bagoOps?.active && hud.bagoOps.activeScanPct > 0 && (
+            <div className="bg-bg-primary/80 backdrop-blur-md border border-ally/75 px-3.5 py-1.5 rounded-xs w-68 space-y-1 shadow-panel">
+              <div className="flex items-center justify-between font-mono text-[10px] font-myanmar">
+                <span className="text-ally font-bold truncate">
+                  ◉{' '}
+                  {tCompact(
+                    hud.bagoOps.activeScanLabelEn ?? 'SCANNING INTEL',
+                    hud.bagoOps.activeScanLabelMm ?? 'ကင်းထောက်စစ်ဆေးနေသည်',
+                    lang
+                  )}
+                </span>
+                <span className="text-accent font-bold ml-2">{hud.bagoOps.activeScanPct}%</span>
+              </div>
+              <ProgressBar value={hud.bagoOps.activeScanPct} max={100} variant="ally" size="sm" />
             </div>
           )}
 
@@ -1254,7 +1436,7 @@ export const TacticalHud: React.FC = () => {
               <span>
                 {hud.activeVehicle.isHelicopter
                   ? '[SPACE] UP • [C] DOWN • [RMB] ZOOM'
-                  : `[V] CAM: ${hud.activeVehicle.cameraMode}${hud.activeVehicle.isTank && hud.activeVehicle.isDriver ? ' • [RMB] ZOOM' : ''}`}
+                  : `[V] ${hud.activeVehicle.cameraMode} • [T] SQUAD${hud.activeVehicle.isTank && hud.activeVehicle.isDriver ? ' • [RMB] ZOOM' : ''}`}
               </span>
               <span>[E] EXIT</span>
             </div>

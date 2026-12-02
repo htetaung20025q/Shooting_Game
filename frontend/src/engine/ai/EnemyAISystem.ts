@@ -12,6 +12,7 @@ import type {
   SquadRoleMemberStatus,
 } from '../../contracts/game.contracts';
 import { OperatorRigVisual } from '../combat/OperatorRigVisual';
+import type { PassengerAgent, PassengerSystem } from '../vehicle/PassengerSystem';
 import { sampleMapWalkableHeight } from '../../../../shared/terrainMath';
 import { getBagoEastServerBundle } from '../../../../shared/mapLayout';
 import type { MultiplayerMapId } from '../../../../shared/multiplayerTypes';
@@ -234,11 +235,80 @@ export class EnemyAISystem {
   private waveIntervalSec = 10.0;
   private waveTimer = 0;
   private isLargeScaleBattle = false;
+  private passengerSystem: PassengerSystem | null = null;
+  private passiveRoamMode = false;
+  private passiveProvokedUntilMs = 0;
+  private readonly alliedAgentCache = new Map<string, PassengerAgent>();
 
   public constructor(
     private readonly assets: AssetRegistry,
     private readonly sceneRoot: THREE.Group
   ) {}
+
+  public setPassengerSystem(ps: PassengerSystem | null): void {
+    this.passengerSystem = ps;
+  }
+
+  public setPassiveRoamMode(enabled: boolean): void {
+    this.passiveRoamMode = enabled;
+    this.passiveProvokedUntilMs = 0;
+  }
+
+  public notifyPlayerWeaponFiredInRoam(nowMs = performance.now()): void {
+    if (this.passiveRoamMode) {
+      this.passiveProvokedUntilMs = nowMs + 25_000;
+    }
+  }
+
+  public isHostileAlerted(): boolean {
+    for (const b of this.bots) {
+      if (!b.isAllyToPlayer && b.state !== 'DEAD' && (b.state === 'ATTACK' || b.state === 'SEEK_COVER')) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * Returns PassengerAgent adapters for all allied bots so Trucks & Cars can load and carry
+   * teammates seamlessly via PassengerSystem in both War and Open-World modes.
+   */
+  public getAlliedPassengerAgents(): PassengerAgent[] {
+    const out: PassengerAgent[] = [];
+    for (const bot of this.bots) {
+      if (!bot.isAllyToPlayer) continue;
+      let agent = this.alliedAgentCache.get(bot.id);
+      if (!agent) {
+        agent = {
+          id: bot.id,
+          callsign: bot.callsign,
+          get alive(): boolean {
+            return bot.state !== 'DEAD';
+          },
+          set alive(v: boolean) {
+            if (!v) bot.state = 'DEAD';
+          },
+          pos: bot.pos,
+          get yaw(): number {
+            return bot.yaw;
+          },
+          set yaw(v: number) {
+            bot.yaw = v;
+          },
+          get crouched(): boolean {
+            return bot.crouched;
+          },
+          set crouched(v: boolean) {
+            bot.crouched = v;
+          },
+          rig: bot.rig,
+        };
+        this.alliedAgentCache.set(bot.id, agent);
+      }
+      out.push(agent);
+    }
+    return out;
+  }
 
   public configureRespawn(enabled: boolean, delaySec = 5.0): void {
     this.allowBotRespawn = enabled;
@@ -397,6 +467,7 @@ export class EnemyAISystem {
       this.sceneRoot.remove(b.rig.root);
     }
     this.bots.length = 0;
+    this.alliedAgentCache.clear();
     this.pendingAlliesRemaining = 0;
     this.pendingEnemiesRemaining = 0;
     this.spawnedAlliesCount = 0;
@@ -526,8 +597,10 @@ export class EnemyAISystem {
       bot.pos.z
     );
 
-    // Balanced rainforest sight range (~82m) so armies engage decisively as they close across the valley
-    const maxSight = 82;
+    // Balanced rainforest sight range (~82m); shortened to close base perimeter (34m) during peaceful Bago free-roam/recon unless provoked
+    const isPassiveUnprovoked =
+      this.passiveRoamMode && performance.now() > this.passiveProvokedUntilMs;
+    const maxSight = isPassiveUnprovoked ? 34 : 82;
     const maxSightSq = maxSight * maxSight;
 
     // Gather closest candidates first and raycast only top-4 nearest (10x faster in 50v50 battles!)
@@ -693,6 +766,14 @@ export class EnemyAISystem {
         }
         bot.rig.updateAnimation(dt, bot.pos, bot.yaw, 0, false, true, false, false);
         continue;
+      }
+
+      // Skip ground AI movement when this allied soldier is boarding/riding/disembarking a Truck or Car
+      if (bot.isAllyToPlayer && this.passengerSystem) {
+        const pStatus = this.passengerSystem.getStatus(bot.id);
+        if (pStatus.state !== 'ON_FOOT') {
+          continue;
+        }
       }
 
       bot.fireCooldown = Math.max(0, bot.fireCooldown - dt);
@@ -1180,12 +1261,15 @@ export class EnemyAISystem {
     const out: SquadRoleMemberStatus[] = [];
     for (const b of this.bots) {
       if (!b.isAllyToPlayer) continue;
+      const pStatus = this.passengerSystem?.getStatus(b.id);
       out.push({
         id: b.id,
         callsign: b.callsign,
         role: b.role,
         alive: b.state !== 'DEAD',
         hpPct: Math.round((b.hp / b.maxHp) * 100),
+        passengerState: pStatus?.state ?? 'ON_FOOT',
+        seatRole: pStatus?.seatRole ?? null,
       });
     }
     return out;

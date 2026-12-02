@@ -24,6 +24,7 @@ export interface PassengerAssignment {
   seatRole: string | null;
   doorName: VehicleSeatSlot['doorName'];
   actionTimer: number;
+  boardingTimer: number;
   readonly entryWorldPos: THREE.Vector3;
   readonly exitWorldPos: THREE.Vector3;
 }
@@ -57,6 +58,7 @@ export class PassengerSystem {
         seatRole: null,
         doorName: null,
         actionTimer: 0,
+        boardingTimer: 0,
         entryWorldPos: new THREE.Vector3(),
         exitWorldPos: new THREE.Vector3(),
       };
@@ -113,6 +115,26 @@ export class PassengerSystem {
     return count;
   }
 
+  public getSeatedCountInVehicle(vehicleId: string): number {
+    let count = 0;
+    for (const a of this.assignments.values()) {
+      if (a.vehicleId === vehicleId && a.state === 'SEATED') {
+        count++;
+      }
+    }
+    return count;
+  }
+
+  public getTotalActivePassengerCount(): number {
+    let count = 0;
+    for (const a of this.assignments.values()) {
+      if (a.state === 'BOARDING' || a.state === 'SEATED') {
+        count++;
+      }
+    }
+    return count;
+  }
+
   private computeDoorApproachWorld(
     v: DrivableVehicleRuntime,
     seat: VehicleSeatSlot,
@@ -156,12 +178,24 @@ export class PassengerSystem {
     );
     let assignedCount = 0;
 
-    for (const m of members) {
-      if (!m.alive) continue;
+    // Preserve squad roster order when all eligible teammates fit; prioritize nearest teammates when a larger platoon competes for seats
+    const eligible = members.filter((m) => {
+      if (!m.alive) return false;
       const a = this.getAssignment(m.id);
-      if (a.vehicleId !== null && (a.state === 'BOARDING' || a.state === 'SEATED')) {
-        continue;
-      }
+      return !(a.vehicleId !== null && (a.state === 'BOARDING' || a.state === 'SEATED'));
+    });
+    const vx = vehicle.physics.pos.x;
+    const vz = vehicle.physics.pos.z;
+    const orderedMembers =
+      eligible.length > freeSeats.length
+        ? [...eligible].sort(
+            (a, b) =>
+              Math.hypot(a.pos.x - vx, a.pos.z - vz) - Math.hypot(b.pos.x - vx, b.pos.z - vz)
+          )
+        : eligible;
+
+    for (const m of orderedMembers) {
+      const a = this.getAssignment(m.id);
       const seat = freeSeats.shift();
       if (!seat) break;
 
@@ -171,6 +205,7 @@ export class PassengerSystem {
       a.seatRole = seat.role;
       a.doorName = seat.doorName;
       a.actionTimer = 0;
+      a.boardingTimer = 0;
       this.computeDoorApproachWorld(vehicle, seat, a.entryWorldPos);
       assignedCount++;
     }
@@ -340,7 +375,8 @@ export class PassengerSystem {
           vehicle.doorOpenTarget[a.doorName] = a.doorName === 'Tailgate' ? 1.48 : 1.05;
         }
 
-        if (dist > 1.08) {
+        if (dist > 1.08 && a.boardingTimer < 6.0) {
+          a.boardingTimer += dt;
           const [sx, sz] = nav.computeAvoidanceSteering(
             m.pos.x,
             m.pos.z,
@@ -350,7 +386,7 @@ export class PassengerSystem {
             aliveNeighbors,
             m.id
           );
-          const speed = Math.min(5.6, dist * 4.5);
+          const speed = Math.min(5.8, Math.max(3.6, dist * 4.5));
           m.pos.x += sx * speed * dt;
           m.pos.z += sz * speed * dt;
           m.pos.y = THREE.MathUtils.damp(
@@ -364,10 +400,11 @@ export class PassengerSystem {
           m.rig.updateAnimation(dt, m.pos, m.yaw, speed, false, false, false, false, undefined, false);
         } else {
           a.actionTimer += dt;
-          if (a.actionTimer >= 0.16) {
+          if (a.actionTimer >= 0.16 || a.boardingTimer >= 6.0) {
             seat.occupantId = m.id;
             a.state = 'SEATED';
             a.actionTimer = 0;
+            a.boardingTimer = 0;
             if (a.doorName && a.doorName !== 'Tailgate') {
               vehicle.doorOpenTarget[a.doorName] = 0;
             }

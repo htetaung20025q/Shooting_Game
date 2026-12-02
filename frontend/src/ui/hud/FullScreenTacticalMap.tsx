@@ -18,6 +18,7 @@ import {
   sampleRiverCenterX,
 } from '../../engine/map/TerrainHeightfield';
 import { BAGO_EAST_BASES, getBagoEastServerBundle } from '../../../../shared/mapLayout';
+import { getBagoEastLandmarkQuickPins } from '../../engine/world/BagoOperationsManager';
 import {
   BORDER_HIGHWAY_POINTS,
   BORDER_TRENCH_SEGMENTS,
@@ -890,8 +891,53 @@ export const FullScreenTacticalMap: React.FC = () => {
     });
   };
 
-  const stopDrag = (): void => {
+  const stopDrag = (e?: React.MouseEvent<HTMLCanvasElement>): void => {
+    const wasDragging = dragStateRef.current.dragging;
     dragStateRef.current.dragging = false;
+
+    // In Eastern Bago Open-World mode, a clean click (<6px drag) drops a custom GPS waypoint pin!
+    if (
+      wasDragging &&
+      e &&
+      hud.bagoOps?.active &&
+      canvasRef.current &&
+      Math.hypot(
+        e.clientX - dragStateRef.current.startClientX,
+        e.clientY - dragStateRef.current.startClientY
+      ) < 6
+    ) {
+      const canvas = canvasRef.current;
+      const rect = canvas.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        // Map CSS pixel click into canvas internal coordinate space (preserving object-contain letterboxing)
+        const canvasAspect = canvas.width / canvas.height;
+        const rectAspect = rect.width / rect.height;
+        let renderW = rect.width;
+        let renderH = rect.height;
+        let offsetX = 0;
+        let offsetY = 0;
+        if (rectAspect > canvasAspect) {
+          renderW = rect.height * canvasAspect;
+          offsetX = (rect.width - renderW) * 0.5;
+        } else {
+          renderH = rect.width / canvasAspect;
+          offsetY = (rect.height - renderH) * 0.5;
+        }
+        const cx = ((e.clientX - rect.left - offsetX) / renderW) * canvas.width;
+        const cy = ((e.clientY - rect.top - offsetY) / renderH) * canvas.height;
+        if (cx >= 0 && cx <= canvas.width && cy >= 0 && cy <= canvas.height) {
+          const scale = (Math.min(canvas.width, canvas.height) / (activeMapHalf * 2)) * zoom;
+          const wx = panWorld.x + (cx - canvas.width * 0.5) / scale;
+          const wz = panWorld.z + (cy - canvas.height * 0.5) / scale;
+          gameEngineSingleton.setBagoCustomWaypoint(
+            wx,
+            wz,
+            `CUSTOM PIN (${Math.round(wx)}, ${Math.round(wz)})`,
+            `စိတ်ကြိုက် GPS မှတ် (${Math.round(wx)}, ${Math.round(wz)})`
+          );
+        }
+      }
+    }
   };
 
   const handleTouchStart = (e: React.TouchEvent<HTMLCanvasElement>): void => {
@@ -967,11 +1013,17 @@ export const FullScreenTacticalMap: React.FC = () => {
               )}
             </h2>
             <div className="font-mono text-2xs text-text-muted font-myanmar">
-              {tText(
-                'DRAG TO PAN • SCROLL TO ZOOM • CLICK ANY STEP ON RIGHT TO FOCUS',
-                'မြေပုံကို ဆွဲရွှေ့ကြည့်နိုင်သည် • ညာဘက်ရှိ အဆင့်များကို နှိပ်၍ နေရာကြည့်ပါ',
-                lang
-              )}
+              {hud.bagoOps?.active
+                ? tText(
+                    'CLICK ANYWHERE ON MAP TO PIN GPS DESTINATION • DRAG TO PAN • SCROLL TO ZOOM',
+                    'မြေပုံပေါ်ရှိ မည်သည့်နေရာကိုမဆို နှိပ်၍ GPS မှတ်နိုင်သည် • ဆွဲရွှေ့၍ ကြည့်နိုင်သည်',
+                    lang
+                  )
+                : tText(
+                    'DRAG TO PAN • SCROLL TO ZOOM • CLICK ANY STEP ON RIGHT TO FOCUS',
+                    'မြေပုံကို ဆွဲရွှေ့ကြည့်နိုင်သည် • ညာဘက်ရှိ အဆင့်များကို နှိပ်၍ နေရာကြည့်ပါ',
+                    lang
+                  )}
             </div>
           </div>
         </div>
@@ -1036,8 +1088,8 @@ export const FullScreenTacticalMap: React.FC = () => {
             height={680}
             onMouseDown={handleMouseDown}
             onMouseMove={handleMouseMove}
-            onMouseUp={stopDrag}
-            onMouseLeave={stopDrag}
+            onMouseUp={(e) => stopDrag(e)}
+            onMouseLeave={() => stopDrag()}
             onTouchStart={handleTouchStart}
             onTouchMove={handleTouchMove}
             onTouchEnd={handleTouchEnd}
@@ -1172,6 +1224,122 @@ export const FullScreenTacticalMap: React.FC = () => {
               ))}
             </div>
           </div>
+
+          {hud.bagoOps?.active && (
+            <div className="space-y-2.5 pt-2 border-t border-surface-border">
+              <div className="font-mono text-xs text-accent font-semibold font-myanmar">
+                {tText('BAGO OPERATIONS MODE', 'ပဲခူးမြို့ စစ်ဆင်ရေးပြောင်းရန်', lang)}
+              </div>
+              <div className="grid grid-cols-3 gap-1.5">
+                {(
+                  [
+                    { id: 'FREE_ROAM' as const, en: 'FREE ROAM', mm: 'စိတ်ကြိုက်' },
+                    { id: 'CITY_PATROL' as const, en: 'PATROL', mm: 'မြို့ပတ်' },
+                    { id: 'RECON' as const, en: 'RECON', mm: 'ကင်းထောက်' },
+                  ] as const
+                ).map((modeBtn) => (
+                  <Button
+                    key={modeBtn.id}
+                    variant={hud.bagoOps?.activityMode === modeBtn.id ? 'primary' : 'secondary'}
+                    size="sm"
+                    onClick={() => gameEngineSingleton.setSelectedBagoActivity(modeBtn.id)}
+                  >
+                    <span className="font-myanmar">{tCompact(modeBtn.en, modeBtn.mm, lang)}</span>
+                  </Button>
+                ))}
+              </div>
+
+              {hud.bagoOps.customWaypoint && (
+                <div className="p-2 rounded-xs bg-ally-muted border border-ally/60 flex items-center justify-between gap-2">
+                  <div className="min-w-0 font-mono text-2xs font-myanmar">
+                    <div className="text-ally font-bold truncate">
+                      {tCompact(
+                        hud.bagoOps.customWaypoint.labelEn,
+                        hud.bagoOps.customWaypoint.labelMm,
+                        lang
+                      )}
+                    </div>
+                    <div className="text-text-secondary">
+                      X:{hud.bagoOps.customWaypoint.x} Z:{hud.bagoOps.customWaypoint.z}
+                    </div>
+                  </div>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => gameEngineSingleton.clearBagoCustomWaypoint()}
+                  >
+                    CLEAR
+                  </Button>
+                </div>
+              )}
+
+              <div className="space-y-1">
+                <div className="font-mono text-2xs text-text-muted font-myanmar">
+                  {tText('QUICK GPS PIN TO BAGO LANDMARK', 'ပဲခူးအထင်ကရနေရာ GPS မှတ်ရန်', lang)}
+                </div>
+                <div className="grid grid-cols-1 gap-1 max-h-40 overflow-y-auto pr-0.5">
+                  {getBagoEastLandmarkQuickPins().map((pin) => (
+                    <button
+                      key={pin.id}
+                      type="button"
+                      onClick={() => {
+                        gameEngineSingleton.setBagoCustomWaypoint(
+                          pin.x,
+                          pin.z,
+                          pin.labelEn,
+                          pin.labelMm
+                        );
+                        setPanWorld({ x: pin.x, z: pin.z });
+                        setZoom(1.65);
+                      }}
+                      className="w-full text-left px-2 py-1.5 rounded-xs border border-surface-border bg-surface-muted hover:border-accent text-xs font-myanmar flex items-center justify-between gap-2 cursor-pointer"
+                    >
+                      <span className="text-text-primary truncate">
+                        {tText(pin.labelEn, pin.labelMm, lang)}
+                      </span>
+                      <span className="font-mono text-2xs text-accent shrink-0">PIN</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="pt-1.5 border-t border-surface-border space-y-1.5">
+                <div className="font-mono text-2xs text-text-muted font-myanmar">
+                  {tText('SQUAD & VEHICLE COMMANDS', 'တပ်စိတ်နှင့် ကားတင်/ချ အမိန့်ပေးရန်', lang)}
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <Button
+                    variant={hud.bagoOps.squadCommand === 'FOLLOW' ? 'primary' : 'secondary'}
+                    size="sm"
+                    onClick={() => gameEngineSingleton.issueBagoSquadCommand('FOLLOW')}
+                  >
+                    [G] {lang === 'MM' ? 'လိုက်ပါ' : 'FOLLOW'}
+                  </Button>
+                  <Button
+                    variant={hud.bagoOps.squadCommand === 'HOLD' ? 'primary' : 'secondary'}
+                    size="sm"
+                    onClick={() => gameEngineSingleton.issueBagoSquadCommand('HOLD')}
+                  >
+                    [H] {lang === 'MM' ? 'နေရာယူ' : 'HOLD'}
+                  </Button>
+                  <Button
+                    variant={hud.bagoOps.squadCommand === 'REGROUP' ? 'primary' : 'secondary'}
+                    size="sm"
+                    onClick={() => gameEngineSingleton.issueBagoSquadCommand('REGROUP')}
+                  >
+                    [J] {lang === 'MM' ? 'ပြန်စုဖွဲ့' : 'REGROUP'}
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => gameEngineSingleton.toggleSquadVehicleBoarding()}
+                  >
+                    [T] {lang === 'MM' ? 'ကားတက်/ဆင်း' : 'BOARD/EXIT'}
+                  </Button>
+                </div>
+              </div>
+            </div>
+          )}
 
           {mHud && (
             <div className="pt-2.5 border-t border-surface-border space-y-1.5">

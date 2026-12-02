@@ -77,6 +77,7 @@ export type TouchControlsMode = z.infer<typeof TouchControlsModeSchema>;
 export const GameModeIdSchema = z.enum([
   'CAMPAIGN_MISSION',
   'OPEN_WORLD',
+  'BAGO_OPEN_WORLD',
   'PRACTICE_RANGE',
   'SOLO_SKIRMISH',
   'TDM',
@@ -85,6 +86,55 @@ export const GameModeIdSchema = z.enum([
   'CTF',
 ]);
 export type GameModeId = z.infer<typeof GameModeIdSchema>;
+
+export const BagoActivityModeSchema = z.enum(['FREE_ROAM', 'CITY_PATROL', 'RECON']);
+export type BagoActivityMode = z.infer<typeof BagoActivityModeSchema>;
+
+export const BagoCustomWaypointSchema = z.object({
+  x: z.number().finite().min(-1060).max(1060),
+  z: z.number().finite().min(-800).max(800),
+  labelEn: z.string().min(1).max(64),
+  labelMm: z.string().min(1).max(96),
+});
+export type BagoCustomWaypoint = z.infer<typeof BagoCustomWaypointSchema>;
+
+export interface BagoCheckpointHud {
+  readonly id: string;
+  readonly index: number;
+  readonly labelEn: string;
+  readonly labelMm: string;
+  readonly x: number;
+  readonly z: number;
+  readonly radiusMeters: number;
+  readonly kind: 'PATROL' | 'RECON';
+  readonly completed: boolean;
+  readonly active: boolean;
+  readonly progressPct: number;
+  readonly distanceMeters: number;
+}
+
+export interface BagoOpsHudState {
+  readonly active: boolean;
+  readonly activityMode: BagoActivityMode;
+  readonly completedCount: number;
+  readonly totalCount: number;
+  readonly activeScanPct: number;
+  readonly activeScanLabelEn: string | null;
+  readonly activeScanLabelMm: string | null;
+  readonly checkpoints: readonly BagoCheckpointHud[];
+  readonly customWaypoint: BagoCustomWaypoint | null;
+  readonly visitedLandmarksCount: number;
+  readonly totalLandmarksCount: number;
+  readonly hostilesAlerted: boolean;
+  readonly squadCommand: 'FOLLOW' | 'HOLD' | 'REGROUP';
+  readonly squadSeatedCount: number;
+  readonly squadTotalCount: number;
+  readonly completionBanner: {
+    readonly titleEn: string;
+    readonly titleMm: string;
+    readonly timestamp: number;
+  } | null;
+}
 
 export const MissionIdSchema = z.enum([
   'op_01_river_outpost',
@@ -551,6 +601,7 @@ export interface HudTelemetrySnapshot {
   readonly nearbyVehiclePrompt: string | null;
   readonly openWorldMission?: OpenWorldMissionHudSnapshot | null;
   readonly zombieHud?: ZombieHudState | null;
+  readonly bagoOps?: BagoOpsHudState | null;
 }
 
 export const PlayerProfileDtoSchema = z.object({

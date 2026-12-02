@@ -40,6 +40,7 @@ import {
   type MultiplayerMapId,
 } from '../../../../shared/multiplayerTypes';
 import type {
+  BagoActivityMode,
   FactionId,
   GameModeId,
   GameSettings,
@@ -95,6 +96,13 @@ const FACTIONS: ReadonlyArray<{
 ];
 
 const SOLO_MODES: ReadonlyArray<{ id: GameModeId; title: string; subtitle: string; badge: string }> = [
+  {
+    id: 'BAGO_OPEN_WORLD',
+    title: 'EASTERN BAGO OPEN-WORLD • FREE ROAM / မြို့ပတ် / ကင်းထောက်',
+    subtitle:
+      'Explore the real 2160m × 1640m Eastern Bago GIS city freely (စိတ်ကြိုက်သွားလာနိုင်), run City Patrol (မြို့ပတ်) or Tactical Recon (ကင်းထောက်), and drive 6×6 Trucks (8 seats) & Ford Raptor Cars (6 seats) carrying your teammates!',
+    badge: '2160M BAGO GIS • TRUCKS & CARS • SQUAD',
+  },
   {
     id: 'TDM',
     title: '50v50 TEAM DEATHMATCH (FIRST TO 100 KILLS)',
@@ -544,8 +552,11 @@ export const MainMenuHub: React.FC = () => {
   );
   const [previewRole, setPreviewRole] = useState<SoldierRole>('RIFLEMAN');
   const [previewWalking, setPreviewWalking] = useState(false);
-  const [selectedSoloMode, setSelectedSoloMode] = useState<GameModeId>('TDM');
-  const [selectedSoloArena, setSelectedSoloArena] = useState<MultiplayerMapId>('city_district');
+  const [selectedSoloMode, setSelectedSoloMode] = useState<GameModeId>('BAGO_OPEN_WORLD');
+  const [selectedBagoActivity, setSelectedBagoActivity] = useState<BagoActivityMode>(
+    gameEngineSingleton.getSelectedBagoActivity()
+  );
+  const [selectedSoloArena, setSelectedSoloArena] = useState<MultiplayerMapId>('bago_east');
   const [selectedPrimary, setSelectedPrimary] = useState<WeaponId>(
     gameEngineSingleton.primaryLoadout
   );
@@ -888,6 +899,71 @@ export const MainMenuHub: React.FC = () => {
                 </div>
               </div>
 
+              {selectedSoloMode === 'BAGO_OPEN_WORLD' && (
+                <div className="p-3 rounded-sm bg-surface-muted border border-accent/50 space-y-2">
+                  <div className="text-2xs font-mono text-accent font-semibold font-myanmar">
+                    {tText(
+                      'SELECT EASTERN BAGO ACTIVITY (SWITCHABLE ANYTIME IN-GAME)',
+                      'ပဲခူးမြို့ စစ်ဆင်ရေးအမျိုးအစား ရွေးချယ်ရန် (ဂိမ်းအတွင်း အချိန်မရွေး ပြောင်းနိုင်သည်)',
+                      lang
+                    )}
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    {(
+                      [
+                        {
+                          id: 'FREE_ROAM' as const,
+                          en: 'FREE ROAM',
+                          mm: 'စိတ်ကြိုက်သွားလာ',
+                          desc: 'Open city exploration + custom [M] GPS pins',
+                        },
+                        {
+                          id: 'CITY_PATROL' as const,
+                          en: 'CITY PATROL',
+                          mm: 'မြို့ပတ် ကင်းလှည့်',
+                          desc: '7-landmark Bago avenue truck/car patrol loop',
+                        },
+                        {
+                          id: 'RECON' as const,
+                          en: 'TACTICAL RECON',
+                          mm: 'ကင်းထောက် စစ်ဆင်ရေး',
+                          desc: 'Scan 5 Bago intelligence sectors (foot / car / UAV)',
+                        },
+                      ] as const
+                    ).map((act) => {
+                      const active = selectedBagoActivity === act.id;
+                      return (
+                        <button
+                          key={act.id}
+                          type="button"
+                          onClick={() => {
+                            setSelectedBagoActivity(act.id);
+                            gameEngineSingleton.setSelectedBagoActivity(act.id);
+                          }}
+                          className={`p-2.5 rounded-sm border text-left transition-colors cursor-pointer ${
+                            active
+                              ? 'bg-accent-muted border-accent text-text-primary'
+                              : 'bg-bg-elevated border-surface-border text-text-secondary hover:border-text-muted'
+                          }`}
+                        >
+                          <div className="font-mono text-xs font-bold text-accent font-myanmar">
+                            {tText(act.en, act.mm, lang)}
+                          </div>
+                          <div className="text-2xs text-text-secondary mt-0.5">{act.desc}</div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div className="text-2xs font-mono text-ally font-myanmar">
+                    {tText(
+                      'MOTOR POOL READY: 6×6 Troop Trucks (8 Seats) & Ford Raptor 4×4 Cars (6 Seats) • Press [E] Drive & [T] Load/Unload Squad',
+                      'ကား/ထရပ် အသင့်ရှိသည် • [E] မောင်းနှင်ရန် • [T] မဟာမိတ်တပ်ဖွဲ့ဝင်များ တင်/ချရန်',
+                      lang
+                    )}
+                  </div>
+                </div>
+              )}
+
               {(selectedSoloMode === 'TDM' ||
                 selectedSoloMode === 'SOLO_SKIRMISH' ||
                 selectedSoloMode === 'DOMINATION') && (
@@ -932,13 +1008,19 @@ export const MainMenuHub: React.FC = () => {
                   size="lg"
                   className="flex-1"
                   loading={!hud.isEngineReady}
-                  onClick={() =>
-                    gameEngineSingleton.startSoloMatch(selectedSoloMode, selectedSoloArena)
-                  }
+                  onClick={() => {
+                    if (selectedSoloMode === 'BAGO_OPEN_WORLD') {
+                      gameEngineSingleton.startBagoOpenWorld(selectedBagoActivity);
+                    } else {
+                      gameEngineSingleton.startSoloMatch(selectedSoloMode, selectedSoloArena);
+                    }
+                  }}
                 >
                   {hud.isEngineReady
-                    ? `DEPLOY INTO RAINFOREST (${selectedFaction === 'TATMADAW' ? 'MYANMAR ARMY' : 'EAO'})`
-                    : 'LOADING 3D RAINFOREST ASSETS...'}
+                    ? selectedSoloMode === 'BAGO_OPEN_WORLD'
+                      ? `DEPLOY TO EASTERN BAGO (${selectedFaction === 'TATMADAW' ? 'MYANMAR ARMY' : 'EAO'})`
+                      : `DEPLOY INTO OPERATION (${selectedFaction === 'TATMADAW' ? 'MYANMAR ARMY' : 'EAO'})`
+                    : 'LOADING 3D ASSETS...'}
                 </Button>
                 <Button
                   variant="secondary"
