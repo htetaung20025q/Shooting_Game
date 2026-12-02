@@ -97,6 +97,7 @@ export interface CombatTickHooks {
   onVehicleInteract?(player: PlayerState, rawMessage: unknown): void;
   onVehicleDrive?(player: PlayerState, rawMessage: unknown): void;
   onTankFire?(player: PlayerState, rawMessage: unknown): void;
+  onArtilleryFire?(player: PlayerState, rawMessage: unknown): void;
   onPlayerHeal?(player: PlayerState): void;
   onZombieRescue?(player: PlayerState): void;
   onPlayerJoinCombatSetup?(player: PlayerState): void;
@@ -226,6 +227,7 @@ export abstract class BaseGameRoom extends Room<GameState, { mode: MultiplayerMo
       onVehicleInteract: (player, raw) => this.simulation.handleVehicleInteract(this.state, player, raw),
       onVehicleDrive: (player, raw) => this.simulation.handleVehicleDrive(this.state, player, raw),
       onTankFire: (player, raw) => this.simulation.handleTankFire(this.state, player, raw),
+      onArtilleryFire: (player, raw) => this.simulation.handleArtilleryFire(this.state, player, raw),
       onPlayerHeal: (player) => this.simulation.handleStartHeal(this.state, player),
       onZombieRescue: (player) => this.simulation.handleRescueCivilian(this.state, player),
     };
@@ -702,6 +704,12 @@ export abstract class BaseGameRoom extends Room<GameState, { mode: MultiplayerMo
       const player = this.resolveConnectedPlayer(client);
       if (!player || this.state.status !== 'IN_PROGRESS') return;
       this.combatHooks.onTankFire?.(player, raw);
+    });
+
+    this.onMessage('artillery:fire', (client, raw) => {
+      const player = this.resolveConnectedPlayer(client);
+      if (!player || this.state.status !== 'IN_PROGRESS') return;
+      this.combatHooks.onArtilleryFire?.(player, raw);
     });
 
     this.onMessage('*', (client, type) => {

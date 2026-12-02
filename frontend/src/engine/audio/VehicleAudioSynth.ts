@@ -45,10 +45,48 @@ export class VehicleAudioSynth {
   private sampleLoopGain: GainNode | null = null;
   private activeLoopSoundId: SoundId | null = null;
 
+  // Constant external ambient rotor loop so active helicopters are always heard from the ground too
+  private extHeliSrc: AudioBufferSourceNode | null = null;
+  private extHeliGain: GainNode | null = null;
+  private lastHeliPlaybackRate = 1.0;
+  private lastHeliGain = 0;
+
   public constructor(private readonly audio: AudioManager) {}
 
   public getActiveLoopSoundId(): SoundId | null {
     return this.activeLoopSoundId;
+  }
+
+  public getHelicopterAudioDebugState(): {
+    readonly playbackRate: number;
+    readonly gain: number;
+    readonly externalActive: boolean;
+  } {
+    return {
+      playbackRate: this.lastHeliPlaybackRate,
+      gain: this.lastHeliGain,
+      externalActive: this.extHeliSrc !== null,
+    };
+  }
+
+  private stopExternalHelicopterLoop(): void {
+    if (this.extHeliSrc) {
+      try {
+        this.extHeliSrc.stop();
+        this.extHeliSrc.disconnect();
+      } catch {
+        // Ignore already-stopped loop node
+      }
+      this.extHeliSrc = null;
+    }
+    if (this.extHeliGain) {
+      try {
+        this.extHeliGain.disconnect();
+      } catch {
+        // Safe cleanup
+      }
+      this.extHeliGain = null;
+    }
   }
 
   private stopSampleLoop(): void {
@@ -182,9 +220,11 @@ export class VehicleAudioSynth {
       let targetRate = 1.0;
       let targetSampleGain = 0.25;
       if (desiredLoopId === 'vehicle_helicopter') {
-        const rotor = Math.max(0.15, Math.min(1.2, t.rotorRpm ?? 0.65));
-        targetRate = 0.72 + rotor * 0.42 + Math.min(0.16, absSpeed / 90);
-        targetSampleGain = 0.26 + rotor * 0.48;
+        // Constant, rock-steady helicopter rotor sound effect (zero pitch warble or throttle drop-outs)
+        targetRate = 1.0;
+        targetSampleGain = 0.72;
+        this.lastHeliPlaybackRate = targetRate;
+        this.lastHeliGain = targetSampleGain;
       } else if (desiredLoopId === 'vehicle_tank_track') {
         // Tank track rattle scales strongly with movement speed while idling softly at rest
         const moveFactor = Math.min(1, absSpeed / 12);
@@ -240,6 +280,50 @@ export class VehicleAudioSynth {
     this.tireGain?.gain.setTargetAtTime(Math.max(0.0001, targetTireGain), now, smooth);
   }
 
+  /**
+   * Drives a constant-rate (1.0x) external helicopter rotor loop whenever a live helicopter
+   * is present in the world while the local player is outside it (smoothly attenuated by distance).
+   */
+  public updateExternalHelicopter(dt: number, active: boolean, distanceMeters: number): void {
+    if (this.disposed) return;
+    const ctx = this.audio.getAudioContext();
+    const maxHearDist = 260;
+
+    if (!active || !ctx || ctx.state !== 'running' || distanceMeters >= maxHearDist) {
+      if (this.extHeliGain && ctx) {
+        this.extHeliGain.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.08);
+      } else if (!active) {
+        this.stopExternalHelicopterLoop();
+      }
+      return;
+    }
+
+    if (!this.extHeliSrc || !this.extHeliGain) {
+      const envBus = this.audio.getEnvironmentBus();
+      const buf = this.audio.getDecodedSoundBuffer('vehicle_helicopter');
+      if (!envBus || !buf) return;
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.loop = true;
+      src.playbackRate.value = 1.0;
+      const gain = ctx.createGain();
+      gain.gain.value = 0.0001;
+      src.connect(gain);
+      gain.connect(envBus);
+      src.start(0);
+      this.extHeliSrc = src;
+      this.extHeliGain = gain;
+    }
+
+    const atten = Math.max(0.08, 1 - distanceMeters / maxHearDist);
+    const targetGain = 0.62 * atten * atten;
+    const smooth = Math.max(0.03, Math.min(0.16, dt * 2.5));
+    this.extHeliSrc.playbackRate.setTargetAtTime(1.0, ctx.currentTime, smooth);
+    this.extHeliGain.gain.setTargetAtTime(targetGain, ctx.currentTime, smooth);
+    this.lastHeliPlaybackRate = 1.0;
+    this.lastHeliGain = targetGain;
+  }
+
   private silence(ctx: AudioContext | null): void {
     if (!this.started || !ctx) {
       this.stopSampleLoop();
@@ -257,11 +341,18 @@ export class VehicleAudioSynth {
     this.silence(this.audio.getAudioContext());
   }
 
+  public stopAll(): void {
+    const ctx = this.audio.getAudioContext();
+    this.silence(ctx);
+    this.stopExternalHelicopterLoop();
+  }
+
   public dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
     this.started = false;
     this.stopSampleLoop();
+    this.stopExternalHelicopterLoop();
     try {
       this.engineOscPrimary?.stop();
       this.engineOscSub?.stop();

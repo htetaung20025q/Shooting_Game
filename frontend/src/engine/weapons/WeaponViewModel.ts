@@ -411,7 +411,8 @@ export class WeaponViewModel {
       config.id === 'awm_sniper' ||
       config.id === 'svd_marksman' ||
       config.id === 'rpg7_launcher' ||
-      config.id === 'carl_gustaf_at';
+      config.id === 'carl_gustaf_at' ||
+      config.id === 'stinger_manpads';
     g.visible = !(isMagnifiedTubeScope && out.adsBlend > 0.55);
 
     g.position.copy(out.weaponPosition);

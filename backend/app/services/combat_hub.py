@@ -228,6 +228,17 @@ SERVER_WEAPON_SPECS: dict[
         "max_range": 300.0,
         "splash_radius": 10.5,
     },
+    "stinger_manpads": {
+        "damage": 760,
+        "hs_mult": 1.0,
+        "limb_mult": 1.0,
+        "min_interval": 2.8,
+        "mag_size": 1,
+        "reserve": 4,
+        "eff_range": 340.0,
+        "max_range": 480.0,
+        "splash_radius": 11.0,
+    },
 }
 
 
@@ -434,7 +445,7 @@ class MatchInstanceActor:
         max_range = float(spec["max_range"])
 
         # Server-Authoritative RPG-7, Carl Gustaf AT, M79 & Bomber Drone Splash Detonation Validation
-        if fire.weapon_id in ("rpg7_launcher", "carl_gustaf_at", "m79_launcher", "drone_bomber"):
+        if fire.weapon_id in ("rpg7_launcher", "carl_gustaf_at", "stinger_manpads", "m79_launcher", "drone_bomber"):
             splash_r = float(spec.get("splash_radius", 9.5))
             # Intersect ground plane y=0 or max range along ray
             t_ground = (

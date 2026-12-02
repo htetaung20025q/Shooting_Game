@@ -152,7 +152,7 @@ describe('Phase 8: Myanmar Military Transport Truck, Ground Physics, 8-Seat Tran
     expect(tatmadawRoster[0].typeId).toBe('military_truck');
     expect(tatmadawRoster.some((d) => d.typeId === 'ford_raptor')).toBe(true);
     expect(getVehicleDescriptor('military_truck').seats.length).toBe(8);
-    expect(Object.keys(WEAPON_REGISTRY).length).toBe(20);
+    expect(Object.keys(WEAPON_REGISTRY).length).toBe(21);
   });
 
   it('drives 6x6 truck on flat, uneven & sloped terrain without ground penetration or floating', () => {

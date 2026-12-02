@@ -75,6 +75,12 @@ const TankFireSchema = z.object({
   cannonPitch: z.number().finite().min(-Math.PI).max(Math.PI),
 });
 
+const ArtilleryFireSchema = z.object({
+  strikeId: z.string().min(4).max(64),
+  targetX: z.number().finite().min(-2500).max(2500),
+  targetZ: z.number().finite().min(-2500).max(2500),
+});
+
 export class InputValidator {
   public validateMoveInput(raw: unknown, lastSeq: number): {
     ok: true;
@@ -188,6 +194,21 @@ export class InputValidator {
         shotId: parsed.data.shotId,
         turretYaw: parsed.data.turretYaw,
         cannonPitch: clampNumber(parsed.data.cannonPitch, -0.95, 0.48),
+      },
+    };
+  }
+
+  public validateArtilleryFire(
+    raw: unknown
+  ): { ok: true; cmd: { readonly strikeId: string; readonly targetX: number; readonly targetZ: number } } | { ok: false } {
+    const parsed = ArtilleryFireSchema.safeParse(raw);
+    if (!parsed.success) return { ok: false };
+    return {
+      ok: true,
+      cmd: {
+        strikeId: parsed.data.strikeId,
+        targetX: parsed.data.targetX,
+        targetZ: parsed.data.targetZ,
       },
     };
   }

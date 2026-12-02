@@ -96,6 +96,7 @@ export class AssetRegistry {
     '/assets/models/deagle_50_pistol.glb',
     '/assets/models/rpg7_launcher.glb',
     '/assets/models/carl_gustaf_at.glb',
+    '/assets/models/stinger_manpads.glb',
     '/assets/models/pg7_rocket.glb',
     '/assets/models/m79_launcher.glb',
     '/assets/models/m79_grenade.glb',

@@ -16,6 +16,7 @@ export type DamageSourceWeaponId =
   | SharedWeaponId
   | 'tank_cannon'
   | 'heli_cannon'
+  | 'artillery_120mm'
   | 'vehicle_blast'
   | 'vehicle_ram';
 

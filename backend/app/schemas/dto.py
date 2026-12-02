@@ -20,6 +20,7 @@ WeaponIdLiteral = Literal[
     "deagle_50_pistol",
     "rpg7_launcher",
     "carl_gustaf_at",
+    "stinger_manpads",
     "m79_launcher",
     "drone_bomber",
 ]

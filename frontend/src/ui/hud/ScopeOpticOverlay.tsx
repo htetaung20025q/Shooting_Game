@@ -1,10 +1,15 @@
 import React from 'react';
-import type { HudTelemetrySnapshot, WeaponId } from '../../contracts/game.contracts';
+import type {
+  HudTelemetrySnapshot,
+  TargetLockHudState,
+  WeaponId,
+} from '../../contracts/game.contracts';
 
 export interface ScopeOpticOverlayProps {
   readonly weaponId: WeaponId;
   readonly compassDeg: number;
   readonly stance: HudTelemetrySnapshot['stance'];
+  readonly targetLock?: TargetLockHudState | null;
 }
 
 function cardinalLabel(deg: number): string {
@@ -16,12 +21,14 @@ export const ScopeOpticOverlay: React.FC<ScopeOpticOverlayProps> = ({
   weaponId,
   compassDeg,
   stance,
+  targetLock,
 }) => {
   const isMagnifiedScope =
     weaponId === 'awm_sniper' ||
     weaponId === 'svd_marksman' ||
     weaponId === 'rpg7_launcher' ||
-    weaponId === 'carl_gustaf_at';
+    weaponId === 'carl_gustaf_at' ||
+    weaponId === 'stinger_manpads';
 
   // 1. Holographic / Reflex / Tritium Sight Reticles for Close-to-Mid Range Weapons in ADS
   if (!isMagnifiedScope) {
@@ -115,11 +122,17 @@ export const ScopeOpticOverlay: React.FC<ScopeOpticOverlayProps> = ({
               mag: '3.0×',
               zero: '100-600M',
             }
-          : {
-              model: 'PGO-7V 2.7× // HEAT ROCKET GRID',
-              mag: '2.7×',
-              zero: '100-500M',
-            };
+          : weaponId === 'stinger_manpads'
+            ? {
+                model: 'FIM-92 IR/UV SEEKER // ANTI-HELICOPTER SAM',
+                mag: '2.5×',
+                zero: targetLock?.distanceMeters ? `RNG ${targetLock.distanceMeters}M` : '480M MAX',
+              }
+            : {
+                model: 'PGO-7V 2.7× // HEAT ROCKET GRID',
+                mag: '2.7×',
+                zero: '100-500M',
+              };
 
   return (
     <div className="fixed inset-0 flex items-center justify-center scope-ocular-backdrop pointer-events-none">
@@ -366,6 +379,89 @@ export const ScopeOpticOverlay: React.FC<ScopeOpticOverlayProps> = ({
                   </text>
                 </g>
               ))}
+            </g>
+          )}
+
+          {weaponId === 'stinger_manpads' && (
+            <g>
+              {/* FIM-92 Stinger IR/UV Target Seeker Optical Reticle */}
+              <circle
+                cx="0"
+                cy="0"
+                r="76"
+                fill="none"
+                stroke={
+                  targetLock?.status === 'LOCKED'
+                    ? 'var(--scope-reticle-illum)'
+                    : targetLock?.status === 'ACQUIRING'
+                      ? 'var(--warning)'
+                      : 'var(--scope-reticle-tritium)'
+                }
+                strokeWidth={targetLock?.status === 'LOCKED' ? '2.0' : '1.4'}
+                strokeDasharray={targetLock?.status === 'LOCKED' ? undefined : '10 6'}
+                opacity="0.92"
+              />
+              {/* Inner IR Seeker Gate */}
+              <rect
+                x="-26"
+                y="-26"
+                width="52"
+                height="52"
+                fill="none"
+                stroke={
+                  targetLock?.status === 'LOCKED'
+                    ? 'var(--scope-reticle-illum)'
+                    : targetLock?.status === 'ACQUIRING'
+                      ? 'var(--warning)'
+                      : 'var(--scope-reticle-etch)'
+                }
+                strokeWidth="1.2"
+                strokeDasharray="12 28"
+              />
+              {/* Stadiametric Horizon & Lead Ticks */}
+              <line x1="-138" y1="0" x2="-34" y2="0" stroke="var(--scope-reticle-etch)" strokeWidth="1.1" />
+              <line x1="34" y1="0" x2="138" y2="0" stroke="var(--scope-reticle-etch)" strokeWidth="1.1" />
+              <line x1="0" y1="-138" x2="0" y2="-34" stroke="var(--scope-reticle-etch)" strokeWidth="1.1" />
+              <line x1="0" y1="34" x2="0" y2="138" stroke="var(--scope-reticle-etch)" strokeWidth="1.1" />
+
+              {/* Center Illuminated Seeker Dot */}
+              <g filter="url(#reticleRedGlow)">
+                <circle
+                  cx="0"
+                  cy="0"
+                  r={targetLock?.status === 'LOCKED' ? '3.2' : '2.0'}
+                  fill={
+                    targetLock?.status === 'LOCKED'
+                      ? 'var(--scope-reticle-illum)'
+                      : targetLock?.status === 'ACQUIRING'
+                        ? 'var(--warning)'
+                        : 'var(--scope-reticle-tritium)'
+                  }
+                />
+              </g>
+
+              {/* In-Optic Lock Status & Progress Text */}
+              <text
+                x="0"
+                y="102"
+                textAnchor="middle"
+                fill={
+                  targetLock?.status === 'LOCKED'
+                    ? 'var(--scope-reticle-illum)'
+                    : targetLock?.status === 'ACQUIRING'
+                      ? 'var(--warning)'
+                      : 'var(--scope-reticle-tritium)'
+                }
+                fontSize="10"
+                fontWeight="700"
+                fontFamily="monospace"
+              >
+                {targetLock?.status === 'LOCKED'
+                  ? `LOCKED // ${targetLock.targetName ?? 'AIRCRAFT'} (${targetLock.distanceMeters}M)`
+                  : targetLock?.status === 'ACQUIRING'
+                    ? `ACQUIRING LOCK ${targetLock.progressPct}% // ${targetLock.distanceMeters}M`
+                    : 'IR SEEKER ACTIVE // AIM AT HELICOPTER'}
+              </text>
             </g>
           )}
         </svg>

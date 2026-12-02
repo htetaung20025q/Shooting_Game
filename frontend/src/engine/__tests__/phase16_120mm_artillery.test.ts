@@ -6,6 +6,8 @@ import {
   type ArtilleryImpactEvent,
 } from '../combat/ArtilleryStrikeSystem';
 import { ArtilleryMortarVisual } from '../combat/ArtilleryMortarVisual';
+import { VehicleAudioSynth } from '../audio/VehicleAudioSynth';
+import type { AudioManager } from '../audio/AudioManager';
 
 describe('Phase 16: Position 4 — 120mm Artillery Direct Shoot & Map-Pin Fire Support', () => {
   it('validates and clamps map-pinned coordinates strictly within playable bounds', () => {
@@ -186,5 +188,91 @@ describe('Phase 16: Position 4 — 120mm Artillery Direct Shoot & Map-Pin Fire S
     mortar.stow();
     expect(mortar.root.visible).toBe(false);
     expect(mortar.isPrepared).toBe(false);
+  });
+
+  it('keeps helicopter rotor sound effect constant (1.0x rate, steady gain) both in cockpit and from ground', () => {
+    const mkParam = () => ({
+      value: 1,
+      setTargetAtTime: function (v: number) {
+        this.value = v;
+      },
+    });
+    const mkNode = () => ({
+      connect: () => undefined,
+      disconnect: () => undefined,
+      start: () => undefined,
+      stop: () => undefined,
+      loop: false,
+      buffer: null as unknown,
+      playbackRate: mkParam(),
+      frequency: mkParam(),
+      Q: mkParam(),
+      gain: mkParam(),
+      type: 'sine',
+    });
+    const fakeCtx = {
+      state: 'running',
+      currentTime: 0,
+      sampleRate: 44100,
+      createOscillator: mkNode,
+      createBiquadFilter: mkNode,
+      createGain: mkNode,
+      createBufferSource: mkNode,
+      createBuffer: () => ({ getChannelData: () => new Float32Array(64) }),
+    };
+    const fakeBus = mkNode();
+    const fakeAudio = {
+      getAudioContext: () => fakeCtx,
+      getEnvironmentBus: () => fakeBus,
+      getDecodedSoundBuffer: () => ({ duration: 4.0 }),
+    } as unknown as AudioManager;
+
+    const synth = new VehicleAudioSynth(fakeAudio);
+
+    // 1. Inside helicopter at hover (0 m/s, low rotorRpm) vs high speed (38 m/s, high rotorRpm) -> constant 1.0x rate & 0.72 gain
+    synth.update(0.05, {
+      active: true,
+      vehicleType: 'helicopter',
+      speedMps: 0,
+      lateralSpeedMps: 0,
+      throttle: 0,
+      rpmNormalized: 0.1,
+      rotorRpm: 0.25,
+      gear: 'N',
+      surface: 'ROAD',
+      tireSkidIntensity: 0,
+    });
+    const hoverAudio = synth.getHelicopterAudioDebugState();
+    expect(hoverAudio.playbackRate).toBe(1.0);
+    expect(hoverAudio.gain).toBeCloseTo(0.72, 2);
+
+    synth.update(0.05, {
+      active: true,
+      vehicleType: 'helicopter',
+      speedMps: 38,
+      lateralSpeedMps: 5,
+      throttle: 1.0,
+      rpmNormalized: 1.0,
+      rotorRpm: 1.15,
+      gear: 'D',
+      surface: 'ROAD',
+      tireSkidIntensity: 0,
+    });
+    const fastAudio = synth.getHelicopterAudioDebugState();
+    expect(fastAudio.playbackRate).toBe(1.0);
+    expect(fastAudio.gain).toBeCloseTo(0.72, 2);
+
+    // 2. Standing on the ground with a live helicopter 45m overhead -> constant 1.0x external rotor loop
+    synth.stop();
+    synth.updateExternalHelicopter(0.05, true, 45);
+    const extAudio = synth.getHelicopterAudioDebugState();
+    expect(extAudio.externalActive).toBe(true);
+    expect(extAudio.playbackRate).toBe(1.0);
+    expect(extAudio.gain).toBeGreaterThan(0.35);
+
+    // 3. Match exit / clearAll cleanly stops external loop
+    synth.stopAll();
+    expect(synth.getHelicopterAudioDebugState().externalActive).toBe(false);
+    synth.dispose();
   });
 });

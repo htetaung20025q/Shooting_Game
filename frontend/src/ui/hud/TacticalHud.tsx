@@ -226,7 +226,93 @@ export const TacticalHud: React.FC = () => {
           weaponId={hud.activeWeaponId}
           compassDeg={hud.compassDeg}
           stance={hud.stance}
+          targetLock={hud.targetLock}
         />
+      )}
+
+      {/* FIM-92 Stinger MANPADS Dynamic Screen-Space Target Lock Diamond & Seeker Status */}
+      {hud.targetLock?.active && !hud.isDroneFpActive && hud.health > 0 && (
+        <>
+          {hud.targetLock.onScreen &&
+            (hud.targetLock.status === 'ACQUIRING' || hud.targetLock.status === 'LOCKED') && (
+              <div
+                className="fixed pointer-events-none -translate-x-1/2 -translate-y-1/2 flex flex-col items-center gap-1"
+                style={{
+                  left: `${hud.targetLock.screenX * 100}%`,
+                  top: `${hud.targetLock.screenY * 100}%`,
+                }}
+              >
+                <div
+                  className={`relative w-14 h-14 flex items-center justify-center transition-transform duration-75 ${
+                    hud.targetLock.status === 'LOCKED'
+                      ? 'rotate-45 scale-95'
+                      : 'rotate-0 scale-110'
+                  }`}
+                >
+                  <div
+                    className={`absolute inset-0 border-2 rounded-xs ${
+                      hud.targetLock.status === 'LOCKED'
+                        ? 'border-hostile bg-hostile-muted animate-pulse'
+                        : 'border-warning bg-alert-suspicious-muted'
+                    }`}
+                  />
+                  <div
+                    className={`w-2 h-2 rounded-full ${
+                      hud.targetLock.status === 'LOCKED' ? 'bg-hostile' : 'bg-warning'
+                    }`}
+                  />
+                </div>
+                <div
+                  className={`px-2 py-0.5 rounded-xs bg-bg-primary/85 backdrop-blur-sm border font-mono text-[10px] leading-tight whitespace-nowrap flex items-center gap-1.5 shadow-panel ${
+                    hud.targetLock.status === 'LOCKED'
+                      ? 'border-hostile text-hostile font-bold'
+                      : 'border-warning text-warning font-semibold'
+                  }`}
+                >
+                  <span>
+                    {hud.targetLock.status === 'LOCKED'
+                      ? 'LOCKED'
+                      : `LOCK ${hud.targetLock.progressPct}%`}
+                  </span>
+                  <span className="text-text-primary">{hud.targetLock.targetName}</span>
+                  <span className="text-text-muted">{hud.targetLock.distanceMeters}m</span>
+                </div>
+              </div>
+            )}
+
+          <div className="fixed bottom-24 left-1/2 -translate-x-1/2 pointer-events-none">
+            <div
+              className={`px-3 py-1 rounded-xs bg-bg-primary/80 backdrop-blur-md border font-mono text-[11px] font-myanmar flex items-center gap-2 shadow-panel ${
+                hud.targetLock.status === 'LOCKED'
+                  ? 'border-hostile text-hostile font-bold animate-pulse'
+                  : hud.targetLock.status === 'ACQUIRING'
+                    ? 'border-warning text-warning font-semibold'
+                    : 'border-surface-border text-text-secondary'
+              }`}
+            >
+              <Target className="w-3.5 h-3.5 shrink-0" />
+              <span>
+                {hud.targetLock.status === 'LOCKED'
+                  ? tCompact(
+                      `TARGET LOCKED (${hud.targetLock.distanceMeters}m) — [LMB] FIRE SAM`,
+                      `ပစ်မှတ်ချိတ်ပြီး (${hud.targetLock.distanceMeters}m) — [LMB] ဒုံးကျည်ပစ်`,
+                      lang
+                    )
+                  : hud.targetLock.status === 'ACQUIRING'
+                    ? tCompact(
+                        `ACQUIRING IR LOCK ${hud.targetLock.progressPct}% — HOLD ON TARGET`,
+                        `ပစ်မှတ်ချိတ်ဆက်နေသည် ${hud.targetLock.progressPct}% — ထိန်းထားပါ`,
+                        lang
+                      )
+                    : tCompact(
+                        'FIM-92 STINGER SEEKER — AIM AT HELICOPTER TO LOCK [RMB]',
+                        'လေယာဉ်ပစ်ဒုံးကျည် — ရဟတ်ယာဉ်ကိုချိန်၍ ပစ်မှတ်ချိတ်ပါ [RMB]',
+                        lang
+                      )}
+              </span>
+            </div>
+          </div>
+        </>
       )}
 
       {/* FPV / Overhead Quadcopter Bomber Drone Optical Bomb-Sight Overlay */}

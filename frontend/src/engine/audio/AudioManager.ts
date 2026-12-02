@@ -318,6 +318,34 @@ export class AudioManager {
     src.start(0);
   }
 
+  /**
+   * Synthesizes authentic FIM-92 Stinger IR/UV Seeker audio cue:
+   * - Acquiring: low-mid pulsed seeker growl (~740 Hz)
+   * - Locked: crisp high-pitch continuous lock chime (~1480 Hz)
+   */
+  public playSeekerBeep(locked: boolean): void {
+    if (!this.ctx || !this.weaponGain || this.ctx.state !== 'running') return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = locked ? 'triangle' : 'sawtooth';
+    osc.frequency.setValueAtTime(locked ? 1480 : 720, now);
+    if (!locked) {
+      osc.frequency.exponentialRampToValueAtTime(840, now + 0.06);
+    }
+
+    const dur = locked ? 0.095 : 0.075;
+    const peak = locked ? 0.16 : 0.09;
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(peak, now + 0.008);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+
+    osc.connect(gain);
+    gain.connect(this.weaponGain);
+    osc.start(now);
+    osc.stop(now + dur + 0.01);
+  }
+
   public play3D(
     soundId: SoundId,
     worldPos: THREE.Vector3,

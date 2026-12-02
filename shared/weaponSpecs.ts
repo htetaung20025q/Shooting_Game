@@ -17,6 +17,7 @@ export type SharedWeaponId =
   | 'deagle_50_pistol'
   | 'rpg7_launcher'
   | 'carl_gustaf_at'
+  | 'stinger_manpads'
   | 'm79_launcher'
   | 'drone_bomber';
 
@@ -62,8 +63,11 @@ export interface SharedWeaponSpec {
   readonly unlockCostCredits: number;
   readonly hipOffset: readonly [number, number, number];
   readonly isRocketLauncher?: boolean;
-  readonly projectileType?: 'HITSCAN' | 'ROCKET' | 'GRENADE' | 'DRONE';
+  readonly projectileType?: 'HITSCAN' | 'ROCKET' | 'GRENADE' | 'DRONE' | 'HOMING_MISSILE';
   readonly splashRadiusMeters?: number;
+  readonly lockOnRangeMeters?: number;
+  readonly lockOnDurationSec?: number;
+  readonly lockOnConeDeg?: number;
 }
 
 export const SHARED_WEAPON_SPECS: Readonly<Record<SharedWeaponId, SharedWeaponSpec>> = {
@@ -715,6 +719,43 @@ export const SHARED_WEAPON_SPECS: Readonly<Record<SharedWeaponId, SharedWeaponSp
     projectileType: 'ROCKET',
     splashRadiusMeters: 10.5,
   },
+  stinger_manpads: {
+    id: 'stinger_manpads',
+    name: 'FIM-92 STINGER AA MANPADS',
+    category: 'HEAVY LAUNCHER',
+    modelPath: '/assets/models/stinger_manpads.glb',
+    caliber: '70mm IR/UV Homing SAM',
+    audioFire: 'heli_missile_fire',
+    fireModes: ['LAUNCHER'],
+    damage: 760,
+    headshotMultiplier: 1.0,
+    limbMultiplier: 1.0,
+    rpm: 20,
+    magazineSize: 1,
+    maxReserveAmmo: 4,
+    reloadDurationSec: 3.4,
+    effectiveRangeMeters: 340,
+    maxRangeMeters: 480,
+    pellets: 1,
+    hipSpreadRad: 0.008,
+    adsSpreadRad: 0.001,
+    moveSpreadPenaltyRad: 0.012,
+    recoilPitchDeg: 5.4,
+    recoilYawDeg: 0.85,
+    recoilKickBack: 0.088,
+    adsFovDeg: 44,
+    adsTransitionSpeed: 9.2,
+    moveSpeedMultiplier: 0.83,
+    unlockLevel: 1,
+    unlockCostCredits: 0,
+    hipOffset: [0.165, -0.13, -0.29],
+    isRocketLauncher: true,
+    projectileType: 'HOMING_MISSILE',
+    splashRadiusMeters: 11.0,
+    lockOnRangeMeters: 480,
+    lockOnDurationSec: 1.35,
+    lockOnConeDeg: 11.0,
+  },
 };
 
 export const ALL_SHARED_WEAPON_IDS: readonly SharedWeaponId[] = [
@@ -736,6 +777,7 @@ export const ALL_SHARED_WEAPON_IDS: readonly SharedWeaponId[] = [
   'deagle_50_pistol',
   'rpg7_launcher',
   'carl_gustaf_at',
+  'stinger_manpads',
   'm79_launcher',
   'drone_bomber',
 ];

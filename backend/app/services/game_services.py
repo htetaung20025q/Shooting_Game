@@ -51,6 +51,7 @@ STARTER_WEAPONS: list[WeaponIdLiteral] = [
     "deagle_50_pistol",
     "rpg7_launcher",
     "carl_gustaf_at",
+    "stinger_manpads",
     "m79_launcher",
     "drone_bomber",
 ]
@@ -71,6 +72,7 @@ WEAPON_CATALOG: dict[WeaponIdLiteral, tuple[int, int]] = {
     "deagle_50_pistol": (1, 0),
     "rpg7_launcher": (1, 0),
     "carl_gustaf_at": (1, 0),
+    "stinger_manpads": (1, 0),
     "m79_launcher": (1, 0),
     "drone_bomber": (1, 0),
     "awm_sniper": (1, 500),

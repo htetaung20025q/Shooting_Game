@@ -96,6 +96,12 @@ import { FPSController } from './player/FPSController';
 import { FirstPersonCamera } from './camera/FirstPersonCamera';
 import { WeaponSystem } from './weapons/WeaponSystem';
 import { WeaponViewModel } from './weapons/WeaponViewModel';
+import {
+  TargetLockSystem,
+  stepHomingMissileVelocity,
+  type LockableTarget,
+  type LockableTargetKind,
+} from './weapons/TargetLockSystem';
 import { ALL_WEAPON_IDS, WEAPON_REGISTRY } from './weapons/WeaponRegistry';
 import { SpatialAudioEngine } from './audio/SpatialAudioEngine';
 import { EnemyAISystem, type EnemyBot } from './ai/EnemyAISystem';
@@ -199,7 +205,11 @@ export class GameEngine {
     isPlayerAttacker: boolean;
     forcedTargetPos?: THREE.Vector3;
     remainingDist?: number;
+    homingTargetId?: string;
+    homingTargetKind?: LockableTargetKind;
   }> = [];
+
+  private readonly targetLock = new TargetLockSystem();
 
   // Autonomous Tactical Quadcopter Bomber Drones (deployed by BOTH factions so enemies also strike from the sky!)
   private readonly activeSkyDrones: Array<{
@@ -775,6 +785,30 @@ export class GameEngine {
           this.mapRenderer.spawnBlastCraterAndExplosion(fx.pos, new THREE.Vector3(0, 1, 0), 1.55);
           this.audio.play3D('explosion', fx.pos, 1.45, 9, 165, 0.04);
         },
+        onArtilleryLaunchFx: (fx) => {
+          if (fx.attackerId !== this.colyseusMp?.selfPlayerId) {
+            this.audio.play3D('rpg_launch', fx.origin, 0.85, 16, 260, 0.04, 0.66);
+            const tGroundY = this.sampleActiveTerrainHeight(fx.targetX, fx.targetZ);
+            this.audio.play3D(
+              'bomb_whistle',
+              new THREE.Vector3(fx.targetX, tGroundY + 25, fx.targetZ),
+              1.05,
+              18,
+              240,
+              0.03,
+              0.84
+            );
+          }
+        },
+        onArtilleryImpactFx: (fx) => {
+          this.mapRenderer?.spawnBlastCraterAndExplosion(fx.pos, new THREE.Vector3(0, 1, 0), 1.75);
+          this.audio.play3D('explosion', fx.pos, 1.45, 14, 240, 0.04);
+          const distToPlayer = this.player.feetPos.distanceTo(fx.pos);
+          if (distToPlayer < 45) {
+            const shake = Math.max(2.0, (1 - distToPlayer / 45) * 14.0);
+            this.fpCamera.triggerLandingImpulse(shake);
+          }
+        },
         onHealCompleted: (pkt) => {
           this.health = pkt.hp;
           this.medkits = pkt.medkits;
@@ -1286,7 +1320,7 @@ export class GameEngine {
   }
 
   public isArtilleryAvailable(): boolean {
-    return !this.isPrivateColyseusMp && !this.isMultiplayer;
+    return !this.isMultiplayer;
   }
 
   public selectArtillerySlot(): void {
@@ -1352,6 +1386,9 @@ export class GameEngine {
     if (this.screenState !== 'IN_GAME' || this.health <= 0 || !this.isArtilleryAvailable()) {
       return false;
     }
+    if (this.isPrivateColyseusMp && this.mpRoundPhase !== 'ACTIVE') {
+      return false;
+    }
     if (this.artillery.equipped && this.artilleryMortar && !this.artilleryMortar.isPrepared) {
       this.audio.play2D('dry_fire', 0.5, 0.02);
       return false;
@@ -1370,6 +1407,9 @@ export class GameEngine {
       this.audio.play2D('dry_fire', 0.58, 0.02);
       this.emitSnapshot();
       return false;
+    }
+    if (this.isPrivateColyseusMp && this.colyseusMp) {
+      this.colyseusMp.sendArtilleryFireCommand(res.pin.x, res.pin.z);
     }
     if (this.activeMode === 'BAGO_OPEN_WORLD') {
       this.aiSystem?.notifyPlayerWeaponFiredInRoam();
@@ -2863,6 +2903,7 @@ export class GameEngine {
     this.passengerSystem.clear();
     this.bagoOps.reset();
     this.artillery.reset((g) => this.mapRenderer?.removeSceneGroup(g));
+    this.targetLock.reset();
     this.artilleryMortar?.reset();
     this.cachedArtilleryAimDist = null;
     this.aiSystem?.setPassiveRoamMode(false);
@@ -2995,6 +3036,7 @@ export class GameEngine {
     this.passengerSystem.clear();
     this.bagoOps.reset();
     this.artillery.reset((g) => this.mapRenderer?.removeSceneGroup(g));
+    this.targetLock.reset();
     this.artilleryMortar?.reset();
     this.cachedArtilleryAimDist = null;
     this.aiSystem?.setPassiveRoamMode(false);
@@ -3352,7 +3394,8 @@ export class GameEngine {
               this.viewModel.rig.visible = true;
             }
           }
-        }
+        },
+        this.camera?.position ?? this.player.feetPos
       );
 
       // Step AI Squad Vehicle Boarding, Seated Synchronization & Safe Disembarking
@@ -3638,6 +3681,8 @@ export class GameEngine {
       );
     }
 
+    this.updateTargetLock(dt, activePlay, WEAPON_REGISTRY[this.weapons.activeState.weaponId]);
+
     this.stepActiveRockets(dt);
     this.stepActiveFallingBombs(dt);
     if (activePlay && this.isArtilleryAvailable()) {
@@ -3693,6 +3738,8 @@ export class GameEngine {
           this.mapRenderer.spawnRocketSmokePuff(pos, 0.56);
         },
         onShellImpact: (ev) => {
+          // In Colyseus Private MP rooms (1v1 / 5v5 / Co-op), server broadcasts authoritative impacts & damage!
+          if (this.isPrivateColyseusMp) return;
           this.detonateExplosiveOrdnance(
             'rpg7_launcher',
             ev.impactPoint,
@@ -3900,9 +3947,11 @@ export class GameEngine {
       return;
     }
 
-    // Physical 3D RPG-7 Rocket OR M79 40mm HE Grenade Launch!
+    // Physical 3D RPG-7 Rocket, M79 40mm HE Grenade, OR FIM-92 Stinger Homing SAM Launch!
     if (cfg.isRocketLauncher && rays.length > 0) {
       const isGrenade = cfg.projectileType === 'GRENADE';
+      const isHomingSam = cfg.projectileType === 'HOMING_MISSILE';
+      const lockedTarget = isHomingSam ? this.targetLock.getLockedTarget() : null;
       const dir = rays[0].direction.clone();
       if (isGrenade) {
         dir.y += 0.045;
@@ -3916,8 +3965,14 @@ export class GameEngine {
         dir,
         this.playerFaction,
         this.localCallsign,
-        true
+        true,
+        undefined,
+        lockedTarget?.id,
+        lockedTarget?.kind
       );
+      if (isHomingSam) {
+        this.targetLock.reset();
+      }
       if (this.isPrivateColyseusMp) {
         this.flushPrivateMpMoveInput(false);
         this.colyseusMp.sendFireCommand(
@@ -4363,12 +4418,22 @@ export class GameEngine {
     attackerFaction: FactionId,
     attackerCallsign: string,
     isPlayerAttacker: boolean,
-    forcedTargetPos?: THREE.Vector3
+    forcedTargetPos?: THREE.Vector3,
+    homingTargetId?: string,
+    homingTargetKind?: LockableTargetKind
   ): void {
     const group = this.mapRenderer.createRocketProjectileGroup(isGrenade);
     group.position.copy(startPos);
     group.lookAt(startPos.clone().add(dir));
-    const speed = forcedTargetPos ? (isGrenade ? 72.0 : 95.0) : isGrenade ? 46.0 : 68.0;
+    const speed = forcedTargetPos
+      ? isGrenade
+        ? 72.0
+        : 95.0
+      : isGrenade
+        ? 46.0
+        : homingTargetId
+          ? 74.0
+          : 68.0;
     this.activeRockets.push({
       weaponId,
       isGrenade,
@@ -4382,7 +4447,110 @@ export class GameEngine {
       isPlayerAttacker,
       forcedTargetPos,
       remainingDist: forcedTargetPos ? startPos.distanceTo(forcedTargetPos) : undefined,
+      homingTargetId,
+      homingTargetKind,
     });
+  }
+
+  private updateTargetLock(
+    dt: number,
+    activePlay: boolean,
+    cfg: (typeof WEAPON_REGISTRY)[WeaponId]
+  ): void {
+    const canSeek =
+      activePlay &&
+      this.health > 0 &&
+      !this.artillery.equipped &&
+      !this.isDroneFpActive &&
+      !this.vehicleManager?.getPlayerVehicle() &&
+      cfg.projectileType === 'HOMING_MISSILE' &&
+      !this.weapons.activeState.isReloading &&
+      this.weapons.activeState.ammoInMag > 0 &&
+      this.camera !== null;
+
+    if (!canSeek || !this.camera) {
+      this.targetLock.reset();
+      return;
+    }
+
+    const targets: LockableTarget[] = [];
+    const ownVehId = this.vehicleManager?.activePlayerVehicleId ?? null;
+
+    if (this.vehicleManager) {
+      for (const v of this.vehicleManager.vehicles) {
+        if (v.destroyed || v.id === ownVehId) continue;
+        const speed = v.physics.forwardSpeedMps;
+        const vel = new THREE.Vector3(
+          -Math.sin(v.physics.yaw) * speed,
+          0,
+          -Math.cos(v.physics.yaw) * speed
+        );
+        const isHeli = v.typeId === 'helicopter';
+        targets.push({
+          id: v.id,
+          kind: isHeli ? 'HELICOPTER' : 'VEHICLE',
+          name: v.displayName,
+          position: v.physics.pos.clone().add(new THREE.Vector3(0, isHeli ? 1.45 : 1.25, 0)),
+          velocity: vel,
+        });
+      }
+    }
+
+    for (const sd of this.activeSkyDrones) {
+      if (sd.hp <= 0 || !sd.group.visible || sd.faction === this.playerFaction) continue;
+      targets.push({
+        id: sd.id,
+        kind: 'SKY_DRONE',
+        name: sd.callsign,
+        position: sd.pos.clone(),
+        velocity: sd.vel.clone(),
+      });
+    }
+
+    const eyeOrigin = this.camera.position.clone();
+    const aimDir = new THREE.Vector3(0, 0, -1).applyQuaternion(this.camera.quaternion).normalize();
+
+    this.targetLock.update({
+      dt,
+      active: true,
+      eyeOrigin,
+      aimDir,
+      camera: this.camera,
+      targets,
+      maxRangeMeters: cfg.lockOnRangeMeters ?? 480,
+      lockDurationSec: cfg.lockOnDurationSec ?? 1.35,
+      coneDeg: cfg.lockOnConeDeg ?? 11.0,
+      hasLineOfSight: (origin, dir, dist) => {
+        const hit = this.physics.castWorldRay(origin, dir, Math.max(0.5, dist - 2.5));
+        return hit === null;
+      },
+      onSeekerBeep: (locked) => {
+        this.audio.playSeekerBeep(locked);
+      },
+    });
+  }
+
+  private resolveHomingTargetKinematics(
+    targetId: string,
+    kind: LockableTargetKind | undefined
+  ): { readonly pos: THREE.Vector3; readonly vel: THREE.Vector3; readonly fuseMeters: number } | null {
+    if (kind === 'SKY_DRONE') {
+      const sd = this.activeSkyDrones.find((d) => d.id === targetId && d.hp > 0 && d.group.visible);
+      if (!sd) return null;
+      return { pos: sd.pos.clone(), vel: sd.vel.clone(), fuseMeters: 3.6 };
+    }
+    if (this.vehicleManager) {
+      const v = this.vehicleManager.vehicles.find((item) => item.id === targetId && !item.destroyed);
+      if (!v) return null;
+      const speed = v.physics.forwardSpeedMps;
+      const isHeli = v.typeId === 'helicopter';
+      return {
+        pos: v.physics.pos.clone().add(new THREE.Vector3(0, isHeli ? 1.45 : 1.25, 0)),
+        vel: new THREE.Vector3(-Math.sin(v.physics.yaw) * speed, 0, -Math.cos(v.physics.yaw) * speed),
+        fuseMeters: isHeli ? 4.8 : 3.6,
+      };
+    }
+    return null;
   }
 
   private enterDroneFpMode(bombCount = 2): void {
@@ -4755,7 +4923,8 @@ export class GameEngine {
     for (let i = this.activeRockets.length - 1; i >= 0; i--) {
       const r = this.activeRockets[i];
       r.age += dt;
-      if (r.age > 4.5) {
+      const maxAge = r.homingTargetId ? 8.0 : 4.5;
+      if (r.age > maxAge) {
         this.mapRenderer.removeRocketProjectileGroup(r.group);
         this.activeRockets.splice(i, 1);
         continue;
@@ -4796,8 +4965,30 @@ export class GameEngine {
         continue;
       }
 
+      let proximityImpactPoint: THREE.Vector3 | null = null;
       if (r.isGrenade) {
         r.vel.y -= 13.5 * dt;
+      } else if (r.homingTargetId) {
+        const targetKin = this.resolveHomingTargetKinematics(r.homingTargetId, r.homingTargetKind);
+        if (targetKin) {
+          if (r.age >= 0.16) {
+            stepHomingMissileVelocity(r.pos, r.vel, targetKin.pos, targetKin.vel, dt, 145.0, 4.2);
+          } else {
+            r.vel.multiplyScalar(1 + dt * 1.4);
+          }
+          // Authentic Stinger IR proximity fuse detonates when crossing within 4.8m of flying helicopter
+          const nextPos = r.pos.clone().addScaledVector(r.vel, dt);
+          if (
+            r.pos.distanceTo(targetKin.pos) <= targetKin.fuseMeters ||
+            nextPos.distanceTo(targetKin.pos) <= targetKin.fuseMeters
+          ) {
+            proximityImpactPoint = targetKin.pos.clone();
+          }
+        } else {
+          // Target destroyed mid-flight -> gracefully continue ballistic flight
+          r.homingTargetId = undefined;
+          r.vel.y -= 3.2 * dt;
+        }
       } else {
         const speed = r.vel.length();
         if (speed < 112) {
@@ -4810,8 +5001,11 @@ export class GameEngine {
       const stepDist = stepVec.length();
       const stepDir = stepVec.clone().divideScalar(Math.max(stepDist, 1e-5));
 
-      const worldHit = this.physics.castWorldRay(r.pos, stepDir, stepDist + 0.25);
-      let impactPoint: THREE.Vector3 | null = worldHit ? worldHit.point : null;
+      const worldHit = proximityImpactPoint
+        ? null
+        : this.physics.castWorldRay(r.pos, stepDir, stepDist + 0.25);
+      let impactPoint: THREE.Vector3 | null =
+        proximityImpactPoint ?? (worldHit ? worldHit.point : null);
       let impactNormal: THREE.Vector3 = worldHit ? worldHit.normal : new THREE.Vector3(0, 1, 0);
 
       if (this.isPrivateColyseusMp && !impactPoint) {
@@ -4997,7 +5191,38 @@ export class GameEngine {
                 1.35
               );
               this.audio.play3D('explosion', vRes.worldPos, 1.4, 9.0, 130.0, 0.04);
+              if (isPlayerAttacker && v.typeId === 'helicopter') {
+                this.localScore += 350;
+                this.scoreNotification = {
+                  text: '+350 HELICOPTER SHOT DOWN',
+                  bonus: 'AIR THREAT ELIMINATED',
+                  timestamp: performance.now(),
+                };
+              }
             }
+          }
+        }
+      }
+
+      // Blast damage against enemy UAV Sky Drones (e.g., Stinger SAM airburst)
+      for (const sd of this.activeSkyDrones) {
+        if (sd.hp <= 0 || !sd.group.visible || sd.faction === attackerFaction) continue;
+        const dDrone = sd.pos.distanceTo(impactPoint);
+        if (dDrone <= radius + 2.0) {
+          if (isPlayerAttacker) hitAnyEnemy = true;
+          sd.hp = 0;
+          sd.group.visible = false;
+          sd.respawnTimer = 22.0;
+          anyFatal = true;
+          this.mapRenderer.spawnBlastCraterAndExplosion(sd.pos, new THREE.Vector3(0, 1, 0), 0.95);
+          this.audio.play3D('explosion', sd.pos, 1.25, 8.0, 120.0, 0.03);
+          if (isPlayerAttacker) {
+            this.localScore += 125;
+            this.scoreNotification = {
+              text: '+125 ENEMY BOMBER DRONE SHOT DOWN',
+              bonus: 'AIRSPACE CLEARED',
+              timestamp: performance.now(),
+            };
           }
         }
       }
@@ -6506,6 +6731,7 @@ export class GameEngine {
         playerZ: this.player.feetPos.z,
         aimDistanceMeters: this.cachedArtilleryAimDist,
       }),
+      targetLock: this.targetLock.getHudState().active ? this.targetLock.getHudState() : null,
     };
   }
 }

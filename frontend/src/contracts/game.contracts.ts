@@ -27,6 +27,7 @@ export const WeaponIdSchema = z.enum([
   'deagle_50_pistol',
   'rpg7_launcher',
   'carl_gustaf_at',
+  'stinger_manpads',
   'm79_launcher',
   'drone_bomber',
 ]);
@@ -353,8 +354,26 @@ export interface WeaponConfig {
   readonly unlockCostCredits: number;
   readonly hipOffset: readonly [number, number, number];
   readonly isRocketLauncher?: boolean;
-  readonly projectileType?: 'HITSCAN' | 'ROCKET' | 'GRENADE' | 'DRONE';
+  readonly projectileType?: 'HITSCAN' | 'ROCKET' | 'GRENADE' | 'DRONE' | 'HOMING_MISSILE';
   readonly splashRadiusMeters?: number;
+  readonly lockOnRangeMeters?: number;
+  readonly lockOnDurationSec?: number;
+  readonly lockOnConeDeg?: number;
+}
+
+export type TargetLockStatus = 'IDLE' | 'SCANNING' | 'ACQUIRING' | 'LOCKED';
+
+export interface TargetLockHudState {
+  readonly active: boolean;
+  readonly status: TargetLockStatus;
+  readonly progressPct: number;
+  readonly targetId: string | null;
+  readonly targetKind: 'HELICOPTER' | 'SKY_DRONE' | 'VEHICLE' | null;
+  readonly targetName: string | null;
+  readonly distanceMeters: number;
+  readonly screenX: number;
+  readonly screenY: number;
+  readonly onScreen: boolean;
 }
 
 export const SettingsSchema = z.object({
@@ -627,6 +646,7 @@ export interface HudTelemetrySnapshot {
   readonly zombieHud?: ZombieHudState | null;
   readonly bagoOps?: BagoOpsHudState | null;
   readonly artillery?: ArtilleryHudState | null;
+  readonly targetLock?: TargetLockHudState | null;
 }
 
 export const PlayerProfileDtoSchema = z.object({

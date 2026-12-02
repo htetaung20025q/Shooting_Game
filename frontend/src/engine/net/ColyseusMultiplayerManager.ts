@@ -316,6 +316,21 @@ export interface ColyseusCallbacks {
     vehicleId: string;
     pos: THREE.Vector3;
   }) => void;
+  onArtilleryLaunchFx?: (fx: {
+    eventId: number;
+    attackerId: string;
+    attackerTeam: TeamSide;
+    origin: THREE.Vector3;
+    targetX: number;
+    targetZ: number;
+  }) => void;
+  onArtilleryImpactFx?: (fx: {
+    eventId: number;
+    attackerId: string;
+    attackerTeam: TeamSide;
+    pos: THREE.Vector3;
+    radius: number;
+  }) => void;
   onHealCompleted?: (pkt: { hp: number; medkits: number; eventId: number }) => void;
   onRemoteShotFx: (fx: {
     eventId: number;
@@ -829,6 +844,48 @@ export class ColyseusMultiplayerManager {
           origin: this.tmpVecA.clone(),
           dir: this.tmpVecB.clone(),
           endPoint: this.tmpVecC.clone(),
+        });
+      }
+    );
+
+    room.onMessage(
+      'combat:artillery_launch',
+      (pkt: {
+        eventId: number;
+        attackerId: string;
+        attackerTeam: TeamSide;
+        origin: [number, number, number];
+        targetX: number;
+        targetZ: number;
+      }) => {
+        if (!this.eventDedup.markAndCheckNew(pkt.eventId)) return;
+        this.callbacks.onArtilleryLaunchFx?.({
+          eventId: pkt.eventId,
+          attackerId: pkt.attackerId,
+          attackerTeam: pkt.attackerTeam,
+          origin: new THREE.Vector3(pkt.origin[0], pkt.origin[1], pkt.origin[2]),
+          targetX: pkt.targetX,
+          targetZ: pkt.targetZ,
+        });
+      }
+    );
+
+    room.onMessage(
+      'combat:artillery_impact',
+      (pkt: {
+        eventId: number;
+        attackerId: string;
+        attackerTeam: TeamSide;
+        pos: [number, number, number];
+        radius: number;
+      }) => {
+        if (!this.eventDedup.markAndCheckNew(pkt.eventId)) return;
+        this.callbacks.onArtilleryImpactFx?.({
+          eventId: pkt.eventId,
+          attackerId: pkt.attackerId,
+          attackerTeam: pkt.attackerTeam,
+          pos: new THREE.Vector3(pkt.pos[0], pkt.pos[1], pkt.pos[2]),
+          radius: pkt.radius,
         });
       }
     );
@@ -1570,6 +1627,16 @@ export class ColyseusMultiplayerManager {
       shotId,
       turretYaw,
       cannonPitch,
+    });
+  }
+
+  public sendArtilleryFireCommand(targetX: number, targetZ: number): void {
+    if (!this.room || !this.connected) return;
+    const strikeId = `arty_${this.selfPlayerId.slice(0, 6)}_${++this.driveSeq}_${Math.random().toString(36).slice(2, 6)}`;
+    this.room.send('artillery:fire', {
+      strikeId,
+      targetX,
+      targetZ,
     });
   }
 

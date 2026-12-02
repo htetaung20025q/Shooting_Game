@@ -2,12 +2,14 @@ import type { Client } from '@colyseus/core';
 import type { Logger } from 'pino';
 import {
   HEAL_CONSTANTS,
+  MULTIPLAYER_MAP_SPECS,
   SIMULATION_CONSTANTS,
   type AllySquadOrder,
   type HitboxZone,
   type MultiplayerMapId,
   type PlayerStance,
 } from '../../../shared/multiplayerTypes.js';
+import { clampNumber, sampleMapWalkableHeight } from '../../../shared/terrainMath.js';
 import { SHARED_WEAPON_SPECS, type SharedWeaponId } from '../../../shared/weaponSpecs.js';
 import type { MatchController } from '../rooms/MatchController.js';
 import type { GameState } from '../state/GameState.js';
@@ -50,6 +52,16 @@ interface BotRuntimeAiState {
   shotSeq: number;
 }
 
+interface PendingArtilleryShell {
+  readonly attackerId: string;
+  readonly attackerTeam: string;
+  readonly attackerCallsign: string;
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  remainingSec: number;
+}
+
 export class CombatSimulationCoordinator {
   public readonly inputValidator = new InputValidator();
   public readonly antiCheat: AntiCheatService;
@@ -63,6 +75,8 @@ export class CombatSimulationCoordinator {
   public readonly zombies = new ZombieSimulationSystem();
 
   private readonly botAi = new Map<string, BotRuntimeAiState>();
+  private readonly pendingArtilleryShells: PendingArtilleryShell[] = [];
+  private readonly artilleryLastFireMs = new Map<string, number>();
   private eventSeq = 0;
   private activeState: GameState | null = null;
 
@@ -90,6 +104,7 @@ export class CombatSimulationCoordinator {
     this.snapshots.clearPlayer(playerId);
     this.antiCheat.clearPlayer(playerId);
     this.botAi.delete(playerId);
+    this.artilleryLastFireMs.delete(playerId);
   }
 
   public setMapId(mapId: MultiplayerMapId): void {
@@ -100,6 +115,8 @@ export class CombatSimulationCoordinator {
     this.activeState = state;
     this.setMapId(state.mapId);
     this.botAi.clear();
+    this.pendingArtilleryShells.length = 0;
+    this.artilleryLastFireMs.clear();
     this.snapshots.clearAll();
     this.vehicles.spawnInitialVehicles(state);
     if (state.mode === 'ZOMBIE_COOP') {
@@ -125,6 +142,8 @@ export class CombatSimulationCoordinator {
 
   public onRoundStarted(state: GameState): void {
     this.botAi.clear();
+    this.pendingArtilleryShells.length = 0;
+    this.artilleryLastFireMs.clear();
     this.snapshots.clearAll();
     this.vehicles.spawnInitialVehicles(state);
     const nowMs = Date.now();
@@ -260,6 +279,98 @@ export class CombatSimulationCoordinator {
     if (!validated.ok) return;
 
     this.vehicles.handleDriveInput(state, player, validated.cmd, nowMs);
+  }
+
+  public handleArtilleryFire(
+    state: GameState,
+    attacker: PlayerState,
+    raw: unknown,
+    nowMs = Date.now()
+  ): void {
+    if (!this.antiCheat.checkInputRateLimit(attacker.playerId, nowMs, 20)) return;
+    if (state.status !== 'IN_PROGRESS') return;
+    if (state.roundPhase !== 'ACTIVE') return;
+    if (!attacker.alive || attacker.vehicleId) return;
+
+    const validated = this.inputValidator.validateArtilleryFire(raw);
+    if (!validated.ok) return;
+    const cmd = validated.cmd;
+
+    if (!this.antiCheat.checkUniqueShotId(attacker.playerId, cmd.strikeId)) {
+      return;
+    }
+
+    const lastMs = this.artilleryLastFireMs.get(attacker.playerId) ?? 0;
+    if (nowMs - lastMs < 17_000) {
+      return;
+    }
+    this.artilleryLastFireMs.set(attacker.playerId, nowMs);
+
+    const mapSpec = MULTIPLAYER_MAP_SPECS[state.mapId] ?? MULTIPLAYER_MAP_SPECS.sector_zero;
+    const halfSpan = Math.max(80, mapSpec.sizeMeters * 0.5 - 6);
+    const tx = clampNumber(cmd.targetX, -halfSpan, halfSpan);
+    const tz = clampNumber(cmd.targetZ, -halfSpan, halfSpan);
+
+    // Deterministic 3-shell 120mm HE mortar barrage with realistic dispersion
+    const shells: Array<{ readonly x: number; readonly y: number; readonly z: number; readonly delaySec: number }> = [];
+    for (let i = 0; i < 3; i++) {
+      const ang = (deterministicHashFloat(cmd.strikeId, i * 2) + 0.5) * Math.PI * 2;
+      const rad = i === 0 ? 1.5 : 3.2 + (deterministicHashFloat(cmd.strikeId, i * 2 + 1) + 0.5) * 4.5;
+      const sx = clampNumber(tx + Math.cos(ang) * rad, -halfSpan, halfSpan);
+      const sz = clampNumber(tz + Math.sin(ang) * rad, -halfSpan, halfSpan);
+      const sy = sampleMapWalkableHeight(state.mapId, sx, sz);
+      const delaySec = Number((2.1 + i * 0.65).toFixed(2));
+      shells.push({ x: sx, y: sy, z: sz, delaySec });
+      this.pendingArtilleryShells.push({
+        attackerId: attacker.playerId,
+        attackerTeam: attacker.team,
+        attackerCallsign: attacker.callsign,
+        x: sx,
+        y: sy,
+        z: sz,
+        remainingSec: delaySec,
+      });
+    }
+
+    this.broadcaster.broadcast('combat:artillery_launch', {
+      eventId: ++this.eventSeq,
+      attackerId: attacker.playerId,
+      attackerTeam: attacker.team,
+      attackerCallsign: attacker.callsign,
+      origin: [attacker.x, attacker.y + 1.0, attacker.z],
+      targetX: tx,
+      targetZ: tz,
+      shells,
+    });
+  }
+
+  private stepPendingArtillery(state: GameState, dt: number): void {
+    if (this.pendingArtilleryShells.length === 0) return;
+    if (state.roundPhase !== 'ACTIVE') {
+      this.pendingArtilleryShells.length = 0;
+      return;
+    }
+
+    for (let i = this.pendingArtilleryShells.length - 1; i >= 0; i--) {
+      const sh = this.pendingArtilleryShells[i];
+      sh.remainingSec -= dt;
+      if (sh.remainingSec > 0) continue;
+
+      this.pendingArtilleryShells.splice(i, 1);
+      const attacker = state.players.get(sh.attackerId);
+      const blastPos: Vec3 = { x: sh.x, y: sh.y, z: sh.z };
+
+      if (attacker) {
+        this.resolveCustomExplosion(state, attacker, 'artillery_120mm', blastPos, 185, 13.5);
+      }
+      this.broadcaster.broadcast('combat:artillery_impact', {
+        eventId: ++this.eventSeq,
+        attackerId: sh.attackerId,
+        attackerTeam: sh.attackerTeam,
+        pos: [sh.x, sh.y, sh.z],
+        radius: 13.5,
+      });
+    }
   }
 
   public handleTankFire(
@@ -659,6 +770,7 @@ export class CombatSimulationCoordinator {
       }
     );
     this.stepHealing(state, dt);
+    this.stepPendingArtillery(state, dt);
     this.stepTestBots(state, dt, nowMs);
     if (state.mode === 'ZOMBIE_COOP') {
       this.zombies.step(

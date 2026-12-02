@@ -763,7 +763,7 @@ export class VehicleManager {
     this.camInitialized = false;
     this.leadTrail.length = 0;
     this.leadTrailCumDist = 0;
-    this.audioSynth?.stop();
+    this.audioSynth?.stopAll();
     this.effectsPool.clear();
     for (const v of this.vehicles) {
       this.sceneRoot.remove(v.root);
@@ -1347,7 +1347,8 @@ export class VehicleManager {
     classifySurface: SurfaceClassifier,
     mapDef: TacticalMapDefinition,
     worldBoundsHalf = 524,
-    onVehicleDestroyed?: (v: DrivableVehicleRuntime) => void
+    onVehicleDestroyed?: (v: DrivableVehicleRuntime) => void,
+    listenerPos?: THREE.Vector3
   ): void {
     this.effectsPool.step(dt);
     this.lodCullCounter = (this.lodCullCounter + 1) % 10;
@@ -1669,8 +1670,27 @@ export class VehicleManager {
       }
     }
 
-    if (!this.getPlayerVehicle()) {
+    const playerVeh = this.getPlayerVehicle();
+    if (!playerVeh) {
       this.audioSynth?.stop();
+    }
+
+    // Keep helicopter rotor sound constant whenever an active helicopter is in the match (cockpit OR ground)
+    if (playerVeh?.typeId === 'helicopter' && !playerVeh.destroyed) {
+      this.audioSynth?.updateExternalHelicopter(dt, false, 999);
+    } else {
+      const refPos = listenerPos ?? (this.camInitialized ? this.camCurrentPos : null);
+      let nearestHeliDist = Number.POSITIVE_INFINITY;
+      for (const v of this.vehicles) {
+        if (v.destroyed || v.typeId !== 'helicopter') continue;
+        const d = refPos ? refPos.distanceTo(v.physics.pos) : 0;
+        if (d < nearestHeliDist) nearestHeliDist = d;
+      }
+      this.audioSynth?.updateExternalHelicopter(
+        dt,
+        Number.isFinite(nearestHeliDist),
+        nearestHeliDist
+      );
     }
   }
 

@@ -121,6 +121,12 @@ export const WEAPON_HAND_ANCHORS: Record<WeaponId, HandGripAnchors> = {
     leftForegripPos: new THREE.Vector3(-0.024, -0.05, -0.26),
     leftForegripRot: new THREE.Euler(0.1, -0.05, 0.04),
   },
+  stinger_manpads: {
+    rightGripPos: new THREE.Vector3(0.022, -0.056, -0.115),
+    rightGripRot: new THREE.Euler(0.12, 0.0, 0.0),
+    leftForegripPos: new THREE.Vector3(-0.024, -0.054, -0.27),
+    leftForegripRot: new THREE.Euler(0.1, -0.05, 0.04),
+  },
   m79_launcher: {
     rightGripPos: new THREE.Vector3(0.022, -0.056, 0.094),
     rightGripRot: new THREE.Euler(0.14, 0.0, 0.0),

@@ -60,6 +60,7 @@ export function resolveWeaponAnimationProfile(weaponId: WeaponId): WeaponAnimati
       return 'SHOTGUN_TUBE';
     case 'rpg7_launcher':
     case 'carl_gustaf_at':
+    case 'stinger_manpads':
       return 'LAUNCHER_RPG';
     case 'm79_launcher':
       return 'LAUNCHER_BREAK';
