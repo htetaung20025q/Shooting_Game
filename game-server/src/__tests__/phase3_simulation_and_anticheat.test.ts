@@ -878,4 +878,57 @@ describe('Phase 3: Authoritative Combat Simulation, Physics, Respawn & Security 
     expect(target.alive).toBe(false);
     expect(driver.kills).toBe(killsBeforeTankRam + 1);
   });
+
+  it('supports Position 4 120mm Artillery in both 1v1 (DUEL_1V1) and 5v5 (TEAM_5V5) rooms with authoritative damage, cooldown & salvo cap', () => {
+    for (const mode of ['DUEL_1V1', 'TEAM_5V5'] as const) {
+      const { state, controller, sim, p1, p2, broadcasts } = setupSimulationHarness();
+      state.mode = mode;
+      state.status = 'IN_PROGRESS';
+      state.roundPhase = 'ACTIVE';
+      p1.alive = true;
+      p1.hp = 100;
+      p1.vehicleId = '';
+      p2.alive = true;
+      p2.hp = 100;
+      p2.spawnProtectSec = 0;
+      p2.x = 12;
+      p2.z = 18;
+      p2.y = 1.2;
+
+      const t0 = 50_000;
+      // 1. Fire 120mm salvo directly onto enemy coordinates
+      sim.handleArtilleryFire(state, p1, { strikeId: `${mode}_salvo_1`, targetX: 12, targetZ: 18 }, t0);
+      expect(broadcasts.filter((b) => b.type === 'combat:artillery_launch').length).toBe(1);
+
+      // 2. Rapid-fire exploit within 7.5s cooldown must be rejected
+      sim.handleArtilleryFire(state, p1, { strikeId: `${mode}_salvo_spam`, targetX: 12, targetZ: 18 }, t0 + 3_000);
+      expect(broadcasts.filter((b) => b.type === 'combat:artillery_launch').length).toBe(1);
+
+      // 3. Step simulation 4 seconds so all 3 staggered 120mm HE shells detonate authoritatively
+      for (let s = 0; s < 120; s++) {
+        sim.stepSimulation(state, 1 / 30, controller, t0 + (s + 1) * 33);
+      }
+      expect(broadcasts.filter((b) => b.type === 'combat:artillery_impact').length).toBe(3);
+      expect(p2.alive).toBe(false);
+      expect(p1.kills).toBeGreaterThanOrEqual(1);
+
+      // 4. Exhaust remaining 5 salvos (total 6 max) and verify 7th salvo is blocked by server cap
+      for (let k = 2; k <= 7; k++) {
+        sim.handleArtilleryFire(
+          state,
+          p1,
+          { strikeId: `${mode}_salvo_${k}`, targetX: 20, targetZ: 20 },
+          t0 + k * 8_000
+        );
+      }
+      expect(broadcasts.filter((b) => b.type === 'combat:artillery_launch').length).toBe(6);
+
+      // 5. Starting a new round resets salvo cap & cooldown cleanly
+      sim.onRoundStarted(state);
+      state.roundPhase = 'ACTIVE';
+      p1.alive = true;
+      sim.handleArtilleryFire(state, p1, { strikeId: `${mode}_round2_1`, targetX: 10, targetZ: 10 }, t0 + 70_000);
+      expect(broadcasts.filter((b) => b.type === 'combat:artillery_launch').length).toBe(7);
+    }
+  });
 });

@@ -679,6 +679,8 @@ export class GameEngine {
           this.respawnCountdown = 0;
           this.spectatorTargetCallsign = null;
           this.weapons.refillAllAmmo();
+          this.artillery.reset((g) => this.mapRenderer?.removeSceneGroup(g));
+          this.artilleryMortar?.reset();
           this.player.resetAt([spawnX, spawnY, spawnZ], this.physics);
           this.fpCamera.setOrientation(spawnYaw, 0);
           this.scoreNotification = {
@@ -926,6 +928,8 @@ export class GameEngine {
             entry.headshot
           );
           if (isLocalVictim) {
+            this.artillery.equipped = false;
+            this.artilleryMortar?.stow();
             this.audio.voiceEvents.onMultiplayerCasualty();
           }
         },
@@ -1321,7 +1325,7 @@ export class GameEngine {
   }
 
   public isArtilleryAvailable(): boolean {
-    return !this.isMultiplayer;
+    return !this.isMultiplayer || this.isPrivateColyseusMp;
   }
 
   public selectArtillerySlot(): void {

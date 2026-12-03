@@ -77,6 +77,7 @@ export class CombatSimulationCoordinator {
   private readonly botAi = new Map<string, BotRuntimeAiState>();
   private readonly pendingArtilleryShells: PendingArtilleryShell[] = [];
   private readonly artilleryLastFireMs = new Map<string, number>();
+  private readonly artillerySalvosUsed = new Map<string, number>();
   private eventSeq = 0;
   private activeState: GameState | null = null;
 
@@ -105,6 +106,7 @@ export class CombatSimulationCoordinator {
     this.antiCheat.clearPlayer(playerId);
     this.botAi.delete(playerId);
     this.artilleryLastFireMs.delete(playerId);
+    this.artillerySalvosUsed.delete(playerId);
   }
 
   public setMapId(mapId: MultiplayerMapId): void {
@@ -117,6 +119,7 @@ export class CombatSimulationCoordinator {
     this.botAi.clear();
     this.pendingArtilleryShells.length = 0;
     this.artilleryLastFireMs.clear();
+    this.artillerySalvosUsed.clear();
     this.snapshots.clearAll();
     this.vehicles.spawnInitialVehicles(state);
     if (state.mode === 'ZOMBIE_COOP') {
@@ -144,6 +147,7 @@ export class CombatSimulationCoordinator {
     this.botAi.clear();
     this.pendingArtilleryShells.length = 0;
     this.artilleryLastFireMs.clear();
+    this.artillerySalvosUsed.clear();
     this.snapshots.clearAll();
     this.vehicles.spawnInitialVehicles(state);
     const nowMs = Date.now();
@@ -301,10 +305,15 @@ export class CombatSimulationCoordinator {
     }
 
     const lastMs = this.artilleryLastFireMs.get(attacker.playerId) ?? 0;
-    if (nowMs - lastMs < 17_000) {
+    if (nowMs - lastMs < 7_500) {
+      return;
+    }
+    const usedSalvos = this.artillerySalvosUsed.get(attacker.playerId) ?? 0;
+    if (usedSalvos >= 6) {
       return;
     }
     this.artilleryLastFireMs.set(attacker.playerId, nowMs);
+    this.artillerySalvosUsed.set(attacker.playerId, usedSalvos + 1);
 
     const mapSpec = MULTIPLAYER_MAP_SPECS[state.mapId] ?? MULTIPLAYER_MAP_SPECS.sector_zero;
     const halfSpan = Math.max(80, mapSpec.sizeMeters * 0.5 - 6);
