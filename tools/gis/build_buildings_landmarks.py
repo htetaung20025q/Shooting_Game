@@ -18,17 +18,54 @@ import numpy as np
 from shapely.affinity import scale as shp_scale
 from shapely.affinity import translate as shp_translate
 from shapely.geometry import LineString, MultiPolygon, Point, Polygon
+from shapely.ops import unary_union
 
 from glb_builder import MaterialSpec, MeshAccumulator, write_glb
 
 
-# Myanmar Eastern Bago architectural material palette (vertex-colored walls & roofs for rich variety in minimal draw calls)
+# Myanmar Eastern Bago architectural material palette — 5 distinct real Myanmar building facade styles + roof & gold trim
+FACADE_MATERIAL_NAMES = (
+    "BagoWallStucco",
+    "BagoFacadeShophouse",
+    "BagoFacadeTimberHouse",
+    "BagoFacadeModernRC",
+    "BagoFacadeCivicMonastery",
+    "BagoFacadeWarehouse",
+)
+
 BUILDING_MATERIALS = [
     MaterialSpec("BagoWallStucco", (1.0, 1.0, 1.0, 1.0), metallic=0.03, roughness=0.86),
+    MaterialSpec("BagoFacadeShophouse", (1.0, 1.0, 1.0, 1.0), metallic=0.08, roughness=0.80),
+    MaterialSpec("BagoFacadeTimberHouse", (1.0, 1.0, 1.0, 1.0), metallic=0.04, roughness=0.88),
+    MaterialSpec("BagoFacadeModernRC", (1.0, 1.0, 1.0, 1.0), metallic=0.08, roughness=0.76),
+    MaterialSpec("BagoFacadeCivicMonastery", (1.0, 1.0, 1.0, 1.0), metallic=0.08, roughness=0.78),
+    MaterialSpec("BagoFacadeWarehouse", (1.0, 1.0, 1.0, 1.0), metallic=0.34, roughness=0.68),
     MaterialSpec("BagoRoofMaterial", (1.0, 1.0, 1.0, 1.0), metallic=0.14, roughness=0.74),
     MaterialSpec("BagoWindowDark", (0.14, 0.19, 0.23, 1.0), metallic=0.35, roughness=0.28),
     MaterialSpec("BagoGoldTrim", (0.91, 0.72, 0.20, 1.0), metallic=0.72, roughness=0.30),
 ]
+
+
+def select_facade_material(category: str, levels: int, fvar: int, osm_id: int) -> str:
+    """Deterministically routes each Eastern Bago building to authentic real-world Myanmar styles.
+    Strictly keeps residential houses as real Myanmar homes (Timber / Modern RC / Stucco) — NEVER shops!
+    """
+    if category in ("shophouse_urban", "commercial_market"):
+        return "BagoFacadeShophouse"
+    if category in ("civic_institutional", "pagoda_religious", "palace_historic"):
+        return "BagoFacadeCivicMonastery"
+    if category == "industrial_warehouse":
+        return "BagoFacadeWarehouse"
+    # 100% authentic residential Myanmar homes (no repeated shopfront shutters on residential houses!)
+    h = (osm_id * 2654435761 + fvar * 37) & 0xFFFFFFFF
+    bucket = h % 10
+    if levels <= 1:
+        return "BagoFacadeTimberHouse" if bucket < 6 else ("BagoWallStucco" if bucket < 8 else "BagoFacadeModernRC")
+    if bucket < 3:
+        return "BagoFacadeTimberHouse"
+    if bucket < 6:
+        return "BagoWallStucco"
+    return "BagoFacadeModernRC"
 
 LANDMARK_MATERIALS = [
     MaterialSpec("ShweGoldLeaf", (0.95, 0.76, 0.18, 1.0), metallic=0.82, roughness=0.24),
@@ -229,40 +266,164 @@ def extrude_building_lod0(
     roof_col: tuple[float, float, float],
     cx: float,
     cz: float,
+    upper_wall_acc: MeshAccumulator | None = None,
 ) -> None:
     n = len(ring)
     if n < 3:
         return
     top_y = base_y + height_m
-    plinth_col = (wall_col[0] * 0.84, wall_col[1] * 0.82, wall_col[2] * 0.78)
-    eave_col = (roof_col[0] * 0.88, roof_col[1] * 0.88, roof_col[2] * 0.88)
+    plinth_col = (wall_col[0] * 0.78, wall_col[1] * 0.76, wall_col[2] * 0.72)
+    trim_col = (min(1.0, wall_col[0] * 1.04), min(1.0, wall_col[1] * 1.03), min(1.0, wall_col[2] * 1.00))
+    eave_col = (roof_col[0] * 0.86, roof_col[1] * 0.86, roof_col[2] * 0.86)
+    steel_col = (0.36, 0.38, 0.41)
 
     # Exact metric world-space UVs so the 1024x1024 PBR Myanmar Home Facade texture
-    # aligns 1 floor = 3.4m vertically and 2 shuttered window bays = 4.6m horizontally (ZERO giant dark bars!)
+    # aligns 1 floor = 3.4m vertically and 2 shuttered window bays = 4.6m horizontally
     v_top = max(1.0, round(height_m / 3.4))
+    plinth_h = min(0.58, height_m * 0.16)
+
     for i in range(n):
         x0, z0 = ring[i]
         x1, z1 = ring[(i + 1) % n]
         edge_len = math.hypot(x1 - x0, z1 - z0)
         if edge_len < 0.2:
             continue
+        # Outward unit normal in XZ plane (ring is CCW when viewed from +Y)
+        nx = -(z1 - z0) / edge_len
+        nz = (x1 - x0) / edge_len
         u_span = max(0.5, round(edge_len / 2.3) * 0.5)
-        wall_acc.add_quad(
-            (x0, base_y, z0),
-            (x1, base_y, z1),
-            (x1, top_y, z1),
-            (x0, top_y, z0),
-            color=wall_col,
-            uv_coords=((0.0, 0.0), (u_span, 0.0), (u_span, v_top), (0.0, v_top)),
-        )
 
-        # Authentic Myanmar ground-floor tropical rain awning / veranda eave on facades >= 4.4m wide
+        # 1. Main facade wall (for multi-story shophouses, ONLY ground floor uses storefront shutters;
+        #    upper stories use clean residential windows & balconies!)
+        split_y = base_y + 3.45
+        if upper_wall_acc is not None and height_m > 4.2:
+            wall_acc.add_quad(
+                (x0, base_y, z0),
+                (x1, base_y, z1),
+                (x1, split_y, z1),
+                (x0, split_y, z0),
+                color=wall_col,
+                uv_coords=((0.0, 0.0), (u_span, 0.0), (u_span, 1.0), (0.0, 1.0)),
+            )
+            v_upper = max(1.0, round((top_y - split_y) / 3.4))
+            upper_wall_acc.add_quad(
+                (x0, split_y, z0),
+                (x1, split_y, z1),
+                (x1, top_y, z1),
+                (x0, top_y, z0),
+                color=wall_col,
+                uv_coords=((0.0, 0.0), (u_span, 0.0), (u_span, v_upper), (0.0, v_upper)),
+            )
+        else:
+            wall_acc.add_quad(
+                (x0, base_y, z0),
+                (x1, base_y, z1),
+                (x1, top_y, z1),
+                (x0, top_y, z0),
+                color=wall_col,
+                uv_coords=((0.0, 0.0), (u_span, 0.0), (u_span, v_top), (0.0, v_top)),
+            )
+
+        # 2. 3D Raised Stepped Masonry Plinth Base (+0.11m outward projection)
+        if edge_len >= 1.6:
+            p_out = 0.11
+            px0, pz0 = x0 + nx * p_out, z0 + nz * p_out
+            px1, pz1 = x1 + nx * p_out, z1 + nz * p_out
+            py_top = base_y + plinth_h
+            # Front plinth skirt
+            wall_acc.add_quad(
+                (px0, base_y - 0.15, pz0),
+                (px1, base_y - 0.15, pz1),
+                (px1, py_top, pz1),
+                (px0, py_top, pz0),
+                color=plinth_col,
+                uv_coords=((0.0, 0.0), (u_span, 0.0), (u_span, 0.14), (0.0, 0.14)),
+            )
+            # Top sloped plinth water-table ledge
+            wall_acc.add_quad(
+                (px0, py_top, pz0),
+                (px1, py_top, pz1),
+                (x1, py_top + 0.05, z1),
+                (x0, py_top + 0.05, z0),
+                color=trim_col,
+                uv_coords=((0.0, 0.0), (u_span, 0.0), (u_span, 0.06), (0.0, 0.06)),
+            )
+
+        # 3. 3D Corner Structural Pilaster Column on buildings >= 4.2m tall
+        if height_m >= 4.2 and edge_len >= 2.8:
+            wall_acc.add_box(
+                x0 + nx * 0.06,
+                base_y + height_m * 0.5,
+                z0 + nz * 0.06,
+                0.28,
+                height_m,
+                0.28,
+                color=trim_col,
+            )
+
+        # 4. 3D Extruded Inter-Floor Cornice Ledges + Projecting Window Canopies on multi-story walls
+        if levels >= 2 and edge_len >= 3.0:
+            c_out = 0.16
+            c_thick = 0.22
+            for fl in range(1, min(levels, 6)):
+                fy = base_y + fl * 3.4
+                if fy >= top_y - 0.5:
+                    break
+                cx0, cz0 = x0 + nx * c_out, z0 + nz * c_out
+                cx1, cz1 = x1 + nx * c_out, z1 + nz * c_out
+                # Outer fascia face of floor slab cornice
+                wall_acc.add_quad(
+                    (cx0, fy - c_thick * 0.5, cz0),
+                    (cx1, fy - c_thick * 0.5, cz1),
+                    (cx1, fy + c_thick * 0.5, cz1),
+                    (cx0, fy + c_thick * 0.5, cz0),
+                    color=trim_col,
+                    uv_coords=((0.0, 0.0), (u_span, 0.0), (u_span, 0.08), (0.0, 0.08)),
+                )
+                # Top ledge of cornice
+                wall_acc.add_quad(
+                    (cx0, fy + c_thick * 0.5, cz0),
+                    (cx1, fy + c_thick * 0.5, cz1),
+                    (x1, fy + c_thick * 0.5, z1),
+                    (x0, fy + c_thick * 0.5, z0),
+                    color=trim_col,
+                    uv_coords=((0.0, 0.0), (u_span, 0.0), (u_span, 0.05), (0.0, 0.05)),
+                )
+                # Underside shadow soffit of cornice
+                wall_acc.add_quad(
+                    (x0, fy - c_thick * 0.5, z0),
+                    (x1, fy - c_thick * 0.5, z1),
+                    (cx1, fy - c_thick * 0.5, cz1),
+                    (cx0, fy - c_thick * 0.5, cz0),
+                    color=plinth_col,
+                    uv_coords=((0.0, 0.0), (u_span, 0.0), (u_span, 0.05), (0.0, 0.05)),
+                )
+
+                # Projecting 3D Tropical Concrete Sun-Breaker Window Hood above upper-floor windows
+                hood_y = fy + 2.38
+                if hood_y < top_y - 0.35 and edge_len >= 4.4 and i % 2 == 0:
+                    h_out = 0.34
+                    t0, t1 = 0.10, 0.90
+                    hx0 = x0 + (x1 - x0) * t0
+                    hz0 = z0 + (z1 - z0) * t0
+                    hx1 = x0 + (x1 - x0) * t1
+                    hz1 = z0 + (z1 - z0) * t1
+                    hox0, hoz0 = hx0 + nx * h_out, hz0 + nz * h_out
+                    hox1, hoz1 = hx1 + nx * h_out, hz1 + nz * h_out
+                    roof_acc.add_quad(
+                        (hox0, hood_y - 0.04, hoz0),
+                        (hox1, hood_y - 0.04, hoz1),
+                        (hx1, hood_y + 0.10, hz1),
+                        (hx0, hood_y + 0.10, hz0),
+                        uv_scale=0.4,
+                        color=trim_col,
+                    )
+
+        # 5. Authentic Myanmar Ground-Floor Tropical Shophouse Awning + 3D Steel Support Posts
         if edge_len >= 4.4 and height_m >= 4.6 and i % 2 == 0:
-            nx = -(z1 - z0) / edge_len
-            nz = (x1 - x0) / edge_len
             awning_y_wall = base_y + 3.45
-            awning_y_outer = base_y + 3.12
-            proj = 0.62
+            awning_y_outer = base_y + 3.06
+            proj = 0.72
             t0, t1 = 0.06, 0.94
             ax0 = x0 + (x1 - x0) * t0
             az0 = z0 + (z1 - z0) * t0
@@ -270,21 +431,39 @@ def extrude_building_lod0(
             az1 = z0 + (z1 - z0) * t1
             ox0, oz0 = ax0 + nx * proj, az0 + nz * proj
             ox1, oz1 = ax1 + nx * proj, az1 + nz * proj
+            # Sloped corrugated awning canopy (+Y upward-outward normal)
             roof_acc.add_quad(
-                (ax0, awning_y_wall, az0),
-                (ax1, awning_y_wall, az1),
-                (ox1, awning_y_outer, oz1),
                 (ox0, awning_y_outer, oz0),
+                (ox1, awning_y_outer, oz1),
+                (ax1, awning_y_wall, az1),
+                (ax0, awning_y_wall, az0),
                 uv_scale=0.35,
                 color=eave_col,
             )
+            # Front awning fascia drop lip
+            roof_acc.add_quad(
+                (ox0, awning_y_outer - 0.16, oz0),
+                (ox1, awning_y_outer - 0.16, oz1),
+                (ox1, awning_y_outer, oz1),
+                (ox0, awning_y_outer, oz0),
+                uv_scale=0.4,
+                color=trim_col,
+            )
+            # Slender 3D steel veranda support columns at both ends of awning
+            post_h = max(2.6, awning_y_outer - base_y)
+            wall_acc.add_box(ox0, base_y + post_h * 0.5, oz0, 0.10, post_h, 0.10, color=steel_col)
+            wall_acc.add_box(ox1, base_y + post_h * 0.5, oz1, 0.10, post_h, 0.10, color=steel_col)
 
-    # Roof geometry by architectural category (with proper corrugated/tile UV tiling + rooftop water tanks)
+    # 6. Roof geometry by architectural category (3D coping, ridge caps, water tanks & bulkheads)
     if roof_style == "flat_parapet":
-        parapet_h = 0.72
+        parapet_h = 0.78
+        inner_ring = [(cx + (x - cx) * 0.94, cz + (z - cz) * 0.94) for x, z in ring]
         for i in range(n):
             x0, z0 = ring[i]
             x1, z1 = ring[(i + 1) % n]
+            ix0, iz0 = inner_ring[i]
+            ix1, iz1 = inner_ring[(i + 1) % n]
+            # Outer parapet wall
             wall_acc.add_quad(
                 (x0, top_y, z0),
                 (x1, top_y, z1),
@@ -293,45 +472,163 @@ def extrude_building_lod0(
                 color=plinth_col,
                 uv_coords=((0.0, 0.0), (1.0, 0.0), (1.0, 0.18), (0.0, 0.18)),
             )
-        for i in range(n):
-            x0, z0 = ring[i]
-            x1, z1 = ring[(i + 1) % n]
-            roof_acc.add_tri((cx, top_y + 0.16, cz), (x0, top_y + 0.16, z0), (x1, top_y + 0.16, z1), color=roof_col)
-        # Authentic Myanmar urban rooftop water tank & stair bulkhead on flat shophouse/commercial roofs
+            # 3D Top parapet coping cap slab
+            wall_acc.add_quad(
+                (x0, top_y + parapet_h, z0),
+                (x1, top_y + parapet_h, z1),
+                (ix1, top_y + parapet_h, iz1),
+                (ix0, top_y + parapet_h, iz0),
+                color=trim_col,
+                uv_coords=((0.0, 0.0), (1.0, 0.0), (1.0, 0.08), (0.0, 0.08)),
+            )
+            # Inner parapet drop into recessed roof deck
+            wall_acc.add_quad(
+                (ix1, top_y + 0.14, iz1),
+                (ix0, top_y + 0.14, iz0),
+                (ix0, top_y + parapet_h, iz0),
+                (ix1, top_y + parapet_h, iz1),
+                color=plinth_col,
+                uv_coords=((0.0, 0.0), (1.0, 0.0), (1.0, 0.14), (0.0, 0.14)),
+            )
+            roof_acc.add_tri((cx, top_y + 0.14, cz), (ix0, top_y + 0.14, iz0), (ix1, top_y + 0.14, iz1), color=roof_col)
+        # Authentic Myanmar urban rooftop water tank on steel stand + stair bulkhead + HVAC box
         if levels >= 2:
-            roof_acc.add_cylinder_frustum(cx + 0.8, top_y + 0.2, cz - 0.6, 0.62, 0.62, 1.35, segments=8, color=(0.24, 0.42, 0.66))
-            wall_acc.add_box(cx - 0.9, top_y + 0.95, cz + 0.7, 2.1, 1.6, 1.8, color=plinth_col)
+            wall_acc.add_box(cx + 0.8, top_y + 0.45, cz - 0.6, 0.85, 0.55, 0.85, color=steel_col)
+            roof_acc.add_cylinder_frustum(cx + 0.8, top_y + 0.72, cz - 0.6, 0.62, 0.62, 1.35, segments=8, color=(0.20, 0.42, 0.68))
+            wall_acc.add_box(cx - 0.9, top_y + 1.05, cz + 0.7, 2.2, 1.85, 1.9, color=plinth_col)
+            roof_acc.add_box(cx - 0.9, top_y + 2.02, cz + 0.7, 2.45, 0.14, 2.15, color=eave_col)
     elif roof_style == "tiered_pyatthat":
         ridge_y1 = top_y + min(2.8, height_m * 0.25)
         ridge_y2 = ridge_y1 + min(2.6, height_m * 0.24)
         mid_ring = [(cx + (x - cx) * 0.58, cz + (z - cz) * 0.58) for x, z in ring]
-        eave_ring = [(cx + (x - cx) * 1.09, cz + (z - cz) * 1.09) for x, z in ring]
+        eave_ring = [(cx + (x - cx) * 1.10, cz + (z - cz) * 1.10) for x, z in ring]
         for i in range(n):
             ex0, ez0 = eave_ring[i]
             ex1, ez1 = eave_ring[(i + 1) % n]
             mx0, mz0 = mid_ring[i]
             mx1, mz1 = mid_ring[(i + 1) % n]
             roof_acc.add_quad((ex0, top_y - 0.18, ez0), (ex1, top_y - 0.18, ez1), (mx1, ridge_y1, mz1), (mx0, ridge_y1, mz0), uv_scale=0.35, color=roof_col)
+            roof_acc.add_quad((ex0, top_y - 0.42, ez0), (ex1, top_y - 0.42, ez1), (ex1, top_y - 0.18, ez1), (ex0, top_y - 0.18, ez0), uv_scale=0.4, color=eave_col)
             roof_acc.add_tri((mx0, ridge_y1 + 0.2, mz0), (mx1, ridge_y1 + 0.2, mz1), (cx, ridge_y2, cz), color=roof_col)
-        gold_acc.add_cylinder_frustum(cx, ridge_y2 - 0.2, cz, 0.55, 0.04, 2.2, segments=6)
+        gold_acc.add_cylinder_frustum(cx, ridge_y2 - 0.2, cz, 0.58, 0.04, 2.4, segments=8)
     else:
-        # Pitched hip / gable Myanmar home roof with deep 9% monsoon eave overhang & fascia band
-        pitch_h = min(3.6, max(1.45, height_m * 0.28))
-        eave_ring = [(cx + (x - cx) * 1.09, cz + (z - cz) * 1.09) for x, z in ring]
+        # Pitched hip / gable Myanmar home roof with deep 10% monsoon eave overhang, 3D fascia & ridge finial cap
+        pitch_h = min(3.8, max(1.5, height_m * 0.30))
+        eave_ring = [(cx + (x - cx) * 1.10, cz + (z - cz) * 1.10) for x, z in ring]
         apex = (cx, top_y + pitch_h, cz)
         for i in range(n):
             ex0, ez0 = eave_ring[i]
             ex1, ez1 = eave_ring[(i + 1) % n]
             roof_acc.add_tri((ex0, top_y - 0.18, ez0), (ex1, top_y - 0.18, ez1), apex, color=roof_col)
-            # Crisp fascia eave trim drop
+            # Crisp 3D fascia eave trim drop
             roof_acc.add_quad(
-                (ex0, top_y - 0.42, ez0),
-                (ex1, top_y - 0.42, ez1),
+                (ex0, top_y - 0.44, ez0),
+                (ex1, top_y - 0.44, ez1),
                 (ex1, top_y - 0.16, ez1),
                 (ex0, top_y - 0.16, ez0),
                 uv_scale=0.4,
                 color=eave_col,
             )
+            # Underside eave soffit sealing the 3D overhang cleanly when viewed from street level
+            x0, z0 = ring[i]
+            x1, z1 = ring[(i + 1) % n]
+            wall_acc.add_quad(
+                (x0, top_y - 0.42, z0),
+                (x1, top_y - 0.42, z1),
+                (ex1, top_y - 0.42, ez1),
+                (ex0, top_y - 0.42, ez0),
+                color=plinth_col,
+                uv_coords=((0.0, 0.0), (1.0, 0.0), (1.0, 0.08), (0.0, 0.08)),
+            )
+        # 3D Apex roof cap ornament
+        roof_acc.add_cylinder_frustum(cx, top_y + pitch_h - 0.12, cz, 0.24, 0.08, 0.36, segments=6, color=eave_col)
+
+
+def add_residential_compound_wall(
+    wall_acc: MeshAccumulator,
+    cap_acc: MeshAccumulator,
+    ring: list[tuple[float, float]],
+    ground_y: float,
+    cx: float,
+    cz: float,
+    fvar: int,
+) -> None:
+    """Adds a 3D Myanmar residential brick/plaster compound fence + concrete coping + corner & gate pillars."""
+    n = len(ring)
+    if n < 3 or n > 8:
+        return
+    wall_h = 1.48
+    wall_t = 0.24
+    # Warm Myanmar terracotta-brick / cream-plaster compound wall tones
+    fence_cols = [
+        (0.68, 0.38, 0.28),  # exposed red Myanmar brick
+        (0.84, 0.79, 0.69),  # cream lime-plaster wall
+        (0.76, 0.72, 0.65),  # weathered concrete block
+    ]
+    fcol = fence_cols[fvar % len(fence_cols)]
+    cap_col = (0.78, 0.76, 0.72)
+    iron_col = (0.18, 0.22, 0.26)
+
+    # Expand footprint outward by ~1.10m around centroid to form plot compound boundary
+    fence_ring: list[tuple[float, float]] = []
+    for x, z in ring:
+        dx, dz = x - cx, z - cz
+        d = max(0.5, math.hypot(dx, dz))
+        fence_ring.append((x + (dx / d) * 1.10, z + (dz / d) * 1.10))
+
+    # Pick longest edge for the 2.8m wide front entrance iron gate
+    longest_idx = 0
+    longest_len = 0.0
+    for i in range(n):
+        x0, z0 = fence_ring[i]
+        x1, z1 = fence_ring[(i + 1) % n]
+        el = math.hypot(x1 - x0, z1 - z0)
+        if el > longest_len:
+            longest_len = el
+            longest_idx = i
+
+    y0 = ground_y - 0.35
+    y_top = ground_y + wall_h
+
+    for i in range(n):
+        x0, z0 = fence_ring[i]
+        x1, z1 = fence_ring[(i + 1) % n]
+        dx, dz = x1 - x0, z1 - z0
+        el = math.hypot(dx, dz)
+        if el < 1.2:
+            continue
+        yaw = -math.atan2(dz, dx)
+
+        # Corner square brick pillar + coping cap
+        wall_acc.add_box(x0, y0 + (wall_h + 0.52) * 0.5, z0, 0.38, wall_h + 0.52, 0.38, color=fcol)
+        cap_acc.add_box(x0, y_top + 0.22, z0, 0.46, 0.12, 0.46, color=cap_col)
+
+        if i == longest_idx and el >= 5.2:
+            # Split front wall around a 2.8m wide entrance gate flanked by twin tall gate pillars + iron bars
+            gate_half = 1.4
+            side_len = max(0.6, (el - gate_half * 2.0) * 0.5)
+            ux, uz = dx / el, dz / el
+            # Left wing wall
+            lmx, lmz = x0 + ux * (side_len * 0.5), z0 + uz * (side_len * 0.5)
+            wall_acc.add_box(lmx, (y0 + y_top) * 0.5, lmz, side_len, y_top - y0, wall_t, yaw=yaw, color=fcol)
+            cap_acc.add_box(lmx, y_top + 0.06, lmz, side_len + 0.06, 0.12, wall_t + 0.10, yaw=yaw, color=cap_col)
+            # Right wing wall
+            rmx, rmz = x1 - ux * (side_len * 0.5), z1 - uz * (side_len * 0.5)
+            wall_acc.add_box(rmx, (y0 + y_top) * 0.5, rmz, side_len, y_top - y0, wall_t, yaw=yaw, color=fcol)
+            cap_acc.add_box(rmx, y_top + 0.06, rmz, side_len + 0.06, 0.12, wall_t + 0.10, yaw=yaw, color=cap_col)
+            # Twin entrance gate pillars
+            for gdist in (side_len, el - side_len):
+                gx, gz = x0 + ux * gdist, z0 + uz * gdist
+                wall_acc.add_box(gx, ground_y + 0.96, gz, 0.44, 2.25, 0.44, yaw=yaw, color=fcol)
+                cap_acc.add_box(gx, ground_y + 2.12, gz, 0.54, 0.14, 0.54, yaw=yaw, color=cap_col)
+            # Dark wrought-iron low gate top/bottom rail + vertical bars spanning the opening
+            gmx, gmz = (x0 + x1) * 0.5, (z0 + z1) * 0.5
+            cap_acc.add_box(gmx, ground_y + 1.32, gmz, gate_half * 2.0 - 0.18, 0.08, 0.07, yaw=yaw, color=iron_col)
+            cap_acc.add_box(gmx, ground_y + 0.25, gmz, gate_half * 2.0 - 0.18, 0.08, 0.07, yaw=yaw, color=iron_col)
+        else:
+            mx, mz = (x0 + x1) * 0.5, (z0 + z1) * 0.5
+            wall_acc.add_box(mx, (y0 + y_top) * 0.5, mz, el, y_top - y0, wall_t, yaw=yaw, color=fcol)
+            cap_acc.add_box(mx, y_top + 0.06, mz, el + 0.06, 0.12, wall_t + 0.10, yaw=yaw, color=cap_col)
 
 
 def extrude_building_lod1(
@@ -346,7 +643,7 @@ def extrude_building_lod1(
     cx: float,
     cz: float,
 ) -> None:
-    """LOD1: Single-quad walls with metric facade UVs + simplified roof cap."""
+    """LOD1: Metric-UV walls + overhanging 3D roof silhouette for clean mid-range 3D look."""
     n = len(ring)
     if n < 3:
         return
@@ -365,12 +662,28 @@ def extrude_building_lod1(
             color=wall_col,
             uv_coords=((0.0, 0.0), (u_span, 0.0), (u_span, v_top), (0.0, v_top)),
         )
-    pitch_h = 0.15 if roof_style == "flat_parapet" else min(2.6, max(1.0, height_m * 0.22))
-    apex = (cx, top_y + pitch_h, cz)
-    for i in range(n):
-        x0, z0 = ring[i]
-        x1, z1 = ring[(i + 1) % n]
-        roof_acc.add_tri((x0, top_y, z0), (x1, top_y, z1), apex, color=roof_col)
+    if roof_style == "flat_parapet":
+        parapet_h = 0.65
+        for i in range(n):
+            x0, z0 = ring[i]
+            x1, z1 = ring[(i + 1) % n]
+            wall_acc.add_quad(
+                (x0, top_y, z0),
+                (x1, top_y, z1),
+                (x1, top_y + parapet_h, z1),
+                (x0, top_y + parapet_h, z0),
+                color=(wall_col[0] * 0.82, wall_col[1] * 0.80, wall_col[2] * 0.76),
+                uv_coords=((0.0, 0.0), (1.0, 0.0), (1.0, 0.14), (0.0, 0.14)),
+            )
+            roof_acc.add_tri((cx, top_y + 0.15, cz), (x0, top_y + 0.15, z0), (x1, top_y + 0.15, z1), color=roof_col)
+    else:
+        pitch_h = min(3.2, max(1.2, height_m * 0.26))
+        eave_ring = [(cx + (x - cx) * 1.07, cz + (z - cz) * 1.07) for x, z in ring]
+        apex = (cx, top_y + pitch_h, cz)
+        for i in range(n):
+            ex0, ez0 = eave_ring[i]
+            ex1, ez1 = eave_ring[(i + 1) % n]
+            roof_acc.add_tri((ex0, top_y - 0.12, ez0), (ex1, top_y - 0.12, ez1), apex, color=roof_col)
 
 
 def extrude_building_lod2(
@@ -661,8 +974,18 @@ def main() -> int:
 
     # 2. Group Cleaned Buildings into 256m × 256m Chunks and Generate True LOD0 / LOD1 / LOD2 + Per-Chunk Collision
     buildings_gdf = gpd.read_file(data_dir / "buildings_utm46n.geojson")
+    roads_for_fence_gdf = gpd.read_file(data_dir / "roads_utm46n.geojson")
+    road_fence_buffers = []
+    for _, rrow in roads_for_fence_gdf.iterrows():
+        rlg = utm_to_local_geom(rrow.geometry, ox, oy)
+        if not rlg.is_empty:
+            rw = float(rrow.get("width_m", 6.5)) * 0.5 + 2.4
+            road_fence_buffers.append(rlg.buffer(rw))
+    road_fence_union = unary_union(road_fence_buffers) if road_fence_buffers else None
+
     chunk_buckets: dict[str, list[dict[str, Any]]] = {ck: [] for ck in phase3["chunks"].keys()}
     skipped_landmark_overlap = 0
+    compound_walls_built = 0
 
     for _, row in buildings_gdf.iterrows():
         lg = utm_to_local_geom(row.geometry, ox, oy)
@@ -702,6 +1025,17 @@ def main() -> int:
         fvar = int(row["facade_variant"]) % 6
         obb = compute_obb(lg)
 
+        area_sqm = float(lg.area)
+        allow_compound_wall = False
+        if (
+            cat == "residential_house"
+            and 42.0 <= area_sqm <= 210.0
+            and len(ring) <= 6
+            and (int(row["osm_id"]) % 3 == 0)
+        ):
+            if road_fence_union is None or not lg.buffer(1.45).intersects(road_fence_union):
+                allow_compound_wall = True
+
         chunk_buckets[ckey].append(
             {
                 "osm_id": int(row["osm_id"]),
@@ -716,6 +1050,7 @@ def main() -> int:
                 "roof_style": roof_style,
                 "fvar": fvar,
                 "obb": obb,
+                "has_compound_wall": allow_compound_wall,
             }
         )
 
@@ -736,19 +1071,31 @@ def main() -> int:
         chunk_cols: list[dict[str, Any]] = []
 
         if bldgs:
-            acc0 = {m.name: MeshAccumulator(m.name, use_vertex_colors=(m.name in ("BagoWallStucco", "BagoRoofMaterial"))) for m in BUILDING_MATERIALS}
-            acc1 = {m.name: MeshAccumulator(m.name, use_vertex_colors=(m.name in ("BagoWallStucco", "BagoRoofMaterial"))) for m in BUILDING_MATERIALS}
+            vcol_mats = set(FACADE_MATERIAL_NAMES) | {"BagoRoofMaterial"}
+            acc0 = {m.name: MeshAccumulator(m.name, use_vertex_colors=(m.name in vcol_mats)) for m in BUILDING_MATERIALS}
+            acc1 = {m.name: MeshAccumulator(m.name, use_vertex_colors=(m.name in vcol_mats)) for m in BUILDING_MATERIALS}
             acc2 = MeshAccumulator("BagoWallStucco", use_vertex_colors=True)
 
             for b in bldgs:
                 cat = b["category"]
                 fvar = b["fvar"]
+                facade_mat = select_facade_material(cat, b["levels"], fvar, int(b["osm_id"]))
                 wcol = WALL_PALETTES.get(cat, WALL_PALETTES["residential_house"])[fvar]
+                # Slightly enrich timber house warm teak tint and modern RC crisp concrete tone
+                if facade_mat == "BagoFacadeTimberHouse":
+                    wcol = (min(1.0, wcol[0] * 0.96), min(1.0, wcol[1] * 0.90), min(1.0, wcol[2] * 0.82))
+                elif facade_mat == "BagoFacadeModernRC":
+                    wcol = (min(1.0, wcol[0] * 1.05), min(1.0, wcol[1] * 1.05), min(1.0, wcol[2] * 1.06))
                 rcol = ROOF_PALETTES.get(cat, ROOF_PALETTES["residential_house"])[fvar]
                 obb_cx, obb_cz, obb_hx, obb_hz, obb_rot = b["obb"]
 
+                upper_acc = (
+                    acc0["BagoFacadeModernRC" if fvar % 2 == 0 else "BagoWallStucco"]
+                    if facade_mat == "BagoFacadeShophouse"
+                    else None
+                )
                 extrude_building_lod0(
-                    acc0["BagoWallStucco"],
+                    acc0[facade_mat],
                     acc0["BagoRoofMaterial"],
                     acc0["BagoWindowDark"],
                     acc0["BagoGoldTrim"],
@@ -761,9 +1108,21 @@ def main() -> int:
                     rcol,
                     b["cx"],
                     b["cz"],
+                    upper_wall_acc=upper_acc,
                 )
+                if b.get("has_compound_wall"):
+                    add_residential_compound_wall(
+                        acc0["BagoWallStucco"],
+                        acc0["BagoRoofMaterial"],
+                        b["ring"],
+                        b["ground_y"],
+                        b["cx"],
+                        b["cz"],
+                        fvar,
+                    )
+                    compound_walls_built += 1
                 extrude_building_lod1(
-                    acc1["BagoWallStucco"],
+                    acc1[facade_mat],
                     acc1["BagoRoofMaterial"],
                     b["ring"],
                     b["base_y"],
@@ -850,7 +1209,7 @@ def main() -> int:
 
     print(
         f"[BUILDINGS] Built {total_bldg_rendered} buildings across {len(manifest_chunks)} chunks "
-        f"(excluded {skipped_landmark_overlap} overlapping landmark footprints) | "
+        f"(excluded {skipped_landmark_overlap} overlapping landmark footprints, added {compound_walls_built} 3D brick compound walls) | "
         f"LOD0={total_lod0_tris:,} tris -> LOD1={total_lod1_tris:,} tris ({100*(1-total_lod1_tris/max(1,total_lod0_tris)):.1f}% reduction) "
         f"-> LOD2={total_lod2_tris:,} tris ({100*(1-total_lod2_tris/max(1,total_lod0_tris)):.1f}% reduction) | "
         f"Colliders={total_colliders}",

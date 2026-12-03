@@ -1,0 +1,275 @@
+[
+  {
+    "Name": "road_18",
+    "OsmName": "ပဲခူး - ရန်ကုန် လမ်းမကြီး",
+    "HighwayClass": "trunk",
+    "NameEn": "Bago–Yangon Highway",
+    "NameMm": "ပဲခူး - ရန်ကုန် လမ်းမကြီး",
+    "LabelPosCm": {
+      "X": 1960,
+      "Y": -44990
+    },
+    "AngleRad": -0.682,
+    "LengthMeters": 2852.9
+  },
+  {
+    "Name": "road_02",
+    "OsmName": "Thanatpin Road",
+    "HighwayClass": "secondary",
+    "NameEn": "Thanatpin Road",
+    "NameMm": "သနပ်ပင်လမ်း",
+    "LabelPosCm": {
+      "X": 45990,
+      "Y": 2070
+    },
+    "AngleRad": 0.007,
+    "LengthMeters": 1819.3
+  },
+  {
+    "Name": "road_01",
+    "OsmName": "Pagoda Road",
+    "HighwayClass": "tertiary",
+    "NameEn": "Pagoda Road",
+    "NameMm": "ရွှေမော်ဓောဘုရားလမ်း",
+    "LabelPosCm": {
+      "X": 16720,
+      "Y": -15670
+    },
+    "AngleRad": -0.044,
+    "LengthMeters": 1995.6
+  },
+  {
+    "Name": "road_17",
+    "OsmName": "Kan Nar road",
+    "HighwayClass": "tertiary",
+    "NameEn": "Kan Nar Road",
+    "NameMm": "ကမ်းနားလမ်း",
+    "LabelPosCm": {
+      "X": -69190,
+      "Y": 56770
+    },
+    "AngleRad": 1.011,
+    "LengthMeters": 900.1
+  },
+  {
+    "Name": "road_15",
+    "OsmName": "San Taw Tywin street",
+    "HighwayClass": "tertiary",
+    "NameEn": "San Taw Twin Street",
+    "NameMm": "ဆံတော်တွင်းလမ်း",
+    "LabelPosCm": {
+      "X": 92580,
+      "Y": 45280
+    },
+    "AngleRad": 1.489,
+    "LengthMeters": 851.4
+  },
+  {
+    "Name": "road_19",
+    "OsmName": "မင်းလမ်း",
+    "HighwayClass": "unclassified",
+    "NameEn": "Min Road",
+    "NameMm": "မင်းလမ်း",
+    "LabelPosCm": {
+      "X": -123950,
+      "Y": 500
+    },
+    "AngleRad": 1.323,
+    "LengthMeters": 478.4
+  },
+  {
+    "Name": "road_10",
+    "OsmName": "ဥသာသီရိ၁လမ်း",
+    "HighwayClass": "residential",
+    "NameEn": "Okktha Thiri 1st St",
+    "NameMm": "ဥသာသီရိ(၁)လမ်း",
+    "LabelPosCm": {
+      "X": 27810,
+      "Y": 92350
+    },
+    "AngleRad": 0.058,
+    "LengthMeters": 1152.5
+  },
+  {
+    "Name": "road_16",
+    "OsmName": "ညောင်ဝိုင်းလမ်း",
+    "HighwayClass": "residential",
+    "NameEn": "Nyaung Wine Road",
+    "NameMm": "ညောင်ဝိုင်းလမ်း",
+    "LabelPosCm": {
+      "X": -96540,
+      "Y": -21780
+    },
+    "AngleRad": 1.343,
+    "LengthMeters": 755.4
+  },
+  {
+    "Name": "road_05",
+    "OsmName": "Magatic Main Road",
+    "HighwayClass": "residential",
+    "NameEn": "Magatic Main Road",
+    "NameMm": "မဂ္ဂတစ်လမ်းမကြီး",
+    "LabelPosCm": {
+      "X": 9680,
+      "Y": 38730
+    },
+    "AngleRad": 1.502,
+    "LengthMeters": 730.8
+  },
+  {
+    "Name": "road_13",
+    "OsmName": "Kannar street",
+    "HighwayClass": "residential",
+    "NameEn": "Kannar Street",
+    "NameMm": "ကမ်းနားလမ်းသွယ်",
+    "LabelPosCm": {
+      "X": -90740,
+      "Y": 50930
+    },
+    "AngleRad": 1.444,
+    "LengthMeters": 674.6
+  },
+  {
+    "Name": "road_09",
+    "OsmName": "ဆိုရှယ်လစ်(၂)လမ်း",
+    "HighwayClass": "residential",
+    "NameEn": "Socialist 2nd St",
+    "NameMm": "ဆိုရှယ်လစ်(၂)လမ်း",
+    "LabelPosCm": {
+      "X": 34900,
+      "Y": 44480
+    },
+    "AngleRad": -1.55,
+    "LengthMeters": 639
+  },
+  {
+    "Name": "road_08",
+    "OsmName": "Hmaw Kan 7th Street",
+    "HighwayClass": "residential",
+    "NameEn": "Hmaw Kan 7th St",
+    "NameMm": "မှော်ကန် ၇ လမ်း",
+    "LabelPosCm": {
+      "X": 2920,
+      "Y": 69470
+    },
+    "AngleRad": 0.051,
+    "LengthMeters": 616.1
+  },
+  {
+    "Name": "road_12",
+    "OsmName": "ညောင်ဝိုင်း(၇)လမ်း",
+    "HighwayClass": "residential",
+    "NameEn": "Nyaung Wine 7th St",
+    "NameMm": "ညောင်ဝိုင်း(၇)လမ်း",
+    "LabelPosCm": {
+      "X": -96430,
+      "Y": -43610
+    },
+    "AngleRad": -0.205,
+    "LengthMeters": 471.9
+  },
+  {
+    "Name": "road_04",
+    "OsmName": "U Ba Thin Street",
+    "HighwayClass": "residential",
+    "NameEn": "U Ba Thin Street",
+    "NameMm": "ဦးဘသင်လမ်း",
+    "LabelPosCm": {
+      "X": 28520,
+      "Y": 11120
+    },
+    "AngleRad": 0.073,
+    "LengthMeters": 410
+  },
+  {
+    "Name": "road_11",
+    "OsmName": "Tapin Shwe Htee Street",
+    "HighwayClass": "residential",
+    "NameEn": "Tapin Shwe Htee St",
+    "NameMm": "တပင်ရွှေထီးလမ်း",
+    "LabelPosCm": {
+      "X": -16980,
+      "Y": -44770
+    },
+    "AngleRad": -0.001,
+    "LengthMeters": 400.5
+  },
+  {
+    "Name": "road_03",
+    "OsmName": "Nantawkone 1 Street",
+    "HighwayClass": "residential",
+    "NameEn": "Nantawkone 1st St",
+    "NameMm": "နန်းတော်ကုန်း ၁ လမ်း",
+    "LabelPosCm": {
+      "X": 67310,
+      "Y": 30590
+    },
+    "AngleRad": -0.003,
+    "LengthMeters": 370.6
+  },
+  {
+    "Name": "road_20",
+    "OsmName": "Ponnasu 1st Street",
+    "HighwayClass": "residential",
+    "NameEn": "Ponnasu 1st St",
+    "NameMm": "ပုဏ္ဏားစု ၁ လမ်း",
+    "LabelPosCm": {
+      "X": -42380,
+      "Y": 72080
+    },
+    "AngleRad": -0.011,
+    "LengthMeters": 268.7
+  },
+  {
+    "Name": "road_21",
+    "OsmName": "Ponnasu 5th Street",
+    "HighwayClass": "residential",
+    "NameEn": "Ponnasu 5th St",
+    "NameMm": "ပုဏ္ဏားစု ၅ လမ်း",
+    "LabelPosCm": {
+      "X": -38940,
+      "Y": 92970
+    },
+    "AngleRad": -0.037,
+    "LengthMeters": 187.3
+  },
+  {
+    "Name": "road_14",
+    "OsmName": "Han Thar Thiri street",
+    "HighwayClass": "residential",
+    "NameEn": "Han Thar Thiri St",
+    "NameMm": "ဟံသာသီရိလမ်း",
+    "LabelPosCm": {
+      "X": 34180,
+      "Y": -7220
+    },
+    "AngleRad": 1.523,
+    "LengthMeters": 184.5
+  },
+  {
+    "Name": "road_06",
+    "OsmName": "Koe Min Koe Chin",
+    "HighwayClass": "residential",
+    "NameEn": "Koe Min Koe Chin St",
+    "NameMm": "ကိုးမင်းကိုးချင်းလမ်း",
+    "LabelPosCm": {
+      "X": -35550,
+      "Y": -3680
+    },
+    "AngleRad": 1.176,
+    "LengthMeters": 111
+  },
+  {
+    "Name": "road_07",
+    "OsmName": "Street 28",
+    "HighwayClass": "residential",
+    "NameEn": "Street 28",
+    "NameMm": "၂၈ လမ်း",
+    "LabelPosCm": {
+      "X": -41070,
+      "Y": -2140
+    },
+    "AngleRad": 1.157,
+    "LengthMeters": 76.2
+  }
+]

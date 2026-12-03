@@ -1,0 +1,811 @@
+{
+  "schema_version": "1.0.0",
+  "source_textures_root": "frontend/public/assets/textures",
+  "source_audio_root": "frontend/public/assets/audio",
+  "pbr_surface_families": 11,
+  "staged_textures_count": 38,
+  "audio_assets_count": 52,
+  "audio_wav_ready": 31,
+  "audio_mp3_to_transcode": 21,
+  "non_pow2_warnings": [
+    "T_EaoFlag.png (256x170)",
+    "T_MyanmarFlag.png (256x170)"
+  ],
+  "textures": [
+    {
+      "surface": "asphalt",
+      "kind": "albedo",
+      "ue_asset_name": "T_Asphalt_D",
+      "staged_path": "Textures/T_Asphalt_D.png",
+      "width": 1024,
+      "height": 1024,
+      "srgb": true,
+      "flip_green_channel": false,
+      "compression": "TC_Default"
+    },
+    {
+      "surface": "asphalt",
+      "kind": "normal",
+      "ue_asset_name": "T_Asphalt_N",
+      "staged_path": "Textures/T_Asphalt_N.png",
+      "width": 1024,
+      "height": 1024,
+      "srgb": false,
+      "flip_green_channel": true,
+      "compression": "TC_Normalmap"
+    },
+    {
+      "surface": "asphalt",
+      "kind": "orm",
+      "ue_asset_name": "T_Asphalt_ORM",
+      "staged_path": "Textures/T_Asphalt_ORM.png",
+      "width": 1024,
+      "height": 1024,
+      "srgb": false,
+      "flip_green_channel": false,
+      "compression": "TC_Masks",
+      "channels": "R=AO, G=Roughness, B=Metallic"
+    },
+    {
+      "surface": "brick",
+      "kind": "albedo",
+      "ue_asset_name": "T_Brick_D",
+      "staged_path": "Textures/T_Brick_D.png",
+      "width": 1024,
+      "height": 1024,
+      "srgb": true,
+      "flip_green_channel": false,
+      "compression": "TC_Default"
+    },
+    {
+      "surface": "brick",
+      "kind": "normal",
+      "ue_asset_name": "T_Brick_N",
+      "staged_path": "Textures/T_Brick_N.png",
+      "width": 1024,
+      "height": 1024,
+      "srgb": false,
+      "flip_green_channel": true,
+      "compression": "TC_Normalmap"
+    },
+    {
+      "surface": "brick",
+      "kind": "orm",
+      "ue_asset_name": "T_Brick_ORM",
+      "staged_path": "Textures/T_Brick_ORM.png",
+      "width": 1024,
+      "height": 1024,
+      "srgb": false,
+      "flip_green_channel": false,
+      "compression": "TC_Masks",
+      "channels": "R=AO, G=Roughness, B=Metallic"
+    },
+    {
+      "surface": "concrete",
+      "kind": "albedo",
+      "ue_asset_name": "T_Concrete_D",
+      "staged_path": "Textures/T_Concrete_D.png",
+      "width": 1024,
+      "height": 1024,
+      "srgb": true,
+      "flip_green_channel": false,
+      "compression": "TC_Default"
+    },
+    {
+      "surface": "concrete",
+      "kind": "normal",
+      "ue_asset_name": "T_Concrete_N",
+      "staged_path": "Textures/T_Concrete_N.png",
+      "width": 1024,
+      "height": 1024,
+      "srgb": false,
+      "flip_green_channel": true,
+      "compression": "TC_Normalmap"
+    },
+    {
+      "surface": "concrete",
+      "kind": "orm",
+      "ue_asset_name": "T_Concrete_ORM",
+      "staged_path": "Textures/T_Concrete_ORM.png",
+      "width": 1024,
+      "height": 1024,
+      "srgb": false,
+      "flip_green_channel": false,
+      "compression": "TC_Masks",
+      "channels": "R=AO, G=Roughness, B=Metallic"
+    },
+    {
+      "surface": "corrugated",
+      "kind": "albedo",
+      "ue_asset_name": "T_Corrugated_D",
+      "staged_path": "Textures/T_Corrugated_D.png",
+      "width": 1024,
+      "height": 1024,
+      "srgb": true,
+      "flip_green_channel": false,
+      "compression": "TC_Default"
+    },
+    {
+      "surface": "corrugated",
+      "kind": "normal",
+      "ue_asset_name": "T_Corrugated_N",
+      "staged_path": "Textures/T_Corrugated_N.png",
+      "width": 1024,
+      "height": 1024,
+      "srgb": false,
+      "flip_green_channel": true,
+      "compression": "TC_Normalmap"
+    },
+    {
+      "surface": "corrugated",
+      "kind": "orm",
+      "ue_asset_name": "T_Corrugated_ORM",
+      "staged_path": "Textures/T_Corrugated_ORM.png",
+      "width": 1024,
+      "height": 1024,
+      "srgb": false,
+      "flip_green_channel": false,
+      "compression": "TC_Masks",
+      "channels": "R=AO, G=Roughness, B=Metallic"
+    },
+    {
+      "surface": "eao_camo",
+      "kind": "albedo",
+      "ue_asset_name": "T_EaoCamo_D",
+      "staged_path": "Textures/T_EaoCamo_D.png",
+      "width": 1024,
+      "height": 1024,
+      "srgb": true,
+      "flip_green_channel": false,
+      "compression": "TC_Default"
+    },
+    {
+      "surface": "eao_camo",
+      "kind": "normal",
+      "ue_asset_name": "T_EaoCamo_N",
+      "staged_path": "Textures/T_EaoCamo_N.png",
+      "width": 1024,
+      "height": 1024,
+      "srgb": false,
+      "flip_green_channel": true,
+      "compression": "TC_Normalmap"
+    },
+    {
+      "surface": "eao_camo",
+      "kind": "orm",
+      "ue_asset_name": "T_EaoCamo_ORM",
+      "staged_path": "Textures/T_EaoCamo_ORM.png",
+      "width": 1024,
+      "height": 1024,
+      "srgb": false,
+      "flip_green_channel": false,
+      "compression": "TC_Masks",
+      "channels": "R=AO, G=Roughness, B=Metallic"
+    },
+    {
+      "surface": "forest_floor",
+      "kind": "albedo",
+      "ue_asset_name": "T_ForestFloor_D",
+      "staged_path": "Textures/T_ForestFloor_D.png",
+      "width": 1024,
+      "height": 1024,
+      "srgb": true,
+      "flip_green_channel": false,
+      "compression": "TC_Default"
+    },
+    {
+      "surface": "forest_floor",
+      "kind": "normal",
+      "ue_asset_name": "T_ForestFloor_N",
+      "staged_path": "Textures/T_ForestFloor_N.png",
+      "width": 1024,
+      "height": 1024,
+      "srgb": false,
+      "flip_green_channel": true,
+      "compression": "TC_Normalmap"
+    },
+    {
+      "surface": "forest_floor",
+      "kind": "orm",
+      "ue_asset_name": "T_ForestFloor_ORM",
+      "staged_path": "Textures/T_ForestFloor_ORM.png",
+      "width": 1024,
+      "height": 1024,
+      "srgb": false,
+      "flip_green_channel": false,
+      "compression": "TC_Masks",
+      "channels": "R=AO, G=Roughness, B=Metallic"
+    },
+    {
+      "surface": "gunmetal",
+      "kind": "albedo",
+      "ue_asset_name": "T_Gunmetal_D",
+      "staged_path": "Textures/T_Gunmetal_D.png",
+      "width": 1024,
+      "height": 1024,
+      "srgb": true,
+      "flip_green_channel": false,
+      "compression": "TC_Default"
+    },
+    {
+      "surface": "gunmetal",
+      "kind": "normal",
+      "ue_asset_name": "T_Gunmetal_N",
+      "staged_path": "Textures/T_Gunmetal_N.png",
+      "width": 1024,
+      "height": 1024,
+      "srgb": false,
+      "flip_green_channel": true,
+      "compression": "TC_Normalmap"
+    },
+    {
+      "surface": "gunmetal",
+      "kind": "orm",
+      "ue_asset_name": "T_Gunmetal_ORM",
+      "staged_path": "Textures/T_Gunmetal_ORM.png",
+      "width": 1024,
+      "height": 1024,
+      "srgb": false,
+      "flip_green_channel": false,
+      "compression": "TC_Masks",
+      "channels": "R=AO, G=Roughness, B=Metallic"
+    },
+    {
+      "surface": "human_warface",
+      "kind": "albedo",
+      "ue_asset_name": "T_HumanWarface_D",
+      "staged_path": "Textures/T_HumanWarface_D.png",
+      "width": 1024,
+      "height": 1024,
+      "srgb": true,
+      "flip_green_channel": false,
+      "compression": "TC_Default"
+    },
+    {
+      "surface": "human_warface",
+      "kind": "normal",
+      "ue_asset_name": "T_HumanWarface_N",
+      "staged_path": "Textures/T_HumanWarface_N.png",
+      "width": 1024,
+      "height": 1024,
+      "srgb": false,
+      "flip_green_channel": true,
+      "compression": "TC_Normalmap"
+    },
+    {
+      "surface": "human_warface",
+      "kind": "orm",
+      "ue_asset_name": "T_HumanWarface_ORM",
+      "staged_path": "Textures/T_HumanWarface_ORM.png",
+      "width": 1024,
+      "height": 1024,
+      "srgb": false,
+      "flip_green_channel": false,
+      "compression": "TC_Masks",
+      "channels": "R=AO, G=Roughness, B=Metallic"
+    },
+    {
+      "surface": "laterite",
+      "kind": "albedo",
+      "ue_asset_name": "T_Laterite_D",
+      "staged_path": "Textures/T_Laterite_D.png",
+      "width": 1024,
+      "height": 1024,
+      "srgb": true,
+      "flip_green_channel": false,
+      "compression": "TC_Default"
+    },
+    {
+      "surface": "laterite",
+      "kind": "normal",
+      "ue_asset_name": "T_Laterite_N",
+      "staged_path": "Textures/T_Laterite_N.png",
+      "width": 1024,
+      "height": 1024,
+      "srgb": false,
+      "flip_green_channel": true,
+      "compression": "TC_Normalmap"
+    },
+    {
+      "surface": "laterite",
+      "kind": "orm",
+      "ue_asset_name": "T_Laterite_ORM",
+      "staged_path": "Textures/T_Laterite_ORM.png",
+      "width": 1024,
+      "height": 1024,
+      "srgb": false,
+      "flip_green_channel": false,
+      "compression": "TC_Masks",
+      "channels": "R=AO, G=Roughness, B=Metallic"
+    },
+    {
+      "surface": "tatmadaw_camo",
+      "kind": "albedo",
+      "ue_asset_name": "T_TatmadawCamo_D",
+      "staged_path": "Textures/T_TatmadawCamo_D.png",
+      "width": 1024,
+      "height": 1024,
+      "srgb": true,
+      "flip_green_channel": false,
+      "compression": "TC_Default"
+    },
+    {
+      "surface": "tatmadaw_camo",
+      "kind": "normal",
+      "ue_asset_name": "T_TatmadawCamo_N",
+      "staged_path": "Textures/T_TatmadawCamo_N.png",
+      "width": 1024,
+      "height": 1024,
+      "srgb": false,
+      "flip_green_channel": true,
+      "compression": "TC_Normalmap"
+    },
+    {
+      "surface": "tatmadaw_camo",
+      "kind": "orm",
+      "ue_asset_name": "T_TatmadawCamo_ORM",
+      "staged_path": "Textures/T_TatmadawCamo_ORM.png",
+      "width": 1024,
+      "height": 1024,
+      "srgb": false,
+      "flip_green_channel": false,
+      "compression": "TC_Masks",
+      "channels": "R=AO, G=Roughness, B=Metallic"
+    },
+    {
+      "surface": "timber",
+      "kind": "albedo",
+      "ue_asset_name": "T_Timber_D",
+      "staged_path": "Textures/T_Timber_D.png",
+      "width": 1024,
+      "height": 1024,
+      "srgb": true,
+      "flip_green_channel": false,
+      "compression": "TC_Default"
+    },
+    {
+      "surface": "timber",
+      "kind": "normal",
+      "ue_asset_name": "T_Timber_N",
+      "staged_path": "Textures/T_Timber_N.png",
+      "width": 1024,
+      "height": 1024,
+      "srgb": false,
+      "flip_green_channel": true,
+      "compression": "TC_Normalmap"
+    },
+    {
+      "surface": "timber",
+      "kind": "orm",
+      "ue_asset_name": "T_Timber_ORM",
+      "staged_path": "Textures/T_Timber_ORM.png",
+      "width": 1024,
+      "height": 1024,
+      "srgb": false,
+      "flip_green_channel": false,
+      "compression": "TC_Masks",
+      "channels": "R=AO, G=Roughness, B=Metallic"
+    },
+    {
+      "surface": "blast_crater",
+      "kind": "albedo",
+      "ue_asset_name": "T_BlastCrater",
+      "staged_path": "Textures/T_BlastCrater.png",
+      "width": 512,
+      "height": 512,
+      "srgb": true,
+      "flip_green_channel": false,
+      "compression": "TC_Default"
+    },
+    {
+      "surface": "bullet_hole_concrete",
+      "kind": "albedo",
+      "ue_asset_name": "T_BulletHoleConcrete",
+      "staged_path": "Textures/T_BulletHoleConcrete.png",
+      "width": 256,
+      "height": 256,
+      "srgb": true,
+      "flip_green_channel": false,
+      "compression": "TC_Default"
+    },
+    {
+      "surface": "bullet_hole_metal",
+      "kind": "albedo",
+      "ue_asset_name": "T_BulletHoleMetal",
+      "staged_path": "Textures/T_BulletHoleMetal.png",
+      "width": 256,
+      "height": 256,
+      "srgb": true,
+      "flip_green_channel": false,
+      "compression": "TC_Default"
+    },
+    {
+      "surface": "eao_flag",
+      "kind": "albedo",
+      "ue_asset_name": "T_EaoFlag",
+      "staged_path": "Textures/T_EaoFlag.png",
+      "width": 256,
+      "height": 170,
+      "srgb": true,
+      "flip_green_channel": false,
+      "compression": "TC_Default"
+    },
+    {
+      "surface": "myanmar_flag",
+      "kind": "albedo",
+      "ue_asset_name": "T_MyanmarFlag",
+      "staged_path": "Textures/T_MyanmarFlag.png",
+      "width": 256,
+      "height": 170,
+      "srgb": true,
+      "flip_green_channel": false,
+      "compression": "TC_Default"
+    }
+  ],
+  "audio": [
+    {
+      "relative_path": "ak_fire.wav",
+      "format": "wav",
+      "bytes": 60020,
+      "needs_wav_transcode": false,
+      "target_sample_rate_hz": 48000
+    },
+    {
+      "relative_path": "ambience_urban.wav",
+      "format": "wav",
+      "bytes": 352844,
+      "needs_wav_transcode": false,
+      "target_sample_rate_hz": 48000
+    },
+    {
+      "relative_path": "ar_fire.wav",
+      "format": "wav",
+      "bytes": 51200,
+      "needs_wav_transcode": false,
+      "target_sample_rate_hz": 48000
+    },
+    {
+      "relative_path": "bomb_whistle.wav",
+      "format": "wav",
+      "bytes": 66194,
+      "needs_wav_transcode": false,
+      "target_sample_rate_hz": 48000
+    },
+    {
+      "relative_path": "drone_buzz.wav",
+      "format": "wav",
+      "bytes": 79424,
+      "needs_wav_transcode": false,
+      "target_sample_rate_hz": 48000
+    },
+    {
+      "relative_path": "dry_fire.wav",
+      "format": "wav",
+      "bytes": 12392,
+      "needs_wav_transcode": false,
+      "target_sample_rate_hz": 48000
+    },
+    {
+      "relative_path": "explosion.mp3",
+      "format": "mp3",
+      "bytes": 193097,
+      "needs_wav_transcode": true,
+      "target_sample_rate_hz": 48000
+    },
+    {
+      "relative_path": "explosion.wav",
+      "format": "wav",
+      "bytes": 163214,
+      "needs_wav_transcode": false,
+      "target_sample_rate_hz": 48000
+    },
+    {
+      "relative_path": "glock_fire.wav",
+      "format": "wav",
+      "bytes": 36206,
+      "needs_wav_transcode": false,
+      "target_sample_rate_hz": 48000
+    },
+    {
+      "relative_path": "gun_reload.mp3",
+      "format": "mp3",
+      "bytes": 48384,
+      "needs_wav_transcode": true,
+      "target_sample_rate_hz": 48000
+    },
+    {
+      "relative_path": "headshot.wav",
+      "format": "wav",
+      "bytes": 22976,
+      "needs_wav_transcode": false,
+      "target_sample_rate_hz": 48000
+    },
+    {
+      "relative_path": "heli_missile_fire.mp3",
+      "format": "mp3",
+      "bytes": 42720,
+      "needs_wav_transcode": true,
+      "target_sample_rate_hz": 48000
+    },
+    {
+      "relative_path": "hitmarker.wav",
+      "format": "wav",
+      "bytes": 8864,
+      "needs_wav_transcode": false,
+      "target_sample_rate_hz": 48000
+    },
+    {
+      "relative_path": "impact_concrete.wav",
+      "format": "wav",
+      "bytes": 21212,
+      "needs_wav_transcode": false,
+      "target_sample_rate_hz": 48000
+    },
+    {
+      "relative_path": "impact_flesh.wav",
+      "format": "wav",
+      "bytes": 15920,
+      "needs_wav_transcode": false,
+      "target_sample_rate_hz": 48000
+    },
+    {
+      "relative_path": "impact_metal.wav",
+      "format": "wav",
+      "bytes": 30912,
+      "needs_wav_transcode": false,
+      "target_sample_rate_hz": 48000
+    },
+    {
+      "relative_path": "lmg_fire.wav",
+      "format": "wav",
+      "bytes": 54728,
+      "needs_wav_transcode": false,
+      "target_sample_rate_hz": 48000
+    },
+    {
+      "relative_path": "m79_thump.wav",
+      "format": "wav",
+      "bytes": 58256,
+      "needs_wav_transcode": false,
+      "target_sample_rate_hz": 48000
+    },
+    {
+      "relative_path": "ma1_fire.wav",
+      "format": "wav",
+      "bytes": 49436,
+      "needs_wav_transcode": false,
+      "target_sample_rate_hz": 48000
+    },
+    {
+      "relative_path": "music/campaign_finale.mp3",
+      "format": "mp3",
+      "bytes": 289271,
+      "needs_wav_transcode": true,
+      "target_sample_rate_hz": 48000
+    },
+    {
+      "relative_path": "music/combat.mp3",
+      "format": "mp3",
+      "bytes": 178512,
+      "needs_wav_transcode": true,
+      "target_sample_rate_hz": 48000
+    },
+    {
+      "relative_path": "music/defeat.mp3",
+      "format": "mp3",
+      "bytes": 224906,
+      "needs_wav_transcode": true,
+      "target_sample_rate_hz": 48000
+    },
+    {
+      "relative_path": "music/exploration.mp3",
+      "format": "mp3",
+      "bytes": 257088,
+      "needs_wav_transcode": true,
+      "target_sample_rate_hz": 48000
+    },
+    {
+      "relative_path": "music/main_menu.mp3",
+      "format": "mp3",
+      "bytes": 257088,
+      "needs_wav_transcode": true,
+      "target_sample_rate_hz": 48000
+    },
+    {
+      "relative_path": "music/mission_briefing.mp3",
+      "format": "mp3",
+      "bytes": 224906,
+      "needs_wav_transcode": true,
+      "target_sample_rate_hz": 48000
+    },
+    {
+      "relative_path": "music/rescue_success.mp3",
+      "format": "mp3",
+      "bytes": 257088,
+      "needs_wav_transcode": true,
+      "target_sample_rate_hz": 48000
+    },
+    {
+      "relative_path": "music/victory.mp3",
+      "format": "mp3",
+      "bytes": 257088,
+      "needs_wav_transcode": true,
+      "target_sample_rate_hz": 48000
+    },
+    {
+      "relative_path": "music/victory_stinger.mp3",
+      "format": "mp3",
+      "bytes": 36406,
+      "needs_wav_transcode": true,
+      "target_sample_rate_hz": 48000
+    },
+    {
+      "relative_path": "pistol_fire.mp3",
+      "format": "mp3",
+      "bytes": 55170,
+      "needs_wav_transcode": true,
+      "target_sample_rate_hz": 48000
+    },
+    {
+      "relative_path": "pistol_fire.wav",
+      "format": "wav",
+      "bytes": 39734,
+      "needs_wav_transcode": false,
+      "target_sample_rate_hz": 48000
+    },
+    {
+      "relative_path": "pkm_fire.wav",
+      "format": "wav",
+      "bytes": 65312,
+      "needs_wav_transcode": false,
+      "target_sample_rate_hz": 48000
+    },
+    {
+      "relative_path": "radio_ptt_end.mp3",
+      "format": "mp3",
+      "bytes": 2239,
+      "needs_wav_transcode": true,
+      "target_sample_rate_hz": 48000
+    },
+    {
+      "relative_path": "radio_ptt_start.mp3",
+      "format": "mp3",
+      "bytes": 1925,
+      "needs_wav_transcode": true,
+      "target_sample_rate_hz": 48000
+    },
+    {
+      "relative_path": "radio_static_loop.mp3",
+      "format": "mp3",
+      "bytes": 24809,
+      "needs_wav_transcode": true,
+      "target_sample_rate_hz": 48000
+    },
+    {
+      "relative_path": "reload_bolt.wav",
+      "format": "wav",
+      "bytes": 33560,
+      "needs_wav_transcode": false,
+      "target_sample_rate_hz": 48000
+    },
+    {
+      "relative_path": "reload_mag_in.wav",
+      "format": "wav",
+      "bytes": 30032,
+      "needs_wav_transcode": false,
+      "target_sample_rate_hz": 48000
+    },
+    {
+      "relative_path": "reload_mag_out.wav",
+      "format": "wav",
+      "bytes": 28268,
+      "needs_wav_transcode": false,
+      "target_sample_rate_hz": 48000
+    },
+    {
+      "relative_path": "rpg_launch.mp3",
+      "format": "mp3",
+      "bytes": 41805,
+      "needs_wav_transcode": true,
+      "target_sample_rate_hz": 48000
+    },
+    {
+      "relative_path": "rpg_launch.wav",
+      "format": "wav",
+      "bytes": 119114,
+      "needs_wav_transcode": false,
+      "target_sample_rate_hz": 48000
+    },
+    {
+      "relative_path": "shell_casing.wav",
+      "format": "wav",
+      "bytes": 24740,
+      "needs_wav_transcode": false,
+      "target_sample_rate_hz": 48000
+    },
+    {
+      "relative_path": "shotgun_fire.wav",
+      "format": "wav",
+      "bytes": 68840,
+      "needs_wav_transcode": false,
+      "target_sample_rate_hz": 48000
+    },
+    {
+      "relative_path": "smg_fire.wav",
+      "format": "wav",
+      "bytes": 37088,
+      "needs_wav_transcode": false,
+      "target_sample_rate_hz": 48000
+    },
+    {
+      "relative_path": "sniper_fire.wav",
+      "format": "wav",
+      "bytes": 101472,
+      "needs_wav_transcode": false,
+      "target_sample_rate_hz": 48000
+    },
+    {
+      "relative_path": "step_concrete_1.wav",
+      "format": "wav",
+      "bytes": 19448,
+      "needs_wav_transcode": false,
+      "target_sample_rate_hz": 48000
+    },
+    {
+      "relative_path": "step_concrete_2.wav",
+      "format": "wav",
+      "bytes": 19448,
+      "needs_wav_transcode": false,
+      "target_sample_rate_hz": 48000
+    },
+    {
+      "relative_path": "step_dirt_1.wav",
+      "format": "wav",
+      "bytes": 19448,
+      "needs_wav_transcode": false,
+      "target_sample_rate_hz": 48000
+    },
+    {
+      "relative_path": "step_metal_1.wav",
+      "format": "wav",
+      "bytes": 19448,
+      "needs_wav_transcode": false,
+      "target_sample_rate_hz": 48000
+    },
+    {
+      "relative_path": "svd_fire.wav",
+      "format": "wav",
+      "bytes": 81188,
+      "needs_wav_transcode": false,
+      "target_sample_rate_hz": 48000
+    },
+    {
+      "relative_path": "vehicle_helicopter.mp3",
+      "format": "mp3",
+      "bytes": 241005,
+      "needs_wav_transcode": true,
+      "target_sample_rate_hz": 48000
+    },
+    {
+      "relative_path": "vehicle_tank_track.mp3",
+      "format": "mp3",
+      "bytes": 159744,
+      "needs_wav_transcode": true,
+      "target_sample_rate_hz": 48000
+    },
+    {
+      "relative_path": "vehicle_truck.mp3",
+      "format": "mp3",
+      "bytes": 259680,
+      "needs_wav_transcode": true,
+      "target_sample_rate_hz": 48000
+    },
+    {
+      "relative_path": "weapon_switch.mp3",
+      "format": "mp3",
+      "bytes": 3493,
+      "needs_wav_transcode": true,
+      "target_sample_rate_hz": 48000
+    }
+  ]
+}

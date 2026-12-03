@@ -402,6 +402,484 @@ function createMyanmarFacadeTextures(): FacadeTextureBundle | null {
   };
 }
 
+function finalizeFacadeBundle(
+  albCanvas: HTMLCanvasElement,
+  bumpCanvas: HTMLCanvasElement,
+  roughCanvas: HTMLCanvasElement
+): FacadeTextureBundle {
+  const mkTex = (canvas: HTMLCanvasElement, isColor: boolean): THREE.CanvasTexture => {
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.generateMipmaps = true;
+    tex.minFilter = THREE.LinearMipmapLinearFilter;
+    tex.magFilter = THREE.LinearFilter;
+    tex.anisotropy = 8;
+    if (isColor) tex.colorSpace = THREE.SRGBColorSpace;
+    tex.needsUpdate = true;
+    return tex;
+  };
+  return {
+    albedo: mkTex(albCanvas, true),
+    bump: mkTex(bumpCanvas, false),
+    roughness: mkTex(roughCanvas, false),
+  };
+}
+
+/**
+ * Style 1: Myanmar Urban Shophouse (မြေညီဆိုင်ခန်း + တိုက်ခန်း)
+ * Ground-floor galvanized rolling steel shutters, vibrant shopfront fascia stripe,
+ * upper wrought-iron balcony window bays & split-AC condenser.
+ */
+function createShophouseFacadeTextures(): FacadeTextureBundle | null {
+  if (typeof document === 'undefined') return null;
+  const size = 1024;
+  const albCanvas = document.createElement('canvas');
+  const bumpCanvas = document.createElement('canvas');
+  const roughCanvas = document.createElement('canvas');
+  albCanvas.width = bumpCanvas.width = roughCanvas.width = size;
+  albCanvas.height = bumpCanvas.height = roughCanvas.height = size;
+  const a = albCanvas.getContext('2d');
+  const b = bumpCanvas.getContext('2d');
+  const r = roughCanvas.getContext('2d');
+  if (!a || !b || !r) return null;
+
+  // Warm cream plaster base
+  a.fillStyle = '#ece4d3';
+  a.fillRect(0, 0, size, size);
+  b.fillStyle = '#808080';
+  b.fillRect(0, 0, size, size);
+  r.fillStyle = '#d6d6d6';
+  r.fillRect(0, 0, size, size);
+
+  // Molded cornice & vertical shophouse bay pillars
+  a.fillStyle = '#d4cab6';
+  a.fillRect(0, 0, size, 44);
+  b.fillStyle = '#c8c8c8';
+  b.fillRect(0, 0, size, 44);
+  for (const px of [0, 494, 994]) {
+    a.fillStyle = '#dbd2bf';
+    a.fillRect(px, 0, 30, size);
+    b.fillStyle = '#bababa';
+    b.fillRect(px, 0, 30, size);
+  }
+
+  // Clean architectural shophouse header lintel + subtle awning valance (real unique 3D shop signboards mount separately!)
+  a.fillStyle = '#c8beaa';
+  a.fillRect(30, 48, size - 60, 74);
+  a.fillStyle = '#9e9584';
+  a.fillRect(30, 122, size - 60, 14);
+  // Subtle alternating tropical shop canopy trim beneath lintel
+  for (let ax = 36; ax < size - 36; ax += 48) {
+    a.fillStyle = (Math.floor(ax / 48) % 2 === 0) ? '#2f5d47' : '#d8d0be';
+    a.fillRect(ax, 136, 48, 22);
+  }
+  b.fillStyle = '#d4d4d4';
+  b.fillRect(30, 48, size - 60, 88);
+  r.fillStyle = '#b4b4b4';
+  r.fillRect(30, 48, size - 60, 88);
+
+  // Two ground-floor Myanmar shopfront bays: left = glass storefront showcase, right = galvanized rolling shutter
+  for (let bIdx = 0; bIdx < 2; bIdx++) {
+    const bx = bIdx === 0 ? 54 : 548;
+    const bw = 420;
+    // Aluminum / steel storefront frame
+    a.fillStyle = '#334155';
+    a.fillRect(bx - 10, 174, bw + 20, 818);
+    // Transom skylight glass above doorway
+    a.fillStyle = '#1e3a4c';
+    a.fillRect(bx, 184, bw, 96);
+    r.fillStyle = '#242424';
+    r.fillRect(bx, 184, bw, 96);
+
+    if (bIdx === 0) {
+      // Open glass-front Myanmar shop showcase with warm interior depth & wooden counter base
+      const gGrad = a.createLinearGradient(bx, 294, bx + bw * 0.3, 860);
+      gGrad.addColorStop(0, '#36586e');
+      gGrad.addColorStop(0.55, '#1b3140');
+      gGrad.addColorStop(1, '#2a241d');
+      a.fillStyle = gGrad;
+      a.fillRect(bx, 294, bw, 560);
+      r.fillStyle = '#1e1e1e';
+      r.fillRect(bx, 294, bw, 560);
+      // Warm interior shelf / light hint
+      a.fillStyle = 'rgba(245, 206, 138, 0.16)';
+      a.fillRect(bx + 24, 520, bw - 48, 280);
+      // Aluminum sliding door mullions
+      a.fillStyle = '#475569';
+      a.fillRect(bx + bw * 0.5 - 6, 294, 12, 560);
+      a.fillRect(bx, 580, bw, 10);
+      // Tiled lower storefront kick-wall
+      a.fillStyle = '#9e978b';
+      a.fillRect(bx, 854, bw, 128);
+    } else {
+      // Galvanized rolling steel shutter door
+      a.fillStyle = '#7c8691';
+      a.fillRect(bx, 294, bw, 688);
+      r.fillStyle = '#6e6e6e';
+      r.fillRect(bx, 294, bw, 688);
+      for (let sy = 304; sy < 972; sy += 20) {
+        a.fillStyle = '#96a0ab';
+        a.fillRect(bx + 4, sy, bw - 8, 8);
+        a.fillStyle = '#4c555f';
+        a.fillRect(bx + 4, sy + 12, bw - 8, 4);
+        b.fillStyle = '#d4d4d4';
+        b.fillRect(bx + 4, sy, bw - 8, 8);
+        b.fillStyle = '#3a3a3a';
+        b.fillRect(bx + 4, sy + 12, bw - 8, 4);
+      }
+      a.fillStyle = '#1f2937';
+      a.fillRect(bx + bw * 0.5 - 38, 860, 76, 18);
+    }
+  }
+
+  return finalizeFacadeBundle(albCanvas, bumpCanvas, roughCanvas);
+}
+
+/**
+ * Style 2: Traditional Myanmar Burmese Teak & Timber Home (မြန်မာသစ်သား/ပျဉ်ထောင်အိမ်)
+ * Horizontal lap-joint teak planks, dark structural posts, louvered teak windows & carved fretwork eaves.
+ */
+function createTimberHouseFacadeTextures(): FacadeTextureBundle | null {
+  if (typeof document === 'undefined') return null;
+  const size = 1024;
+  const albCanvas = document.createElement('canvas');
+  const bumpCanvas = document.createElement('canvas');
+  const roughCanvas = document.createElement('canvas');
+  albCanvas.width = bumpCanvas.width = roughCanvas.width = size;
+  albCanvas.height = bumpCanvas.height = roughCanvas.height = size;
+  const a = albCanvas.getContext('2d');
+  const b = bumpCanvas.getContext('2d');
+  const r = roughCanvas.getContext('2d');
+  if (!a || !b || !r) return null;
+
+  a.fillStyle = '#7d5636';
+  a.fillRect(0, 0, size, size);
+  b.fillStyle = '#808080';
+  b.fillRect(0, 0, size, size);
+  r.fillStyle = '#e0e0e0';
+  r.fillRect(0, 0, size, size);
+
+  // Horizontal teak clapboard planks with subtle grain tone shifts & shadow grooves
+  let seed = 8821;
+  const rand = (): number => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+  for (let py = 0; py < size; py += 32) {
+    const shade = Math.floor((rand() - 0.5) * 26);
+    a.fillStyle = `rgb(${128 + shade}, ${88 + Math.floor(shade * 0.7)}, ${56 + Math.floor(shade * 0.5)})`;
+    a.fillRect(0, py, size, 28);
+    a.fillStyle = '#3d2716';
+    a.fillRect(0, py + 28, size, 4);
+    b.fillStyle = '#b8b8b8';
+    b.fillRect(0, py, size, 26);
+    b.fillStyle = '#343434';
+    b.fillRect(0, py + 26, size, 6);
+  }
+
+  // Carved Myanmar teak top ventilation lattice frieze
+  a.fillStyle = '#4f331d';
+  a.fillRect(0, 0, size, 128);
+  for (let lx = 20; lx < size - 20; lx += 36) {
+    a.fillStyle = '#25170c';
+    a.fillRect(lx, 24, 18, 80);
+    b.fillStyle = '#222222';
+    b.fillRect(lx, 24, 18, 80);
+  }
+
+  // Heavy dark-teak vertical structural posts
+  for (const px of [0, 492, 988]) {
+    a.fillStyle = '#4a2f1b';
+    a.fillRect(px, 0, 36, size);
+    b.fillStyle = '#d8d8d8';
+    b.fillRect(px, 0, 36, size);
+  }
+
+  // Two traditional wooden shuttered Myanmar home windows with open timber slats & sill rail
+  for (const cx of [256, 768]) {
+    const wx = cx - 122;
+    const wy = 230;
+    const ww = 244;
+    const wh = 370;
+    a.fillStyle = '#2b1b0f';
+    a.fillRect(wx - 10, wy - 10, ww + 20, wh + 20);
+    a.fillStyle = '#18242c';
+    a.fillRect(wx + 14, wy + 14, ww - 28, wh - 28);
+    r.fillStyle = '#323232';
+    r.fillRect(wx + 14, wy + 14, ww - 28, wh - 28);
+    // Wooden vertical security bars
+    a.fillStyle = '#5e3c22';
+    for (let gx = wx + 46; gx < wx + ww - 30; gx += 32) {
+      a.fillRect(gx, wy + 14, 7, wh - 28);
+    }
+    // Louvered side shutters
+    for (const sx of [wx - 54, wx + ww + 8]) {
+      a.fillStyle = '#5c3c24';
+      a.fillRect(sx, wy, 46, wh);
+      b.fillStyle = '#c4c4c4';
+      b.fillRect(sx, wy, 46, wh);
+      for (let ly = wy + 16; ly < wy + wh - 16; ly += 18) {
+        a.fillStyle = '#332012';
+        a.fillRect(sx + 6, ly, 34, 6);
+      }
+    }
+    // Timber veranda railing below window
+    a.fillStyle = '#4c311c';
+    a.fillRect(wx - 34, wy + wh + 26, ww + 68, 14);
+    for (let rx = wx - 28; rx <= wx + ww + 24; rx += 26) {
+      a.fillRect(rx, wy + wh + 40, 8, 128);
+    }
+  }
+
+  return finalizeFacadeBundle(albCanvas, bumpCanvas, roughCanvas);
+}
+
+/**
+ * Style 3: Modern Bago RC Concrete Residence (ခေတ်သစ် RC ကွန်ကရစ်အိမ်)
+ * Crisp painted concrete, dark-tinted aluminum sliding glass windows, stone accent band & steel rails.
+ */
+function createModernRCFacadeTextures(): FacadeTextureBundle | null {
+  if (typeof document === 'undefined') return null;
+  const size = 1024;
+  const albCanvas = document.createElement('canvas');
+  const bumpCanvas = document.createElement('canvas');
+  const roughCanvas = document.createElement('canvas');
+  albCanvas.width = bumpCanvas.width = roughCanvas.width = size;
+  albCanvas.height = bumpCanvas.height = roughCanvas.height = size;
+  const a = albCanvas.getContext('2d');
+  const b = bumpCanvas.getContext('2d');
+  const r = roughCanvas.getContext('2d');
+  if (!a || !b || !r) return null;
+
+  a.fillStyle = '#eeece6';
+  a.fillRect(0, 0, size, size);
+  b.fillStyle = '#808080';
+  b.fillRect(0, 0, size, size);
+  r.fillStyle = '#c8c8c8';
+  r.fillRect(0, 0, size, size);
+
+  // Modern architectural stone-grey horizontal slab band + accent stripe
+  a.fillStyle = '#9ca3af';
+  a.fillRect(0, 0, size, 58);
+  a.fillStyle = '#b45309';
+  a.fillRect(0, 58, size, 12);
+  a.fillStyle = '#cbd5e1';
+  a.fillRect(0, size - 72, size, 72);
+  b.fillStyle = '#c4c4c4';
+  b.fillRect(0, 0, size, 64);
+  b.fillRect(0, size - 72, size, 72);
+
+  // Vertical modern concrete reveal grooves
+  a.fillStyle = 'rgba(71, 85, 105, 0.22)';
+  a.fillRect(508, 70, 8, size - 142);
+
+  // Wide sleek dark-aluminum framed sliding glass windows (high-gloss sky reflections)
+  for (const cx of [256, 768]) {
+    const wx = cx - 168;
+    const wy = 190;
+    const ww = 336;
+    const wh = 430;
+
+    // Charcoal aluminum frame
+    a.fillStyle = '#1e293b';
+    a.fillRect(wx, wy, ww, wh);
+    b.fillStyle = '#404040';
+    b.fillRect(wx, wy, ww, wh);
+
+    // Reflective modern blue-tinted glass panes
+    const grad = a.createLinearGradient(wx, wy, wx + ww * 0.4, wy + wh);
+    grad.addColorStop(0, '#4f82a3');
+    grad.addColorStop(0.5, '#26465c');
+    grad.addColorStop(1, '#122433');
+    a.fillStyle = grad;
+    a.fillRect(wx + 14, wy + 14, ww - 28, wh - 28);
+    r.fillStyle = '#1c1c1c';
+    r.fillRect(wx + 14, wy + 14, ww - 28, wh - 28);
+
+    // Crisp diagonal glass reflection
+    a.fillStyle = 'rgba(224, 242, 254, 0.24)';
+    a.beginPath();
+    a.moveTo(wx + 18, wy + 18);
+    a.lineTo(wx + 190, wy + 18);
+    a.lineTo(wx + 18, wy + 250);
+    a.closePath();
+    a.fill();
+
+    // Aluminum sliding mullions
+    a.fillStyle = '#334155';
+    a.fillRect(cx - 5, wy + 12, 10, wh - 24);
+    a.fillRect(wx + 12, wy + 106, ww - 24, 8);
+
+    // Stainless steel horizontal modern balcony rail beneath window
+    a.fillStyle = '#cbd5e1';
+    for (let ry = wy + wh + 28; ry <= wy + wh + 128; ry += 25) {
+      a.fillRect(wx - 12, ry, ww + 24, 6);
+    }
+    r.fillStyle = '#383838';
+    r.fillRect(wx - 12, wy + wh + 24, ww + 24, 112);
+  }
+
+  return finalizeFacadeBundle(albCanvas, bumpCanvas, roughCanvas);
+}
+
+/**
+ * Style 4: Myanmar Civic, Monastery & Pagoda Hall (ဘုန်းကြီးကျောင်း / ဌာနဆိုင်ရာ)
+ * Cream/gold stucco pilasters, Burmese arched windows & crimson/gold ornate cornice frieze.
+ */
+function createCivicMonasteryFacadeTextures(): FacadeTextureBundle | null {
+  if (typeof document === 'undefined') return null;
+  const size = 1024;
+  const albCanvas = document.createElement('canvas');
+  const bumpCanvas = document.createElement('canvas');
+  const roughCanvas = document.createElement('canvas');
+  albCanvas.width = bumpCanvas.width = roughCanvas.width = size;
+  albCanvas.height = bumpCanvas.height = roughCanvas.height = size;
+  const a = albCanvas.getContext('2d');
+  const b = bumpCanvas.getContext('2d');
+  const r = roughCanvas.getContext('2d');
+  if (!a || !b || !r) return null;
+
+  a.fillStyle = '#f2ead7';
+  a.fillRect(0, 0, size, size);
+  b.fillStyle = '#808080';
+  b.fillRect(0, 0, size, size);
+  r.fillStyle = '#d4d4d4';
+  r.fillRect(0, 0, size, size);
+
+  // Royal Burmese crimson & gold decorative upper frieze
+  a.fillStyle = '#8f1d1d';
+  a.fillRect(0, 0, size, 72);
+  a.fillStyle = '#eab308';
+  a.fillRect(0, 72, size, 16);
+  a.fillRect(0, 12, size, 10);
+  b.fillStyle = '#dcdcdc';
+  b.fillRect(0, 0, size, 88);
+  r.fillStyle = '#606060';
+  r.fillRect(0, 72, size, 16);
+
+  // Classical white-cream pilasters
+  for (const px of [0, 488, 976]) {
+    a.fillStyle = '#e6dec9';
+    a.fillRect(px, 88, 48, size - 88);
+    a.fillStyle = '#eab308';
+    a.fillRect(px - 4, 88, 56, 20);
+    b.fillStyle = '#d0d0d0';
+    b.fillRect(px, 88, 48, size - 88);
+  }
+
+  // Two Burmese arched ceremonial windows with gold outer arch trim
+  for (const cx of [256, 768]) {
+    const ww = 216;
+    const wh = 420;
+    const wx = cx - ww * 0.5;
+    const wy = 280;
+
+    // Gold arch surround
+    a.fillStyle = '#d99b1e';
+    a.beginPath();
+    a.arc(cx, wy + 40, ww * 0.5 + 16, Math.PI, 0);
+    a.lineTo(wx + ww + 16, wy + wh + 16);
+    a.lineTo(wx - 16, wy + wh + 16);
+    a.closePath();
+    a.fill();
+
+    // Recessed arched dark teak/glass opening
+    a.fillStyle = '#243440';
+    a.beginPath();
+    a.arc(cx, wy + 40, ww * 0.5, Math.PI, 0);
+    a.lineTo(wx + ww, wy + wh);
+    a.lineTo(wx, wy + wh);
+    a.closePath();
+    a.fill();
+    r.fillStyle = '#282828';
+    r.fillRect(wx + 12, wy + 40, ww - 24, wh - 40);
+
+    // Ornate wooden window muntins
+    a.fillStyle = '#7c4d24';
+    a.fillRect(cx - 6, wy - 56, 12, wh + 56);
+    a.fillRect(wx, wy + 130, ww, 10);
+    a.fillRect(wx, wy + 270, ww, 10);
+  }
+
+  // Lower crimson plinth band
+  a.fillStyle = '#7a2520';
+  a.fillRect(0, size - 108, size, 108);
+  return finalizeFacadeBundle(albCanvas, bumpCanvas, roughCanvas);
+}
+
+/**
+ * Style 5: Industrial Warehouse & Market Hall (စက်ရုံ / ဈေးရုံ / ဂိုဒေါင်)
+ * Vertical ribbed galvanized steel sheets, concrete lower dado wall, high louver vents & wide cargo door.
+ */
+function createWarehouseFacadeTextures(): FacadeTextureBundle | null {
+  if (typeof document === 'undefined') return null;
+  const size = 1024;
+  const albCanvas = document.createElement('canvas');
+  const bumpCanvas = document.createElement('canvas');
+  const roughCanvas = document.createElement('canvas');
+  albCanvas.width = bumpCanvas.width = roughCanvas.width = size;
+  albCanvas.height = bumpCanvas.height = roughCanvas.height = size;
+  const a = albCanvas.getContext('2d');
+  const b = bumpCanvas.getContext('2d');
+  const r = roughCanvas.getContext('2d');
+  if (!a || !b || !r) return null;
+
+  a.fillStyle = '#9aa1a8';
+  a.fillRect(0, 0, size, size);
+  b.fillStyle = '#808080';
+  b.fillRect(0, 0, size, size);
+  r.fillStyle = '#8c8c8c';
+  r.fillRect(0, 0, size, size);
+
+  // Vertical ribbed industrial corrugated metal cladding
+  for (let x = 0; x < size; x += 24) {
+    a.fillStyle = '#b4bbc2';
+    a.fillRect(x, 0, 10, size - 240);
+    a.fillStyle = '#788088';
+    a.fillRect(x + 12, 0, 8, size - 240);
+    b.fillStyle = '#d8d8d8';
+    b.fillRect(x, 0, 10, size - 240);
+    b.fillStyle = '#383838';
+    b.fillRect(x + 12, 0, 8, size - 240);
+  }
+
+  // High clerestory industrial louver windows
+  for (const wx of [76, 568]) {
+    a.fillStyle = '#27313b';
+    a.fillRect(wx, 128, 380, 126);
+    a.fillStyle = '#475569';
+    for (let ly = 144; ly < 246; ly += 18) {
+      a.fillRect(wx + 8, ly, 364, 6);
+    }
+    b.fillStyle = '#282828';
+    b.fillRect(wx, 128, 380, 126);
+  }
+
+  // Heavy lower weathered concrete dado wall
+  a.fillStyle = '#8c887f';
+  a.fillRect(0, size - 240, size, 240);
+  a.fillStyle = '#5c5851';
+  a.fillRect(0, size - 248, size, 12);
+  r.fillStyle = '#dcdcdc';
+  r.fillRect(0, size - 240, size, 240);
+
+  // Wide steel industrial cargo bay door
+  a.fillStyle = '#3b4a59';
+  a.fillRect(280, 440, 464, 584);
+  a.strokeStyle = '#eab308';
+  a.lineWidth = 8;
+  a.strokeRect(276, 436, 472, 588);
+  for (let dy = 468; dy < 1012; dy += 28) {
+    a.fillStyle = '#293542';
+    a.fillRect(292, dy, 440, 8);
+    b.fillStyle = '#404040';
+    b.fillRect(292, dy, 440, 8);
+  }
+
+  return finalizeFacadeBundle(albCanvas, bumpCanvas, roughCanvas);
+}
+
 /**
  * Generates 512×512 HD PBR Corrugated Galvanized Zinc & Burmese Clay-Tile Roof Maps.
  */
@@ -524,27 +1002,41 @@ export class GisCityMaterialLibrary {
     this.lakeBankMat.userData.sharedCached = true;
     this.sharedMaterials.set('BagoLakeEmbankment', this.lakeBankMat);
 
-    // 1. Myanmar Home & Shophouse HD 1024×1024 PBR Facade Material (vertex-colored per building)
-    const facadeTex = createMyanmarFacadeTextures();
-    if (facadeTex) {
-      this.ownedTextures.push(facadeTex.albedo, facadeTex.bump, facadeTex.roughness);
-    }
-    const wallMat = new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      vertexColors: true,
-      ...(facadeTex
-        ? {
-            map: facadeTex.albedo,
-            bumpMap: facadeTex.bump,
-            bumpScale: 0.22,
-            roughnessMap: facadeTex.roughness,
-          }
-        : {}),
-      roughness: 0.84,
-      metalness: 0.08,
-    });
-    wallMat.userData.sharedCached = true;
-    this.sharedMaterials.set('BagoWallStucco', wallMat);
+    // 1. 5 Distinct Real Myanmar Building Architectural Facade Materials (vertex-colored per building, GPU cached)
+    const registerFacadeMat = (
+      matName: string,
+      bundle: FacadeTextureBundle | null,
+      roughness: number,
+      metalness: number,
+      bumpScale = 0.28
+    ): void => {
+      if (bundle) {
+        this.ownedTextures.push(bundle.albedo, bundle.bump, bundle.roughness);
+      }
+      const mat = new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        vertexColors: true,
+        ...(bundle
+          ? {
+              map: bundle.albedo,
+              bumpMap: bundle.bump,
+              bumpScale,
+              roughnessMap: bundle.roughness,
+            }
+          : {}),
+        roughness,
+        metalness,
+      });
+      mat.userData.sharedCached = true;
+      this.sharedMaterials.set(matName, mat);
+    };
+
+    registerFacadeMat('BagoWallStucco', createMyanmarFacadeTextures(), 0.84, 0.08, 0.28);
+    registerFacadeMat('BagoFacadeShophouse', createShophouseFacadeTextures(), 0.78, 0.14, 0.30);
+    registerFacadeMat('BagoFacadeTimberHouse', createTimberHouseFacadeTextures(), 0.88, 0.04, 0.32);
+    registerFacadeMat('BagoFacadeModernRC', createModernRCFacadeTextures(), 0.74, 0.12, 0.24);
+    registerFacadeMat('BagoFacadeCivicMonastery', createCivicMonasteryFacadeTextures(), 0.78, 0.12, 0.28);
+    registerFacadeMat('BagoFacadeWarehouse', createWarehouseFacadeTextures(), 0.66, 0.36, 0.34);
 
     // 2. Myanmar HD 512×512 Corrugated Zinc & Clay Tile Roof Material (vertex-colored per building)
     const roofTex = createMyanmarRoofTextures();
@@ -568,24 +1060,28 @@ export class GisCityMaterialLibrary {
     roofMat.userData.sharedCached = true;
     this.sharedMaterials.set('BagoRoofMaterial', roofMat);
 
-    // 3. Terrain Ground & Roads hooked directly into AssetRegistry PBR maps
+    // 3. Terrain Ground & Roads hooked directly into AssetRegistry PBR maps (high-frequency crisp tiling)
     if (assets) {
-      const terrainMat = assets.createTiledMaterial('forest_floor', 1, 1).clone();
+      const terrainMat = assets.createTiledMaterial('forest_floor', 4, 4).clone();
       terrainMat.vertexColors = true;
       terrainMat.color.setHex(0xffffff);
       terrainMat.roughness = 0.92;
       terrainMat.metalness = 0.02;
-      terrainMat.normalScale.set(1.25, 1.25);
+      terrainMat.normalScale.set(1.4, 1.4);
       terrainMat.userData.sharedCached = true;
       this.sharedMaterials.set('BagoTerrainGround', terrainMat);
 
-      const arterialMat = assets.createTiledMaterial('asphalt', 1, 1, 0x56595e).clone();
-      arterialMat.roughness = 0.84;
+      const arterialMat = assets.createTiledMaterial('asphalt', 3, 3, 0x464a50).clone();
+      arterialMat.roughness = 0.80;
+      arterialMat.metalness = 0.06;
+      arterialMat.normalScale.set(1.35, 1.35);
       arterialMat.userData.sharedCached = true;
       this.sharedMaterials.set('AsphaltArterial', arterialMat);
 
-      const resRoadMat = assets.createTiledMaterial('asphalt', 1, 1, 0x74767a).clone();
-      resRoadMat.roughness = 0.88;
+      const resRoadMat = assets.createTiledMaterial('asphalt', 3, 3, 0x62666c).clone();
+      resRoadMat.roughness = 0.85;
+      resRoadMat.metalness = 0.04;
+      resRoadMat.normalScale.set(1.25, 1.25);
       resRoadMat.userData.sharedCached = true;
       this.sharedMaterials.set('AsphaltResidential', resRoadMat);
 
@@ -598,6 +1094,24 @@ export class GisCityMaterialLibrary {
       sidewalkMat.roughness = 0.84;
       sidewalkMat.userData.sharedCached = true;
       this.sharedMaterials.set('SidewalkConcrete', sidewalkMat);
+
+      const curbMat = assets.createTiledMaterial('concrete', 1, 1, 0xd4d0c7).clone();
+      curbMat.roughness = 0.78;
+      curbMat.userData.sharedCached = true;
+      this.sharedMaterials.set('RoadCurbConcrete', curbMat);
+
+      const medianPlanterMat = assets.createTiledMaterial('forest_floor', 1, 1, 0x4b7444).clone();
+      medianPlanterMat.roughness = 0.92;
+      medianPlanterMat.userData.sharedCached = true;
+      this.sharedMaterials.set('RoadMedianPlanter', medianPlanterMat);
+
+      const yellowMarkingMat = new THREE.MeshStandardMaterial({
+        color: 0xf2bc24,
+        roughness: 0.62,
+        metalness: 0.04,
+      });
+      yellowMarkingMat.userData.sharedCached = true;
+      this.sharedMaterials.set('RoadMarkingYellow', yellowMarkingMat);
 
       const bridgeMat = assets.createTiledMaterial('concrete', 1, 1, 0xb2afa7).clone();
       bridgeMat.roughness = 0.8;

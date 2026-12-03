@@ -53,24 +53,26 @@ export function buildBagoEastMapDefinition(forDuel1v1 = true): TacticalMapDefini
     destructible: p.destructible,
   }));
 
-  // Mid-corridor tactical capture zones linking Tatmadaw Compound <-> Central Bago <-> EAO Outpost
+  // Mid-corridor tactical capture zones linking off-road Tatmadaw Compound (290,-370) <-> EAO Outpost (570,-130)
+  const midX = Math.round((tc.centerX + eo.centerX) * 0.5);
+  const midZ = Math.round((tc.centerZ + eo.centerZ) * 0.5);
   const zones = [
     {
       id: 'zone_a',
       label: 'A • TATMADAW MAIN GATE AVENUE',
-      pos: wp(tc.centerX + 18, tc.centerZ + 66),
+      pos: wp(tc.centerX + 26, tc.centerZ + 56),
       radius: 18,
     },
     {
       id: 'zone_b',
       label: 'B • CENTRAL EASTERN BAGO JUNCTION',
-      pos: wp(-165, -120),
+      pos: wp(midX, midZ),
       radius: 20,
     },
     {
       id: 'zone_c',
       label: 'C • EAO FORWARD OUTPOST APPROACH',
-      pos: wp(eo.centerX - 18, eo.centerZ - 42),
+      pos: wp(eo.centerX - 32, eo.centerZ - 34),
       radius: 18,
     },
   ] as const;
@@ -78,11 +80,11 @@ export function buildBagoEastMapDefinition(forDuel1v1 = true): TacticalMapDefini
   const coverNodes = [
     { id: 'bago_cov_gate_w', pos: wp(tc.centerX - 13, tc.centerZ + 44), crouchCover: true },
     { id: 'bago_cov_gate_e', pos: wp(tc.centerX + 13, tc.centerZ + 44), crouchCover: true },
-    { id: 'bago_cov_mid_1', pos: wp(-205, -170), crouchCover: true },
-    { id: 'bago_cov_mid_2', pos: wp(-165, -120), crouchCover: false },
-    { id: 'bago_cov_mid_3', pos: wp(-125, -60), crouchCover: true },
-    { id: 'bago_cov_eao_n', pos: wp(eo.centerX - 6, eo.centerZ - 14), crouchCover: true },
-    { id: 'bago_cov_eao_e', pos: wp(eo.centerX + 16, eo.centerZ - 6), crouchCover: true },
+    { id: 'bago_cov_mid_1', pos: wp(tc.centerX + 75, tc.centerZ + 70), crouchCover: true },
+    { id: 'bago_cov_mid_2', pos: wp(midX, midZ), crouchCover: false },
+    { id: 'bago_cov_mid_3', pos: wp(eo.centerX - 68, eo.centerZ - 64), crouchCover: true },
+    { id: 'bago_cov_eao_n', pos: wp(eo.centerX - 10, eo.centerZ - 18), crouchCover: true },
+    { id: 'bago_cov_eao_e', pos: wp(eo.centerX + 18, eo.centerZ - 10), crouchCover: true },
   ];
 
   const patrolRoutes = [
@@ -90,28 +92,28 @@ export function buildBagoEastMapDefinition(forDuel1v1 = true): TacticalMapDefini
       id: 'bago_east_main_corridor',
       waypoints: [
         wp(tc.centerX, tc.centerZ + 48),
-        wp(-205, -170),
-        wp(-165, -120),
-        wp(-120, -52),
-        wp(eo.centerX, eo.centerZ - 16),
+        wp(tc.centerX + 80, tc.centerZ + 72),
+        wp(midX, midZ),
+        wp(eo.centerX - 75, eo.centerZ - 62),
+        wp(eo.centerX - 16, eo.centerZ - 18),
       ],
     },
     {
       id: 'bago_east_west_flank',
       waypoints: [
-        wp(tc.centerX - 38, tc.centerZ + 52),
-        wp(-265, -110),
-        wp(-195, -25),
-        wp(eo.centerX - 24, eo.centerZ),
+        wp(tc.centerX - 24, tc.centerZ + 52),
+        wp(tc.centerX + 40, tc.centerZ + 120),
+        wp(midX - 45, midZ + 45),
+        wp(eo.centerX - 28, eo.centerZ + 6),
       ],
     },
     {
       id: 'bago_east_east_flank',
       waypoints: [
-        wp(tc.centerX + 58, tc.centerZ + 10),
-        wp(-115, -155),
-        wp(-75, -75),
-        wp(eo.centerX + 20, eo.centerZ - 12),
+        wp(tc.centerX + 60, tc.centerZ + 18),
+        wp(midX + 48, midZ - 48),
+        wp(eo.centerX - 20, eo.centerZ - 70),
+        wp(eo.centerX + 16, eo.centerZ - 18),
       ],
     },
   ];

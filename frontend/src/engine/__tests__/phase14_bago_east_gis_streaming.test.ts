@@ -9,7 +9,11 @@ import type { AssetRegistry } from '../renderer/AssetRegistry';
 import type { PhysicsWorld } from '../physics/PhysicsWorld';
 import type { SpatialAudioEngine } from '../audio/SpatialAudioEngine';
 import type { MapRenderer } from '../renderer/MapRenderer';
-import { BAGO_EAST_BASES, buildBagoEastMilitaryBlueprint } from '../../../../shared/mapLayout';
+import {
+  BAGO_EAST_BASES,
+  buildBagoEastMilitaryBlueprint,
+  getBagoEastServerBundle,
+} from '../../../../shared/mapLayout';
 import {
   BAGO_REAL_LAKES,
   BAGO_REAL_NAMED_ROADS,
@@ -126,10 +130,23 @@ describe('Phase 14: Eastern Bago (bago_east) GIS Manifest, Security, Streaming &
     const tc = BAGO_EAST_BASES.TATMADAW_COMPOUND;
     const eo = BAGO_EAST_BASES.EAO_OUTPOST;
 
-    // 1. Base distance is engaging urban combat range (~328m instead of 1005m)
+    // 1. Base distance is engaging urban combat range (~369m) & BOTH bases sit strictly off-road
     const distBases = Math.hypot(tc.centerX - eo.centerX, tc.centerZ - eo.centerZ);
     expect(distBases).toBeGreaterThan(280);
     expect(distBases).toBeLessThan(380);
+
+    // Verify zero OSM road vertices fall inside either off-road military base footprint
+    const serverBundle = getBagoEastServerBundle();
+    for (const road of serverBundle.roads2d) {
+      for (const [rx, rz] of road.pts) {
+        const insideTat =
+          Math.abs(rx - tc.centerX) < tc.halfX && Math.abs(rz - tc.centerZ) < tc.halfZ;
+        const insideEao =
+          Math.abs(rx - eo.centerX) < eo.halfX && Math.abs(rz - eo.centerZ) < eo.halfZ;
+        expect(insideTat).toBe(false);
+        expect(insideEao).toBe(false);
+      }
+    }
 
     // 2. Asymmetric sizing: Large Walled Myanmar Army Compound vs Compact EAO Outpost
     const tatArea = tc.halfX * 2 * (tc.halfZ * 2);
@@ -152,10 +169,10 @@ describe('Phase 14: Eastern Bago (bago_east) GIS Manifest, Security, Streaming &
     for (const bot of ai.bots) {
       const expectedY = sampleBagoEastWalkableHeight(bot.pos.x, bot.pos.z);
       expect(Math.abs(bot.pos.y - expectedY)).toBeLessThan(0.15);
-      // Verify bots were NOT falsely clamped into Sector Zero's [-135, 135] box
+      // Verify bots spawn inside the off-road Tatmadaw compound (not falsely clamped into Sector Zero's [-135, 135] box)
       if (bot.faction === 'TATMADAW') {
-        expect(bot.pos.x).toBeLessThan(-180);
-        expect(bot.pos.z).toBeLessThan(-200);
+        expect(Math.abs(bot.pos.x - tc.centerX)).toBeLessThan(tc.halfX + 12);
+        expect(Math.abs(bot.pos.z - tc.centerZ)).toBeLessThan(tc.halfZ + 12);
       }
     }
     ai.clearBots();

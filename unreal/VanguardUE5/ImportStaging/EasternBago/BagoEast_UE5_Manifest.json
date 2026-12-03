@@ -1,0 +1,414 @@
+{
+  "map_id": "bago_east",
+  "map_version": "1.0.0",
+  "crs_projected": "EPSG:32646",
+  "origin_utm46n": {
+    "easting": 870852.0,
+    "northing": 1920011.0
+  },
+  "ue5_coordinate_convention": "Left-Handed Z-Up Centimeters (+X=East, +Y=South, +Z=Up, 100 uu = 1 m)",
+  "landscape": {
+    "heightmap_png": "BagoEast_Landscape_16bit.png",
+    "resolution": [
+      1009,
+      1009
+    ],
+    "bit_depth": 16,
+    "ue5_landscape_location_cm": [
+      -153600.0,
+      -128000.0,
+      1475.1
+    ],
+    "ue5_landscape_scale": [
+      304.7619,
+      253.9683,
+      6.6645
+    ],
+    "dem_min_y_m": -2.31,
+    "dem_max_y_m": 31.812,
+    "water_surface_y_m": 0.69
+  },
+  "layers": {
+    "roads": {
+      "glb": "BagoEast_Roads_UE5.glb",
+      "feature_count": 316,
+      "triangles": 2370,
+      "bytes": 172896
+    },
+    "railways": {
+      "glb": "BagoEast_Railways_UE5.glb",
+      "feature_count": 5,
+      "triangles": 14,
+      "bytes": 1968
+    },
+    "water": {
+      "glb": "BagoEast_Water_UE5.glb",
+      "feature_count": 18,
+      "triangles": 289,
+      "bytes": 21760
+    },
+    "landmarks": {
+      "glb": "BagoEast_Landmarks_UE5.glb",
+      "feature_count": 7,
+      "triangles": 312,
+      "bytes": 34996
+    },
+    "buildings_world_partition_cells": [
+      {
+        "cell": [
+          -3,
+          -2
+        ],
+        "glb": "Buildings/BagoEast_Buildings_Cell_-3_-2.glb",
+        "building_count": 5,
+        "triangles": 60,
+        "bytes": 8696,
+        "nanite_eligible": true
+      },
+      {
+        "cell": [
+          -3,
+          -1
+        ],
+        "glb": "Buildings/BagoEast_Buildings_Cell_-3_-1.glb",
+        "building_count": 89,
+        "triangles": 1068,
+        "bytes": 117584,
+        "nanite_eligible": true
+      },
+      {
+        "cell": [
+          -3,
+          0
+        ],
+        "glb": "Buildings/BagoEast_Buildings_Cell_-3_0.glb",
+        "building_count": 246,
+        "triangles": 2958,
+        "bytes": 321676,
+        "nanite_eligible": true
+      },
+      {
+        "cell": [
+          -3,
+          1
+        ],
+        "glb": "Buildings/BagoEast_Buildings_Cell_-3_1.glb",
+        "building_count": 117,
+        "triangles": 1404,
+        "bytes": 153876,
+        "nanite_eligible": true
+      },
+      {
+        "cell": [
+          -2,
+          -2
+        ],
+        "glb": "Buildings/BagoEast_Buildings_Cell_-2_-2.glb",
+        "building_count": 289,
+        "triangles": 3516,
+        "bytes": 381972,
+        "nanite_eligible": true
+      },
+      {
+        "cell": [
+          -2,
+          -1
+        ],
+        "glb": "Buildings/BagoEast_Buildings_Cell_-2_-1.glb",
+        "building_count": 493,
+        "triangles": 6120,
+        "bytes": 663180,
+        "nanite_eligible": true
+      },
+      {
+        "cell": [
+          -2,
+          0
+        ],
+        "glb": "Buildings/BagoEast_Buildings_Cell_-2_0.glb",
+        "building_count": 467,
+        "triangles": 5697,
+        "bytes": 617528,
+        "nanite_eligible": true
+      },
+      {
+        "cell": [
+          -2,
+          1
+        ],
+        "glb": "Buildings/BagoEast_Buildings_Cell_-2_1.glb",
+        "building_count": 272,
+        "triangles": 3360,
+        "bytes": 365104,
+        "nanite_eligible": true
+      },
+      {
+        "cell": [
+          -1,
+          -2
+        ],
+        "glb": "Buildings/BagoEast_Buildings_Cell_-1_-2.glb",
+        "building_count": 245,
+        "triangles": 3018,
+        "bytes": 328156,
+        "nanite_eligible": true
+      },
+      {
+        "cell": [
+          -1,
+          -1
+        ],
+        "glb": "Buildings/BagoEast_Buildings_Cell_-1_-1.glb",
+        "building_count": 400,
+        "triangles": 5238,
+        "bytes": 567940,
+        "nanite_eligible": true
+      },
+      {
+        "cell": [
+          -1,
+          0
+        ],
+        "glb": "Buildings/BagoEast_Buildings_Cell_-1_0.glb",
+        "building_count": 302,
+        "triangles": 3774,
+        "bytes": 409792,
+        "nanite_eligible": true
+      },
+      {
+        "cell": [
+          -1,
+          1
+        ],
+        "glb": "Buildings/BagoEast_Buildings_Cell_-1_1.glb",
+        "building_count": 483,
+        "triangles": 6051,
+        "bytes": 655692,
+        "nanite_eligible": true
+      },
+      {
+        "cell": [
+          0,
+          -2
+        ],
+        "glb": "Buildings/BagoEast_Buildings_Cell_0_-2.glb",
+        "building_count": 94,
+        "triangles": 1134,
+        "bytes": 124640,
+        "nanite_eligible": true
+      },
+      {
+        "cell": [
+          0,
+          -1
+        ],
+        "glb": "Buildings/BagoEast_Buildings_Cell_0_-1.glb",
+        "building_count": 384,
+        "triangles": 4752,
+        "bytes": 515400,
+        "nanite_eligible": true
+      },
+      {
+        "cell": [
+          0,
+          0
+        ],
+        "glb": "Buildings/BagoEast_Buildings_Cell_0_0.glb",
+        "building_count": 481,
+        "triangles": 5838,
+        "bytes": 632692,
+        "nanite_eligible": true
+      },
+      {
+        "cell": [
+          0,
+          1
+        ],
+        "glb": "Buildings/BagoEast_Buildings_Cell_0_1.glb",
+        "building_count": 482,
+        "triangles": 5922,
+        "bytes": 641756,
+        "nanite_eligible": true
+      },
+      {
+        "cell": [
+          1,
+          -2
+        ],
+        "glb": "Buildings/BagoEast_Buildings_Cell_1_-2.glb",
+        "building_count": 339,
+        "triangles": 4116,
+        "bytes": 446712,
+        "nanite_eligible": true
+      },
+      {
+        "cell": [
+          1,
+          -1
+        ],
+        "glb": "Buildings/BagoEast_Buildings_Cell_1_-1.glb",
+        "building_count": 389,
+        "triangles": 4881,
+        "bytes": 529348,
+        "nanite_eligible": true
+      },
+      {
+        "cell": [
+          1,
+          0
+        ],
+        "glb": "Buildings/BagoEast_Buildings_Cell_1_0.glb",
+        "building_count": 715,
+        "triangles": 8970,
+        "bytes": 970944,
+        "nanite_eligible": true
+      },
+      {
+        "cell": [
+          1,
+          1
+        ],
+        "glb": "Buildings/BagoEast_Buildings_Cell_1_1.glb",
+        "building_count": 165,
+        "triangles": 1992,
+        "bytes": 217340,
+        "nanite_eligible": true
+      },
+      {
+        "cell": [
+          2,
+          -1
+        ],
+        "glb": "Buildings/BagoEast_Buildings_Cell_2_-1.glb",
+        "building_count": 117,
+        "triangles": 1512,
+        "bytes": 165512,
+        "nanite_eligible": true
+      },
+      {
+        "cell": [
+          2,
+          0
+        ],
+        "glb": "Buildings/BagoEast_Buildings_Cell_2_0.glb",
+        "building_count": 168,
+        "triangles": 2136,
+        "bytes": 232904,
+        "nanite_eligible": true
+      },
+      {
+        "cell": [
+          2,
+          1
+        ],
+        "glb": "Buildings/BagoEast_Buildings_Cell_2_1.glb",
+        "building_count": 21,
+        "triangles": 252,
+        "bytes": 29424,
+        "nanite_eligible": true
+      }
+    ],
+    "collision_bundle": {
+      "json": "BagoEast_CollisionBoxes_UE5.json",
+      "box_count": 6763
+    }
+  },
+  "verified_landmarks": [
+    {
+      "id": "shwemawdaw_pagoda",
+      "name": "Shwemawdaw Pagoda",
+      "name_my": "\u101b\u103d\u103e\u1031\u1019\u1031\u102c\u103a\u1013\u1031\u102c\u1005\u1031\u1010\u102e\u1010\u1031\u102c\u103a",
+      "category": "pagoda_landmark",
+      "verified_height_m": 114.0,
+      "coord_source": "osm_poi_way:410092154",
+      "ue5_location_cm": [
+        85472.0,
+        -14843.0,
+        2115.7
+      ]
+    },
+    {
+      "id": "kanbawzathadi_palace",
+      "name": "Kanbawzathadi Golden Palace (Great Audience Hall)",
+      "name_my": "\u1000\u1019\u1039\u1018\u1031\u102c\u1007\u101e\u102c\u1012\u102e\u101b\u103d\u103e\u1031\u1014\u1014\u103a\u1038\u1010\u1031\u102c\u103a",
+      "category": "palace_landmark",
+      "verified_height_m": 24.0,
+      "coord_source": "osm_building_way:410092153",
+      "ue5_location_cm": [
+        48648.0,
+        54443.0,
+        933.0
+      ]
+    },
+    {
+      "id": "bee_throne_hall",
+      "name": "Bhamarathana (Bee Throne Hall)",
+      "name_my": "\u1018\u1019\u101b\u102c\u101e\u1014\u1015\u101c\u1039\u101c\u1004\u103a\u1010\u1031\u102c\u103a\u1006\u1031\u102c\u1004\u103a",
+      "category": "palace_landmark",
+      "verified_height_m": 21.0,
+      "coord_source": "osm_building_way:410092151",
+      "ue5_location_cm": [
+        80161.0,
+        60389.0,
+        1049.8
+      ]
+    },
+    {
+      "id": "bago_clock_tower",
+      "name": "Bago Clock Tower",
+      "name_my": "\u1015\u1032\u1001\u1030\u1038\u1014\u102c\u101b\u102e\u1005\u1004\u103a",
+      "category": "civic_landmark",
+      "verified_height_m": 18.5,
+      "coord_source": "osm_poi_node:1727769675",
+      "ue5_location_cm": [
+        -47636.0,
+        1015.0,
+        633.5
+      ]
+    },
+    {
+      "id": "myoma_market",
+      "name": "Bago Myoma Central Market",
+      "name_my": "\u1019\u103c\u102d\u102f\u1037\u1019\u1008\u1031\u1038",
+      "category": "market_landmark",
+      "verified_height_m": 12.5,
+      "coord_source": "osm_building_way:399558512",
+      "ue5_location_cm": [
+        -82878.0,
+        3624.0,
+        1298.5
+      ]
+    },
+    {
+      "id": "bago_region_govt_office",
+      "name": "Bago Region Government Office",
+      "name_my": "\u1015\u1032\u1001\u1030\u1038\u1010\u102d\u102f\u1004\u103a\u1038\u1012\u1031\u101e\u1000\u103c\u102e\u1038\u1021\u1005\u102d\u102f\u1038\u101b\u1021\u1016\u103d\u1032\u1037\u101b\u102f\u1036\u1038",
+      "category": "civic_landmark",
+      "verified_height_m": 15.0,
+      "coord_source": "osm_building_way:400102587",
+      "ue5_location_cm": [
+        -24735.0,
+        -32842.0,
+        869.8
+      ]
+    },
+    {
+      "id": "bago_river_trunk_bridge",
+      "name": "Bago River Bridge (Yangon\u2013Mandalay Highway)",
+      "name_my": "\u1015\u1032\u1001\u1030\u1038\u1019\u103c\u1005\u103a\u1000\u1030\u1038\u1010\u1036\u1010\u102c\u1038",
+      "category": "bridge_landmark",
+      "verified_height_m": 6.5,
+      "coord_source": "osm_bridge_way:105892843",
+      "ue5_location_cm": [
+        -94343.0,
+        18433.0,
+        -231.0
+      ]
+    }
+  ],
+  "attributions": [
+    "\u00a9 OpenStreetMap contributors (ODbL 1.0)",
+    "Copernicus DEM GLO-30 \u00a9 DLR e.V. & Airbus Defence and Space (ESA / EU)",
+    "Geographic reference: Myanmar Information Management Unit (MIMU)"
+  ]
+}

@@ -4,7 +4,7 @@
   "mapVersion": "1.0.0",
   "displayName": "EASTERN BAGO CITY (SHWEMAWDAW — BAGO RIVER)",
   "displayNameMy": "ပဲခူးမြို့ အရှေ့ပိုင်း (ရွှေမော်ဓော — ပဲခူးမြစ်)",
-  "generatedAtUtc": "2026-12-02T14:36:05.390613+00:00",
+  "generatedAtUtc": "2026-12-03T14:26:16.910815+00:00",
   "crs": {
     "source_osm": "EPSG:4326",
     "source_dem": "EPSG:4326",
@@ -430,7 +430,7 @@
       "hasWater": false,
       "triangles": {
         "terrain": 8192,
-        "roads": 6,
+        "roads": 18,
         "lod0": 0,
         "lod1": 0,
         "lod2": 0
@@ -709,9 +709,9 @@
       "hasWater": true,
       "triangles": {
         "terrain": 9310,
-        "roads": 504,
-        "lod0": 708,
-        "lod1": 288,
+        "roads": 1512,
+        "lod0": 5664,
+        "lod1": 320,
         "lod2": 288
       }
     },
@@ -740,9 +740,9 @@
       "hasWater": true,
       "triangles": {
         "terrain": 8692,
-        "roads": 438,
-        "lod0": 480,
-        "lod1": 168,
+        "roads": 1314,
+        "lod0": 3888,
+        "lod1": 200,
         "lod2": 168
       }
     },
@@ -771,9 +771,9 @@
       "hasWater": true,
       "triangles": {
         "terrain": 9628,
-        "roads": 1428,
-        "lod0": 668,
-        "lod1": 300,
+        "roads": 4284,
+        "lod0": 5062,
+        "lod1": 316,
         "lod2": 300
       }
     },
@@ -802,9 +802,9 @@
       "hasWater": true,
       "triangles": {
         "terrain": 9280,
-        "roads": 1422,
-        "lod0": 1118,
-        "lod1": 438,
+        "roads": 4266,
+        "lod0": 8996,
+        "lod1": 494,
         "lod2": 432
       }
     },
@@ -833,9 +833,9 @@
       "hasWater": true,
       "triangles": {
         "terrain": 9274,
-        "roads": 1236,
-        "lod0": 360,
-        "lod1": 144,
+        "roads": 3708,
+        "lod0": 3780,
+        "lod1": 160,
         "lod2": 144
       }
     },
@@ -864,7 +864,7 @@
       "hasWater": true,
       "triangles": {
         "terrain": 8674,
-        "roads": 2758,
+        "roads": 6306,
         "lod0": 0,
         "lod1": 0,
         "lod2": 0
@@ -895,7 +895,7 @@
       "hasWater": true,
       "triangles": {
         "terrain": 8312,
-        "roads": 1576,
+        "roads": 3264,
         "lod0": 0,
         "lod1": 0,
         "lod2": 0
@@ -926,7 +926,7 @@
       "hasWater": false,
       "triangles": {
         "terrain": 8192,
-        "roads": 402,
+        "roads": 618,
         "lod0": 0,
         "lod1": 0,
         "lod2": 0
@@ -1050,9 +1050,9 @@
       "hasWater": true,
       "triangles": {
         "terrain": 10654,
-        "roads": 498,
-        "lod0": 228,
-        "lod1": 60,
+        "roads": 1494,
+        "lod0": 1116,
+        "lod1": 84,
         "lod2": 60
       }
     },
@@ -1081,9 +1081,9 @@
       "hasWater": true,
       "triangles": {
         "terrain": 8216,
-        "roads": 774,
-        "lod0": 5646,
-        "lod1": 2028,
+        "roads": 2322,
+        "lod0": 40076,
+        "lod1": 2388,
         "lod2": 2004
       }
     },
@@ -1112,9 +1112,9 @@
       "hasWater": true,
       "triangles": {
         "terrain": 11092,
-        "roads": 1122,
-        "lod0": 2728,
-        "lod1": 1032,
+        "roads": 3366,
+        "lod0": 19408,
+        "lod1": 1184,
         "lod2": 1008
       }
     },
@@ -1143,9 +1143,9 @@
       "hasWater": true,
       "triangles": {
         "terrain": 9616,
-        "roads": 1548,
-        "lod0": 3172,
-        "lod1": 1236,
+        "roads": 4644,
+        "lod0": 20708,
+        "lod1": 1396,
         "lod2": 1176
       }
     },
@@ -1174,9 +1174,9 @@
       "hasWater": true,
       "triangles": {
         "terrain": 9728,
-        "roads": 942,
-        "lod0": 2606,
-        "lod1": 1044,
+        "roads": 2826,
+        "lod0": 19304,
+        "lod1": 1172,
         "lod2": 1032
       }
     },
@@ -1205,9 +1205,9 @@
       "hasWater": true,
       "triangles": {
         "terrain": 9844,
-        "roads": 2264,
-        "lod0": 1276,
-        "lod1": 534,
+        "roads": 4896,
+        "lod0": 10866,
+        "lod1": 582,
         "lod2": 528
       }
     },
@@ -1236,9 +1236,9 @@
       "hasWater": true,
       "triangles": {
         "terrain": 8760,
-        "roads": 1994,
-        "lod0": 1056,
-        "lod1": 456,
+        "roads": 4518,
+        "lod0": 8044,
+        "lod1": 488,
         "lod2": 456
       }
     },
@@ -1267,9 +1267,9 @@
       "hasWater": true,
       "triangles": {
         "terrain": 8526,
-        "roads": 1368,
-        "lod0": 5350,
-        "lod1": 2178,
+        "roads": 4104,
+        "lod0": 38310,
+        "lod1": 2422,
         "lod2": 2172
       }
     },
@@ -1298,9 +1298,9 @@
       "hasWater": false,
       "triangles": {
         "terrain": 8192,
-        "roads": 1392,
-        "lod0": 4938,
-        "lod1": 1938,
+        "roads": 4176,
+        "lod0": 34244,
+        "lod1": 2198,
         "lod2": 1896
       }
     },
@@ -1329,7 +1329,7 @@
       "hasWater": false,
       "triangles": {
         "terrain": 8192,
-        "roads": 588,
+        "roads": 1764,
         "lod0": 0,
         "lod1": 0,
         "lod2": 0
@@ -1422,9 +1422,9 @@
       "hasWater": true,
       "triangles": {
         "terrain": 9490,
-        "roads": 1074,
-        "lod0": 2036,
-        "lod1": 696,
+        "roads": 3222,
+        "lod0": 13032,
+        "lod1": 840,
         "lod2": 696
       }
     },
@@ -1453,9 +1453,9 @@
       "hasWater": false,
       "triangles": {
         "terrain": 8192,
-        "roads": 1296,
-        "lod0": 5926,
-        "lod1": 2106,
+        "roads": 3888,
+        "lod0": 40226,
+        "lod1": 2498,
         "lod2": 2088
       }
     },
@@ -1484,9 +1484,9 @@
       "hasWater": true,
       "triangles": {
         "terrain": 10078,
-        "roads": 1914,
-        "lod0": 3306,
-        "lod1": 1140,
+        "roads": 5742,
+        "lod0": 20490,
+        "lod1": 1376,
         "lod2": 1092
       }
     },
@@ -1515,9 +1515,9 @@
       "hasWater": false,
       "triangles": {
         "terrain": 8192,
-        "roads": 1488,
-        "lod0": 3986,
-        "lod1": 1608,
+        "roads": 4464,
+        "lod0": 28818,
+        "lod1": 1784,
         "lod2": 1524
       }
     },
@@ -1546,9 +1546,9 @@
       "hasWater": false,
       "triangles": {
         "terrain": 8192,
-        "roads": 2668,
-        "lod0": 2440,
-        "lod1": 1008,
+        "roads": 5652,
+        "lod0": 19960,
+        "lod1": 1104,
         "lod2": 948
       }
     },
@@ -1577,9 +1577,9 @@
       "hasWater": false,
       "triangles": {
         "terrain": 8192,
-        "roads": 2006,
-        "lod0": 2881,
-        "lod1": 1041,
+        "roads": 4914,
+        "lod0": 18983,
+        "lod1": 1235,
         "lod2": 972
       }
     },
@@ -1608,9 +1608,9 @@
       "hasWater": false,
       "triangles": {
         "terrain": 8192,
-        "roads": 630,
-        "lod0": 1162,
-        "lod1": 444,
+        "roads": 1890,
+        "lod0": 7828,
+        "lod1": 508,
         "lod2": 432
       }
     },
@@ -1639,9 +1639,9 @@
       "hasWater": true,
       "triangles": {
         "terrain": 8532,
-        "roads": 804,
-        "lod0": 1686,
-        "lod1": 684,
+        "roads": 2412,
+        "lod0": 11046,
+        "lod1": 756,
         "lod2": 684
       }
     },
@@ -1670,9 +1670,9 @@
       "hasWater": true,
       "triangles": {
         "terrain": 8282,
-        "roads": 1230,
-        "lod0": 5360,
-        "lod1": 2232,
+        "roads": 3606,
+        "lod0": 39808,
+        "lod1": 2456,
         "lod2": 2196
       }
     },
@@ -1701,9 +1701,9 @@
       "hasWater": false,
       "triangles": {
         "terrain": 8192,
-        "roads": 978,
-        "lod0": 1688,
-        "lod1": 690,
+        "roads": 2934,
+        "lod0": 12568,
+        "lod1": 762,
         "lod2": 672
       }
     },
@@ -1732,7 +1732,7 @@
       "hasWater": false,
       "triangles": {
         "terrain": 8192,
-        "roads": 72,
+        "roads": 216,
         "lod0": 0,
         "lod1": 0,
         "lod2": 0
@@ -1763,7 +1763,7 @@
       "hasWater": false,
       "triangles": {
         "terrain": 8192,
-        "roads": 30,
+        "roads": 90,
         "lod0": 0,
         "lod1": 0,
         "lod2": 0
@@ -1794,9 +1794,9 @@
       "hasWater": true,
       "triangles": {
         "terrain": 10808,
-        "roads": 1440,
-        "lod0": 1172,
-        "lod1": 372,
+        "roads": 3752,
+        "lod0": 7398,
+        "lod1": 468,
         "lod2": 372
       }
     },
@@ -1825,9 +1825,9 @@
       "hasWater": true,
       "triangles": {
         "terrain": 8318,
-        "roads": 2130,
-        "lod0": 5372,
-        "lod1": 1866,
+        "roads": 6214,
+        "lod0": 34968,
+        "lod1": 2238,
         "lod2": 1860
       }
     },
@@ -1856,9 +1856,9 @@
       "hasWater": true,
       "triangles": {
         "terrain": 10146,
-        "roads": 1524,
-        "lod0": 2638,
-        "lod1": 1008,
+        "roads": 4572,
+        "lod0": 18110,
+        "lod1": 1152,
         "lod2": 876
       }
     },
@@ -1887,9 +1887,9 @@
       "hasWater": false,
       "triangles": {
         "terrain": 8192,
-        "roads": 3992,
-        "lod0": 3050,
-        "lod1": 1176,
+        "roads": 8640,
+        "lod0": 21558,
+        "lod1": 1360,
         "lod2": 1008
       }
     },
@@ -1918,9 +1918,9 @@
       "hasWater": false,
       "triangles": {
         "terrain": 8192,
-        "roads": 3084,
-        "lod0": 3662,
-        "lod1": 1368,
+        "roads": 6300,
+        "lod0": 26714,
+        "lod1": 1584,
         "lod2": 1284
       }
     },
@@ -1949,9 +1949,9 @@
       "hasWater": false,
       "triangles": {
         "terrain": 8192,
-        "roads": 2812,
-        "lod0": 5086,
-        "lod1": 1944,
+        "roads": 6084,
+        "lod0": 36748,
+        "lod1": 2220,
         "lod2": 1896
       }
     },
@@ -1980,9 +1980,9 @@
       "hasWater": false,
       "triangles": {
         "terrain": 8192,
-        "roads": 2766,
-        "lod0": 3699,
-        "lod1": 1323,
+        "roads": 5994,
+        "lod0": 23993,
+        "lod1": 1569,
         "lod2": 1308
       }
     },
@@ -2011,9 +2011,9 @@
       "hasWater": false,
       "triangles": {
         "terrain": 8192,
-        "roads": 2380,
-        "lod0": 2280,
-        "lod1": 1008,
+        "roads": 5796,
+        "lod0": 17906,
+        "lod1": 1072,
         "lod2": 960
       }
     },
@@ -2042,9 +2042,9 @@
       "hasWater": false,
       "triangles": {
         "terrain": 8192,
-        "roads": 1038,
-        "lod0": 2119,
-        "lod1": 909,
+        "roads": 1518,
+        "lod0": 15073,
+        "lod1": 981,
         "lod2": 792
       }
     },
@@ -2073,9 +2073,9 @@
       "hasWater": false,
       "triangles": {
         "terrain": 8192,
-        "roads": 1128,
-        "lod0": 1984,
-        "lod1": 822,
+        "roads": 2820,
+        "lod0": 15104,
+        "lod1": 902,
         "lod2": 732
       }
     },
@@ -2104,7 +2104,7 @@
       "hasWater": false,
       "triangles": {
         "terrain": 8192,
-        "roads": 228,
+        "roads": 564,
         "lod0": 0,
         "lod1": 0,
         "lod2": 0
@@ -2135,7 +2135,7 @@
       "hasWater": false,
       "triangles": {
         "terrain": 8192,
-        "roads": 570,
+        "roads": 1422,
         "lod0": 0,
         "lod1": 0,
         "lod2": 0
@@ -2166,9 +2166,9 @@
       "hasWater": true,
       "triangles": {
         "terrain": 8456,
-        "roads": 3234,
-        "lod0": 2856,
-        "lod1": 1092,
+        "roads": 7326,
+        "lod0": 21284,
+        "lod1": 1244,
         "lod2": 1092
       }
     },
@@ -2197,9 +2197,9 @@
       "hasWater": true,
       "triangles": {
         "terrain": 10336,
-        "roads": 4264,
-        "lod0": 2442,
-        "lod1": 1020,
+        "roads": 8784,
+        "lod0": 17990,
+        "lod1": 1108,
         "lod2": 1020
       }
     },
@@ -2228,9 +2228,9 @@
       "hasWater": true,
       "triangles": {
         "terrain": 9110,
-        "roads": 3648,
-        "lod0": 4175,
-        "lod1": 1581,
+        "roads": 8208,
+        "lod0": 28449,
+        "lod1": 1813,
         "lod2": 1548
       }
     },
@@ -2259,9 +2259,9 @@
       "hasWater": true,
       "triangles": {
         "terrain": 10122,
-        "roads": 2082,
-        "lod0": 2726,
-        "lod1": 1014,
+        "roads": 5022,
+        "lod0": 19646,
+        "lod1": 1174,
         "lod2": 972
       }
     },
@@ -2290,9 +2290,9 @@
       "hasWater": true,
       "triangles": {
         "terrain": 10712,
-        "roads": 1068,
-        "lod0": 624,
-        "lod1": 276,
+        "roads": 2016,
+        "lod0": 5030,
+        "lod1": 292,
         "lod2": 276
       }
     },
@@ -2321,9 +2321,9 @@
       "hasWater": false,
       "triangles": {
         "terrain": 8192,
-        "roads": 2012,
-        "lod0": 3531,
-        "lod1": 1329,
+        "roads": 4860,
+        "lod0": 25497,
+        "lod1": 1529,
         "lod2": 1320
       }
     },
@@ -2352,9 +2352,9 @@
       "hasWater": false,
       "triangles": {
         "terrain": 8192,
-        "roads": 2004,
-        "lod0": 5060,
-        "lod1": 1860,
+        "roads": 4860,
+        "lod0": 33492,
+        "lod1": 2172,
         "lod2": 1860
       }
     },
@@ -2383,9 +2383,9 @@
       "hasWater": false,
       "triangles": {
         "terrain": 8192,
-        "roads": 2604,
-        "lod0": 8720,
-        "lod1": 3330,
+        "roads": 6660,
+        "lod0": 58654,
+        "lod1": 3814,
         "lod2": 3252
       }
     },
@@ -2414,9 +2414,9 @@
       "hasWater": false,
       "triangles": {
         "terrain": 8192,
-        "roads": 3346,
-        "lod0": 6896,
-        "lod1": 2802,
+        "roads": 7854,
+        "lod0": 46978,
+        "lod1": 3142,
         "lod2": 2568
       }
     },
@@ -2445,9 +2445,9 @@
       "hasWater": true,
       "triangles": {
         "terrain": 8260,
-        "roads": 2790,
-        "lod0": 3064,
-        "lod1": 1230,
+        "roads": 7218,
+        "lod0": 21248,
+        "lod1": 1390,
         "lod2": 1128
       }
     },
@@ -2476,7 +2476,7 @@
       "hasWater": false,
       "triangles": {
         "terrain": 8192,
-        "roads": 200,
+        "roads": 504,
         "lod0": 0,
         "lod1": 0,
         "lod2": 0
@@ -2507,7 +2507,7 @@
       "hasWater": false,
       "triangles": {
         "terrain": 8192,
-        "roads": 246,
+        "roads": 738,
         "lod0": 0,
         "lod1": 0,
         "lod2": 0
@@ -2538,9 +2538,9 @@
       "hasWater": false,
       "triangles": {
         "terrain": 8192,
-        "roads": 1938,
-        "lod0": 4590,
-        "lod1": 1866,
+        "roads": 5814,
+        "lod0": 33786,
+        "lod1": 2070,
         "lod2": 1860
       }
     },
@@ -2569,9 +2569,9 @@
       "hasWater": true,
       "triangles": {
         "terrain": 10592,
-        "roads": 2856,
-        "lod0": 4194,
-        "lod1": 1512,
+        "roads": 5472,
+        "lod0": 28260,
+        "lod1": 1776,
         "lod2": 1500
       }
     },
@@ -2600,9 +2600,9 @@
       "hasWater": true,
       "triangles": {
         "terrain": 8816,
-        "roads": 1992,
-        "lod0": 4340,
-        "lod1": 1572,
+        "roads": 5336,
+        "lod0": 30104,
+        "lod1": 1844,
         "lod2": 1524
       }
     },
@@ -2631,9 +2631,9 @@
       "hasWater": false,
       "triangles": {
         "terrain": 8192,
-        "roads": 480,
-        "lod0": 1322,
-        "lod1": 606,
+        "roads": 1440,
+        "lod0": 10354,
+        "lod1": 638,
         "lod2": 516
       }
     },
@@ -2662,9 +2662,9 @@
       "hasWater": false,
       "triangles": {
         "terrain": 8192,
-        "roads": 1170,
-        "lod0": 4884,
-        "lod1": 1878,
+        "roads": 3510,
+        "lod0": 34364,
+        "lod1": 2146,
         "lod2": 1860
       }
     },
@@ -2693,9 +2693,9 @@
       "hasWater": false,
       "triangles": {
         "terrain": 8192,
-        "roads": 1812,
-        "lod0": 4679,
-        "lod1": 1959,
+        "roads": 5436,
+        "lod0": 34469,
+        "lod1": 2147,
         "lod2": 1920
       }
     },
@@ -2724,9 +2724,9 @@
       "hasWater": false,
       "triangles": {
         "terrain": 8192,
-        "roads": 870,
-        "lod0": 1564,
-        "lod1": 690,
+        "roads": 2610,
+        "lod0": 13742,
+        "lod1": 738,
         "lod2": 672
       }
     },
@@ -2755,9 +2755,9 @@
       "hasWater": false,
       "triangles": {
         "terrain": 8192,
-        "roads": 954,
-        "lod0": 1452,
-        "lod1": 606,
+        "roads": 2862,
+        "lod0": 12204,
+        "lod1": 666,
         "lod2": 576
       }
     },
@@ -2786,9 +2786,9 @@
       "hasWater": false,
       "triangles": {
         "terrain": 8192,
-        "roads": 2058,
-        "lod0": 6018,
-        "lod1": 2232,
+        "roads": 4866,
+        "lod0": 40306,
+        "lod1": 2596,
         "lod2": 2184
       }
     },
@@ -2817,9 +2817,9 @@
       "hasWater": true,
       "triangles": {
         "terrain": 8340,
-        "roads": 2394,
-        "lod0": 2186,
-        "lod1": 906,
+        "roads": 7182,
+        "lod0": 15626,
+        "lod1": 998,
         "lod2": 888
       }
     },
@@ -2879,7 +2879,7 @@
       "hasWater": true,
       "triangles": {
         "terrain": 8220,
-        "roads": 48,
+        "roads": 144,
         "lod0": 0,
         "lod1": 0,
         "lod2": 0
@@ -2910,9 +2910,9 @@
       "hasWater": true,
       "triangles": {
         "terrain": 8512,
-        "roads": 1332,
-        "lod0": 2540,
-        "lod1": 1212,
+        "roads": 3996,
+        "lod0": 18640,
+        "lod1": 1252,
         "lod2": 1212
       }
     },
@@ -2941,9 +2941,9 @@
       "hasWater": true,
       "triangles": {
         "terrain": 9022,
-        "roads": 1848,
-        "lod0": 4088,
-        "lod1": 1668,
+        "roads": 3448,
+        "lod0": 29562,
+        "lod1": 1844,
         "lod2": 1668
       }
     },
@@ -2972,9 +2972,9 @@
       "hasWater": true,
       "triangles": {
         "terrain": 10454,
-        "roads": 1466,
-        "lod0": 2166,
-        "lod1": 942,
+        "roads": 3078,
+        "lod0": 15916,
+        "lod1": 1014,
         "lod2": 864
       }
     },
@@ -3003,9 +3003,9 @@
       "hasWater": false,
       "triangles": {
         "terrain": 8192,
-        "roads": 1398,
-        "lod0": 4804,
-        "lod1": 1866,
+        "roads": 4194,
+        "lod0": 32388,
+        "lod1": 2142,
         "lod2": 1788
       }
     },
@@ -3034,9 +3034,9 @@
       "hasWater": false,
       "triangles": {
         "terrain": 8192,
-        "roads": 1716,
-        "lod0": 7303,
-        "lod1": 2925,
+        "roads": 4872,
+        "lod0": 53231,
+        "lod1": 3289,
         "lod2": 2760
       }
     },
@@ -3065,9 +3065,9 @@
       "hasWater": false,
       "triangles": {
         "terrain": 8192,
-        "roads": 2160,
-        "lod0": 6372,
-        "lod1": 2718,
+        "roads": 6480,
+        "lod0": 50336,
+        "lod1": 2942,
         "lod2": 2700
       }
     },
@@ -3096,9 +3096,9 @@
       "hasWater": false,
       "triangles": {
         "terrain": 8192,
-        "roads": 912,
-        "lod0": 1990,
-        "lod1": 858,
+        "roads": 2736,
+        "lod0": 16496,
+        "lod1": 922,
         "lod2": 852
       }
     },
@@ -3127,8 +3127,8 @@
       "hasWater": true,
       "triangles": {
         "terrain": 8360,
-        "roads": 744,
-        "lod0": 96,
+        "roads": 2232,
+        "lod0": 758,
         "lod1": 48,
         "lod2": 36
       }
@@ -3158,9 +3158,9 @@
       "hasWater": false,
       "triangles": {
         "terrain": 8192,
-        "roads": 2342,
-        "lod0": 2852,
-        "lod1": 1248,
+        "roads": 5538,
+        "lod0": 20478,
+        "lod1": 1336,
         "lod2": 1248
       }
     },
@@ -3189,9 +3189,9 @@
       "hasWater": false,
       "triangles": {
         "terrain": 8192,
-        "roads": 1368,
-        "lod0": 644,
-        "lod1": 252,
+        "roads": 4104,
+        "lod0": 5018,
+        "lod1": 284,
         "lod2": 252
       }
     },
@@ -3282,8 +3282,8 @@
       "hasWater": true,
       "triangles": {
         "terrain": 9696,
-        "roads": 2676,
-        "lod0": 352,
+        "roads": 5692,
+        "lod0": 2236,
         "lod1": 192,
         "lod2": 192
       }
@@ -3313,8 +3313,8 @@
       "hasWater": true,
       "triangles": {
         "terrain": 10100,
-        "roads": 2832,
-        "lod0": 748,
+        "roads": 5264,
+        "lod0": 5738,
         "lod1": 396,
         "lod2": 396
       }
@@ -3344,9 +3344,9 @@
       "hasWater": true,
       "triangles": {
         "terrain": 11270,
-        "roads": 1460,
-        "lod0": 876,
-        "lod1": 354,
+        "roads": 2720,
+        "lod0": 6858,
+        "lod1": 398,
         "lod2": 336
       }
     },
@@ -3375,9 +3375,9 @@
       "hasWater": false,
       "triangles": {
         "terrain": 8192,
-        "roads": 1746,
-        "lod0": 2012,
-        "lod1": 786,
+        "roads": 5238,
+        "lod0": 14542,
+        "lod1": 890,
         "lod2": 780
       }
     },
@@ -3406,9 +3406,9 @@
       "hasWater": true,
       "triangles": {
         "terrain": 9348,
-        "roads": 1296,
-        "lod0": 1396,
-        "lod1": 474,
+        "roads": 3888,
+        "lod0": 8710,
+        "lod1": 578,
         "lod2": 468
       }
     },
@@ -3437,9 +3437,9 @@
       "hasWater": true,
       "triangles": {
         "terrain": 8910,
-        "roads": 1470,
-        "lod0": 2064,
-        "lod1": 882,
+        "roads": 4410,
+        "lod0": 16582,
+        "lod1": 954,
         "lod2": 864
       }
     },
@@ -3468,9 +3468,9 @@
       "hasWater": false,
       "triangles": {
         "terrain": 8192,
-        "roads": 1650,
-        "lod0": 3196,
-        "lod1": 1356,
+        "roads": 4950,
+        "lod0": 22686,
+        "lod1": 1484,
         "lod2": 1356
       }
     },
@@ -3499,9 +3499,9 @@
       "hasWater": true,
       "triangles": {
         "terrain": 8390,
-        "roads": 2022,
-        "lod0": 1524,
-        "lod1": 684,
+        "roads": 6066,
+        "lod0": 11148,
+        "lod1": 724,
         "lod2": 684
       }
     },
@@ -3530,7 +3530,7 @@
       "hasWater": true,
       "triangles": {
         "terrain": 8336,
-        "roads": 1352,
+        "roads": 3624,
         "lod0": 0,
         "lod1": 0,
         "lod2": 0
@@ -3561,7 +3561,7 @@
       "hasWater": false,
       "triangles": {
         "terrain": 8192,
-        "roads": 132,
+        "roads": 396,
         "lod0": 0,
         "lod1": 0,
         "lod2": 0
@@ -3809,7 +3809,7 @@
       "hasWater": false,
       "triangles": {
         "terrain": 8192,
-        "roads": 6,
+        "roads": 18,
         "lod0": 0,
         "lod1": 0,
         "lod2": 0

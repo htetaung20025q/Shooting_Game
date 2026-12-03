@@ -24,22 +24,22 @@ export function getBagoEastServerBundle(): GisServerMapBundle {
 }
 
 /**
- * Verified zero-OSM-building-overlap tactical base coordinates inside Eastern Bago (`bago_east`):
- *  - Large Walled Myanmar Army Military Compound (104m x 78m): center (-250, -260)
- *  - Small Compact EAO Forward Outpost (34m x 26m): center (-80, +20)
- * Distance between bases: ~327.6m across central Eastern Bago streets.
+ * Verified zero-OSM-road, zero-building, zero-water flat off-road military parcels inside Eastern Bago (`bago_east`):
+ *  - Large Walled Myanmar Army Military Compound (104m x 78m): center (290, -370) — 0.49m terrain slope, 6.9m off road edge
+ *  - Small Compact EAO Forward Outpost (34m x 26m): center (570, -130) — 0.30m terrain slope, 15.4m off road edge
+ * Distance between bases: ~368.8m across Eastern Bago avenues (100% off-road dedicated areas).
  */
 export const BAGO_EAST_BASES = {
   TATMADAW_COMPOUND: {
-    centerX: -250,
-    centerZ: -260,
+    centerX: 290,
+    centerZ: -370,
     halfX: 52, // 104m wide walled compound
     halfZ: 39, // 78m deep walled compound
     gateHalfWidth: 8.5, // 17m wide fortified main gate for trucks & armor
   },
   EAO_OUTPOST: {
-    centerX: -80,
-    centerZ: 20,
+    centerX: 570,
+    centerZ: -130,
     halfX: 17, // 34m compact guerrilla outpost
     halfZ: 13, // 26m deep
   },

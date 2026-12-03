@@ -1,0 +1,182 @@
+[
+  {
+    "Name": "lake_01",
+    "OsmId": 105898829,
+    "WaterKind": "lake",
+    "NameEn": "",
+    "NameMm": "",
+    "CentroidPosCm": {
+      "X": 54040,
+      "Y": -75570
+    },
+    "AreaSqMeters": 3667.9
+  },
+  {
+    "Name": "lake_02",
+    "OsmId": 106083614,
+    "WaterKind": "lake",
+    "NameEn": "",
+    "NameMm": "",
+    "CentroidPosCm": {
+      "X": -1420,
+      "Y": 84680
+    },
+    "AreaSqMeters": 13964.4
+  },
+  {
+    "Name": "lake_03",
+    "OsmId": 106083631,
+    "WaterKind": "lake",
+    "NameEn": "",
+    "NameMm": "",
+    "CentroidPosCm": {
+      "X": 74820,
+      "Y": -42740
+    },
+    "AreaSqMeters": 2861
+  },
+  {
+    "Name": "lake_04",
+    "OsmId": 106083633,
+    "WaterKind": "lake",
+    "NameEn": "",
+    "NameMm": "",
+    "CentroidPosCm": {
+      "X": 108420,
+      "Y": 26310
+    },
+    "AreaSqMeters": 1444.4
+  },
+  {
+    "Name": "lake_05",
+    "OsmId": 106542678,
+    "WaterKind": "lake",
+    "NameEn": "Okktha Lake",
+    "NameMm": "ဥဿာကန်",
+    "CentroidPosCm": {
+      "X": 76460,
+      "Y": 96950
+    },
+    "AreaSqMeters": 2249.6
+  },
+  {
+    "Name": "lake_06",
+    "OsmId": 111450556,
+    "WaterKind": "lake",
+    "NameEn": "",
+    "NameMm": "",
+    "CentroidPosCm": {
+      "X": -95570,
+      "Y": 2250
+    },
+    "AreaSqMeters": 116884.3
+  },
+  {
+    "Name": "lake_07",
+    "OsmId": 160708019,
+    "WaterKind": "lake",
+    "NameEn": "",
+    "NameMm": "",
+    "CentroidPosCm": {
+      "X": -48870,
+      "Y": -64390
+    },
+    "AreaSqMeters": 860.1
+  },
+  {
+    "Name": "lake_08",
+    "OsmId": 160708027,
+    "WaterKind": "lake",
+    "NameEn": "",
+    "NameMm": "",
+    "CentroidPosCm": {
+      "X": -29550,
+      "Y": -85740
+    },
+    "AreaSqMeters": 3186.9
+  },
+  {
+    "Name": "lake_09",
+    "OsmId": 160708028,
+    "WaterKind": "lake",
+    "NameEn": "",
+    "NameMm": "",
+    "CentroidPosCm": {
+      "X": -64510,
+      "Y": -13840
+    },
+    "AreaSqMeters": 22470.9
+  },
+  {
+    "Name": "lake_10",
+    "OsmId": 160708035,
+    "WaterKind": "moat",
+    "NameEn": "Bago Historic Moat",
+    "NameMm": "ကျုံးဟောင်း",
+    "CentroidPosCm": {
+      "X": -17880,
+      "Y": -76180
+    },
+    "AreaSqMeters": 30946.3
+  },
+  {
+    "Name": "lake_11",
+    "OsmId": 160721149,
+    "WaterKind": "lake",
+    "NameEn": "",
+    "NameMm": "",
+    "CentroidPosCm": {
+      "X": -99600,
+      "Y": 69610
+    },
+    "AreaSqMeters": 1945.5
+  },
+  {
+    "Name": "lake_12",
+    "OsmId": 601146114,
+    "WaterKind": "lake",
+    "NameEn": "",
+    "NameMm": "",
+    "CentroidPosCm": {
+      "X": 65470,
+      "Y": 59660
+    },
+    "AreaSqMeters": 986.4
+  },
+  {
+    "Name": "lake_13",
+    "OsmId": 864081658,
+    "WaterKind": "lake",
+    "NameEn": "Lake Pyar Kan",
+    "NameMm": "လိပ်ပြာကန်",
+    "CentroidPosCm": {
+      "X": -24270,
+      "Y": 11770
+    },
+    "AreaSqMeters": 33906.5
+  },
+  {
+    "Name": "lake_14",
+    "OsmId": 865264973,
+    "WaterKind": "moat",
+    "NameEn": "Bago Historic Moat",
+    "NameMm": "ကျုံးဟောင်း",
+    "CentroidPosCm": {
+      "X": -60850,
+      "Y": -64200
+    },
+    "AreaSqMeters": 42153
+  },
+  {
+    "Name": "lake_15",
+    "OsmId": 865264974,
+    "WaterKind": "moat",
+    "NameEn": "Bago Historic Moat",
+    "NameMm": "ကျုံးဟောင်း",
+    "CentroidPosCm": {
+      "X": 18640,
+      "Y": -75990
+    },
+    "AreaSqMeters": 25751
+  }
+]

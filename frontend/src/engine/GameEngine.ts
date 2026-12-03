@@ -39,6 +39,7 @@ import {
   sampleMapWalkableHeight,
 } from '../../../shared/terrainMath';
 import { sampleNearestBagoRoadName } from '../../../shared/bagoRealRoadsAndLakes';
+import { BAGO_EAST_BASES } from '../../../shared/mapLayout';
 import {
   getGisCityMapRegistration,
   getMapVersionForId,
@@ -1984,7 +1985,7 @@ export class GameEngine {
         const focusZ = initialFocusXZ?.[1] ?? this.mapDef.flagBases.TATMADAW[2];
         void this.bootGisCityStreamer(arenaMapId, resolvedVersion, focusX, focusZ);
         if (arenaMapId === 'bago_east') {
-          this.cityLife.spawnForBagoEast(38, 14, 18);
+          this.cityLife.spawnForBagoEast(96, 28, 54);
           this.entitiesRoot.add(this.cityLife.root);
         }
       }
@@ -2014,6 +2015,24 @@ export class GameEngine {
       const streamer = new GisCityMapStreamer(reg.manifestBaseUrl, manifest, this.physics, this.assets);
       this.mapRenderer.attachGisCityStreamer(streamer);
       await streamer.initializeAt(focusX, focusZ);
+      // Once exact 4m walkable_surface.f32 is registered, snap active player & ground vehicles cleanly onto asphalt
+      if (bootGen === this.gisBootGeneration && mapId === 'bago_east') {
+        const px = this.player.feetPos.x;
+        const pz = this.player.feetPos.z;
+        const exactY = sampleMapWalkableHeight('bago_east', px, pz) + 0.15;
+        if (this.player.feetPos.y < exactY - 0.1) {
+          this.player.feetPos.y = exactY;
+        }
+        if (this.vehicleManager) {
+          for (const veh of this.vehicleManager.vehicles) {
+            const vPos = veh.physics.pos;
+            const vGround = sampleMapWalkableHeight('bago_east', vPos.x, vPos.z);
+            if (veh.typeId !== 'helicopter' && vPos.y < vGround + 0.15) {
+              vPos.y = vGround + 0.18;
+            }
+          }
+        }
+      }
     } catch (err) {
       console.error(`[VANGUARD GIS] Failed to initialize GIS streamer for ${mapId}:`, err);
     }
@@ -2598,8 +2617,10 @@ export class GameEngine {
     if (!this.vehicleManager) return;
     const yB = (x: number, z: number): number => sampleMapWalkableHeight('bago_east', x, z) + 0.15;
     const isMm = playerFaction === 'TATMADAW';
+    const tc = BAGO_EAST_BASES.TATMADAW_COMPOUND;
+    const eo = BAGO_EAST_BASES.EAO_OUTPOST;
 
-    // Myanmar Army Compound Motor Pool: 2x 6x6 Troop Carrier Trucks (8 seats each) + 2x Ford Raptor 4x4 Cars (6 seats each)
+    // Myanmar Army Compound Motor Pool (strictly inside the off-road walled compound): 2x 6x6 Trucks + 2x Ford Raptors
     this.vehicleManager.spawnVehicle({
       id: 'bago_mm_truck_1',
       typeId: 'military_truck',
@@ -2607,7 +2628,7 @@ export class GameEngine {
       hasCanopy: true,
       convoyRole: isMm ? 'PLAYER_LEAD' : 'AI_ESCORT',
       convoyOrderIndex: isMm ? 0 : 10,
-      pos: [-232, yB(-232, -256), -256],
+      pos: [tc.centerX + 18, yB(tc.centerX + 18, tc.centerZ + 4), tc.centerZ + 4],
       yaw: Math.PI,
     });
     this.vehicleManager.spawnVehicle({
@@ -2617,7 +2638,7 @@ export class GameEngine {
       hasCanopy: true,
       convoyRole: isMm ? 'AI_ESCORT' : 'AI_ESCORT',
       convoyOrderIndex: isMm ? 1 : 11,
-      pos: [-218, yB(-218, -256), -256],
+      pos: [tc.centerX + 32, yB(tc.centerX + 32, tc.centerZ + 4), tc.centerZ + 4],
       yaw: Math.PI,
     });
     this.vehicleManager.spawnVehicle({
@@ -2626,7 +2647,7 @@ export class GameEngine {
       faction: 'TATMADAW',
       convoyRole: isMm ? 'AI_ESCORT' : 'AI_ESCORT',
       convoyOrderIndex: isMm ? 2 : 12,
-      pos: [-238, yB(-238, -236), -236],
+      pos: [tc.centerX + 12, yB(tc.centerX + 12, tc.centerZ + 24), tc.centerZ + 24],
       yaw: Math.PI,
     });
     this.vehicleManager.spawnVehicle({
@@ -2635,18 +2656,18 @@ export class GameEngine {
       faction: 'TATMADAW',
       convoyRole: isMm ? 'AI_ESCORT' : 'AI_ESCORT',
       convoyOrderIndex: isMm ? 3 : 13,
-      pos: [-224, yB(-224, -236), -236],
+      pos: [tc.centerX + 26, yB(tc.centerX + 26, tc.centerZ + 24), tc.centerZ + 24],
       yaw: Math.PI,
     });
 
-    // EAO Forward Outpost Motor Pool: 1x 6x6 Troop Carrier Truck (8 seats) + 2x Ford Raptor 4x4 Cars (6 seats each)
+    // EAO Forward Outpost Motor Pool (strictly inside/beside the off-road EAO parcel): 1x Truck + 2x Ford Raptors
     this.vehicleManager.spawnVehicle({
       id: 'bago_eao_raptor_1',
       typeId: 'ford_raptor',
       faction: 'EAO',
       convoyRole: !isMm ? 'PLAYER_LEAD' : 'AI_ESCORT',
       convoyOrderIndex: !isMm ? 0 : 14,
-      pos: [-94, yB(-94, 4), 4],
+      pos: [eo.centerX - 12, yB(eo.centerX - 12, eo.centerZ - 14), eo.centerZ - 14],
       yaw: 0.45,
     });
     this.vehicleManager.spawnVehicle({
@@ -2656,7 +2677,7 @@ export class GameEngine {
       hasCanopy: false,
       convoyRole: !isMm ? 'AI_ESCORT' : 'AI_ESCORT',
       convoyOrderIndex: !isMm ? 1 : 15,
-      pos: [-66, yB(-66, 8), 8],
+      pos: [eo.centerX + 14, yB(eo.centerX + 14, eo.centerZ - 12), eo.centerZ - 12],
       yaw: 0.45,
     });
     this.vehicleManager.spawnVehicle({
@@ -2665,7 +2686,7 @@ export class GameEngine {
       faction: 'EAO',
       convoyRole: !isMm ? 'AI_ESCORT' : 'AI_ESCORT',
       convoyOrderIndex: !isMm ? 2 : 16,
-      pos: [-88, yB(-88, -8), -8],
+      pos: [eo.centerX - 14, yB(eo.centerX - 14, eo.centerZ + 12), eo.centerZ + 12],
       yaw: 0.45,
     });
   }
@@ -5984,8 +6005,18 @@ export class GameEngine {
       ? { x: scX, z: scZ, labelEn: 'CENTRAL CAPTURE SECTOR', labelMm: 'အလယ် သိမ်းပိုက်ဇုန်' }
       : this.activeArenaMapId === 'bago_east'
         ? this.playerFaction === 'TATMADAW'
-          ? { x: -80, z: 20, labelEn: 'EAO FORWARD OUTPOST', labelMm: 'EAO တပ်စခန်းငယ်' }
-          : { x: -250, z: -260, labelEn: 'MYANMAR ARMY COMPOUND', labelMm: 'မြန်မာစစ်တပ် တပ်ဝင်းကြီး' }
+          ? {
+              x: BAGO_EAST_BASES.EAO_OUTPOST.centerX,
+              z: BAGO_EAST_BASES.EAO_OUTPOST.centerZ,
+              labelEn: 'EAO FORWARD OUTPOST',
+              labelMm: 'EAO တပ်စခန်းငယ်',
+            }
+          : {
+              x: BAGO_EAST_BASES.TATMADAW_COMPOUND.centerX,
+              z: BAGO_EAST_BASES.TATMADAW_COMPOUND.centerZ,
+              labelEn: 'MYANMAR ARMY COMPOUND',
+              labelMm: 'မြန်မာစစ်တပ် တပ်ဝင်းကြီး',
+            }
         : this.activeArenaMapId === 'border_battlefield'
         ? this.playerFaction === 'TATMADAW'
           ? { x: 245, z: 12, labelEn: 'EAO FRONTIER OUTPOST', labelMm: 'EAO နယ်စပ်စခန်း' }

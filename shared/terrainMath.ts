@@ -610,7 +610,55 @@ export function getMapBoundsHalfZ(mapId: MultiplayerMapId): number {
   return MULTIPLAYER_MAP_SPECS[mapId]?.boundsHalfZ ?? getMapBoundsHalf(mapId);
 }
 
+interface HiResBagoHeightfield {
+  readonly heights: Float32Array;
+  readonly cols: number;
+  readonly rows: number;
+  readonly minX: number;
+  readonly minZ: number;
+  readonly cellSizeM: number;
+}
+
+let bagoEastHiResWalkable: HiResBagoHeightfield | null = null;
+
+/**
+ * Registers the exact 4m-resolution `terrain/walkable_surface.f32` grid (including exact road & bridge
+ * deck elevations) in the browser client so vehicles, players, and traffic sit 100% flush on asphalt.
+ */
+export function setBagoEastHiResHeightfield(
+  heights: Float32Array,
+  cols: number,
+  rows: number,
+  minX: number,
+  minZ: number,
+  cellSizeM: number
+): void {
+  if (heights.length < cols * rows || cols < 2 || rows < 2 || cellSizeM <= 0) return;
+  bagoEastHiResWalkable = { heights, cols, rows, minX, minZ, cellSizeM };
+}
+
+export function clearBagoEastHiResHeightfield(): void {
+  bagoEastHiResWalkable = null;
+}
+
 export function sampleBagoEastTerrainHeight(x: number, z: number): number {
+  if (bagoEastHiResWalkable) {
+    const hi = bagoEastHiResWalkable;
+    const fx = clampNumber((x - hi.minX) / hi.cellSizeM, 0, hi.cols - 1.0001);
+    const fz = clampNumber((z - hi.minZ) / hi.cellSizeM, 0, hi.rows - 1.0001);
+    const ix = Math.floor(fx);
+    const iz = Math.floor(fz);
+    const tx = fx - ix;
+    const tz = fz - iz;
+    const row0 = iz * hi.cols + ix;
+    const row1 = (iz + 1) * hi.cols + ix;
+    const h00 = hi.heights[row0] ?? 0;
+    const h10 = hi.heights[row0 + 1] ?? h00;
+    const h01 = hi.heights[row1] ?? h00;
+    const h11 = hi.heights[row1 + 1] ?? h00;
+    return (h00 * (1 - tx) + h10 * tx) * (1 - tz) + (h01 * (1 - tx) + h11 * tx) * tz;
+  }
+
   const hf = BAGO_EAST_V1_SERVER_BUNDLE.heightfield;
   const fx = clampNumber((x - hf.minX) / hf.cellSizeM, 0, hf.cols - 1.0001);
   const fz = clampNumber((z - hf.minZ) / hf.cellSizeM, 0, hf.rows - 1.0001);

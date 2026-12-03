@@ -42,7 +42,10 @@ ROAD_MATERIALS = [
     MaterialSpec("AsphaltResidential", (0.31, 0.32, 0.33, 1.0), metallic=0.03, roughness=0.90),
     MaterialSpec("LateriteTrack", (0.52, 0.36, 0.24, 1.0), metallic=0.02, roughness=0.94),
     MaterialSpec("SidewalkConcrete", (0.64, 0.63, 0.59, 1.0), metallic=0.03, roughness=0.84),
-    MaterialSpec("RoadMarkingWhite", (0.86, 0.85, 0.78, 1.0), metallic=0.02, roughness=0.72),
+    MaterialSpec("RoadCurbConcrete", (0.76, 0.74, 0.70, 1.0), metallic=0.04, roughness=0.78),
+    MaterialSpec("RoadMedianPlanter", (0.28, 0.42, 0.24, 1.0), metallic=0.02, roughness=0.92),
+    MaterialSpec("RoadMarkingWhite", (0.90, 0.89, 0.82, 1.0), metallic=0.02, roughness=0.68),
+    MaterialSpec("RoadMarkingYellow", (0.93, 0.72, 0.14, 1.0), metallic=0.04, roughness=0.64),
     MaterialSpec("BridgeConcrete", (0.58, 0.57, 0.54, 1.0), metallic=0.05, roughness=0.80),
     MaterialSpec("RailSteelTimber", (0.30, 0.26, 0.22, 1.0), metallic=0.35, roughness=0.68),
 ]
@@ -122,15 +125,16 @@ def add_ribbon(
     for i in range(n - 1):
         l0, r0 = left_pts[i], right_pts[i]
         l1, r1 = left_pts[i + 1], right_pts[i + 1]
-        # Top upward-facing quad (+Y normal)
-        acc.add_quad(l0, l1, r1, r0, uv_scale=uv_scale)
+        # Top upward-facing quad (+Y normal in right-handed Three.js space)
+        acc.add_quad(l0, r0, r1, l1, uv_scale=uv_scale)
         if thickness_skirt > 0.001:
             lb0 = (l0[0], l0[1] - thickness_skirt, l0[2])
             lb1 = (l1[0], l1[1] - thickness_skirt, l1[2])
             rb0 = (r0[0], r0[1] - thickness_skirt, r0[2])
             rb1 = (r1[0], r1[1] - thickness_skirt, r1[2])
-            acc.add_quad(lb0, lb1, l1, l0, uv_scale=uv_scale)
-            acc.add_quad(r0, r1, rb1, rb0, uv_scale=uv_scale)
+            # Outward-facing left (-nx, -nz) and right (+nx, +nz) vertical skirts
+            acc.add_quad(lb0, l0, l1, lb1, uv_scale=uv_scale)
+            acc.add_quad(r0, rb0, rb1, r1, uv_scale=uv_scale)
 
 
 def main() -> int:
@@ -383,6 +387,36 @@ def main() -> int:
     # Save binary heightfield (Float32 little-endian, row-major [iz * cols + ix])
     hf_path = terrain_dir / "heightfield.f32"
     terrain_h.astype("<f4").tofile(hf_path)
+
+    # Also build exact 4m walkable_surface.f32 matching EVERY paved road & bridge deck elevation
+    # so vehicles, players, motorcycles, and pedestrians sit 100% flush on roads & bridges (zero sinking!)
+    walkable_h = terrain_h.copy()
+    for entry in road_entries:
+        pts_xyz = entry["pts_xyz"]
+        hw_pad = entry["width_m"] * 0.5 + 2.2
+        r_cells = max(1, int(math.ceil(hw_pad / GRID_CELL_M)))
+        for k in range(len(pts_xyz) - 1):
+            x0, y0, z0 = pts_xyz[k]
+            x1, y1, z1 = pts_xyz[k + 1]
+            seg_len = math.hypot(x1 - x0, z1 - z0)
+            steps = max(1, int(math.ceil(seg_len / (GRID_CELL_M * 0.5))))
+            for s in range(steps + 1):
+                t = s / steps
+                px = x0 + (x1 - x0) * t
+                py = y0 + (y1 - y0) * t
+                pz = z0 + (z1 - z0) * t
+                cx_i = int(round((px - min_x) / GRID_CELL_M))
+                cz_i = int(round((pz - min_z) / GRID_CELL_M))
+                ix0 = max(0, cx_i - r_cells)
+                ix1 = min(cols - 1, cx_i + r_cells)
+                iz0 = max(0, cz_i - r_cells)
+                iz1 = min(rows - 1, cz_i + r_cells)
+                if ix0 <= ix1 and iz0 <= iz1:
+                    sub = walkable_h[iz0 : iz1 + 1, ix0 : ix1 + 1]
+                    np.maximum(sub, py, out=sub)
+
+    walk_path = terrain_dir / "walkable_surface.f32"
+    walkable_h.astype("<f4").tofile(walk_path)
     hf_meta = {
         "cols": cols,
         "rows": rows,
@@ -587,28 +621,90 @@ def main() -> int:
 
                 for seg in segments_in_chunk:
                     if entry["is_bridge"]:
-                        # Bridge road deck + thick structural slab + concrete parapets + piers
-                        add_ribbon(accs["AsphaltArterial"], seg, half_w - 0.55, thickness_skirt=0.12)
-                        add_ribbon(accs["BridgeConcrete"], seg, half_w + 0.35, thickness_skirt=0.65)
-                        # Left & right raised concrete bridge guardrails
-                        parapet_seg = [(p[0], p[1] + 0.95, p[2]) for p in seg]
-                        add_ribbon(accs["BridgeConcrete"], parapet_seg, 0.24, thickness_skirt=0.95, lateral_offset=half_w + 0.15)
-                        add_ribbon(accs["BridgeConcrete"], parapet_seg, 0.24, thickness_skirt=0.95, lateral_offset=-(half_w + 0.15))
-                        # Support piers every ~18m
+                        # Bridge road deck + thick structural slab + concrete parapets + top coping rail + piers
+                        add_ribbon(accs["AsphaltArterial"], seg, half_w - 0.55, thickness_skirt=0.14)
+                        add_ribbon(accs["BridgeConcrete"], seg, half_w + 0.42, thickness_skirt=0.72)
+                        # Centerline double yellow on bridge
+                        b_line = [(p[0], p[1] + 0.03, p[2]) for p in seg]
+                        add_ribbon(accs["RoadMarkingYellow"], b_line, 0.09, thickness_skirt=0.0, lateral_offset=0.14)
+                        add_ribbon(accs["RoadMarkingYellow"], b_line, 0.09, thickness_skirt=0.0, lateral_offset=-0.14)
+                        # Left & right raised concrete bridge guardrails + coping cap
+                        parapet_seg = [(p[0], p[1] + 0.98, p[2]) for p in seg]
+                        coping_seg = [(p[0], p[1] + 1.06, p[2]) for p in seg]
+                        add_ribbon(accs["BridgeConcrete"], parapet_seg, 0.26, thickness_skirt=0.98, lateral_offset=half_w + 0.16)
+                        add_ribbon(accs["BridgeConcrete"], parapet_seg, 0.26, thickness_skirt=0.98, lateral_offset=-(half_w + 0.16))
+                        add_ribbon(accs["RoadCurbConcrete"], coping_seg, 0.30, thickness_skirt=0.10, lateral_offset=half_w + 0.16)
+                        add_ribbon(accs["RoadCurbConcrete"], coping_seg, 0.30, thickness_skirt=0.10, lateral_offset=-(half_w + 0.16))
+                        # Support piers + structural handrail stanchions every ~18m
                         for p in seg[1::3]:
                             pier_h = max(1.5, p[1] - (water_surface_y - 2.6))
-                            accs["BridgeConcrete"].add_box(p[0], p[1] - pier_h * 0.5 - 0.35, p[2], 1.6, pier_h, 1.6)
+                            accs["BridgeConcrete"].add_box(p[0], p[1] - pier_h * 0.5 - 0.35, p[2], 1.7, pier_h, 1.7)
                     else:
-                        add_ribbon(accs[mat_name], seg, half_w, thickness_skirt=0.14)
-                        if entry["has_sidewalk"]:
-                            sw_seg = [(p[0], p[1] + 0.10, p[2]) for p in seg]
-                            add_ribbon(accs["SidewalkConcrete"], sw_seg, 0.85, thickness_skirt=0.22, lateral_offset=half_w + 0.85)
-                            add_ribbon(accs["SidewalkConcrete"], sw_seg, 0.85, thickness_skirt=0.22, lateral_offset=-(half_w + 0.85))
-                            # Centerline arterial lane stripe
-                            stripe_seg = [(p[0], p[1] + 0.025, p[2]) for p in seg]
-                            add_ribbon(accs["RoadMarkingWhite"], stripe_seg, 0.11, thickness_skirt=0.0)
+                        is_major_hwy = hw in ("trunk", "trunk_link", "primary", "primary_link")
+                        is_collector = hw in ("secondary", "secondary_link", "tertiary")
+                        add_ribbon(accs[mat_name], seg, half_w, thickness_skirt=0.18)
 
-            # Railways in this chunk
+                        # 3D Stepped Concrete Curbs on ALL paved urban roads (arterial, collector & residential)
+                        if mat_name in ("AsphaltArterial", "AsphaltResidential"):
+                            curb_seg = [(p[0], p[1] + 0.15, p[2]) for p in seg]
+                            curb_half = 0.14 if (is_major_hwy or is_collector) else 0.10
+                            add_ribbon(accs["RoadCurbConcrete"], curb_seg, curb_half, thickness_skirt=0.22, lateral_offset=half_w + curb_half)
+                            add_ribbon(accs["RoadCurbConcrete"], curb_seg, curb_half, thickness_skirt=0.22, lateral_offset=-(half_w + curb_half))
+
+                        if entry["has_sidewalk"]:
+                            sw_seg = [(p[0], p[1] + 0.13, p[2]) for p in seg]
+                            curb_w = 0.28
+                            add_ribbon(accs["SidewalkConcrete"], sw_seg, 0.92, thickness_skirt=0.24, lateral_offset=half_w + curb_w + 0.92)
+                            add_ribbon(accs["SidewalkConcrete"], sw_seg, 0.92, thickness_skirt=0.24, lateral_offset=-(half_w + curb_w + 0.92))
+
+                            # Shoulder crisp white edge stripes
+                            edge_seg = [(p[0], p[1] + 0.025, p[2]) for p in seg]
+                            edge_off = max(0.8, half_w - 0.28)
+                            add_ribbon(accs["RoadMarkingWhite"], edge_seg, 0.08, thickness_skirt=0.0, lateral_offset=edge_off)
+                            add_ribbon(accs["RoadMarkingWhite"], edge_seg, 0.08, thickness_skirt=0.0, lateral_offset=-edge_off)
+
+                            # Wide Trunk/Primary Highways: 3D Raised Center Median Island + Planter Crown + Double Yellow
+                            if is_major_hwy and half_w >= 4.4:
+                                med_curb_seg = [(p[0], p[1] + 0.22, p[2]) for p in seg]
+                                med_crown_seg = [(p[0], p[1] + 0.27, p[2]) for p in seg]
+                                add_ribbon(accs["RoadCurbConcrete"], med_curb_seg, 0.38, thickness_skirt=0.26)
+                                add_ribbon(accs["RoadMedianPlanter"], med_crown_seg, 0.22, thickness_skirt=0.06)
+                                add_ribbon(accs["RoadMarkingYellow"], edge_seg, 0.08, thickness_skirt=0.0, lateral_offset=0.52)
+                                add_ribbon(accs["RoadMarkingYellow"], edge_seg, 0.08, thickness_skirt=0.0, lateral_offset=-0.52)
+                                # Dashed lane dividers in each carriageway
+                                lane_off = (half_w + 0.52) * 0.5
+                                for di in range(0, len(seg) - 1, 2):
+                                    dash = [edge_seg[di], edge_seg[di + 1]]
+                                    add_ribbon(accs["RoadMarkingWhite"], dash, 0.09, thickness_skirt=0.0, lateral_offset=lane_off)
+                                    add_ribbon(accs["RoadMarkingWhite"], dash, 0.09, thickness_skirt=0.0, lateral_offset=-lane_off)
+                            else:
+                                # Collector / Secondary: Yellow centerline + dashed lane ticks
+                                add_ribbon(accs["RoadMarkingYellow"], edge_seg, 0.09, thickness_skirt=0.0)
+
+                            # 3D Zebra Pedestrian Crosswalk bars near start of long arterial segments
+                            if len(seg) >= 3 and half_w >= 3.2:
+                                p0, p1 = seg[1], seg[2]
+                                ddx, ddz = p1[0] - p0[0], p1[2] - p0[2]
+                                dlen = math.hypot(ddx, ddz)
+                                if dlen > 1.0:
+                                    yaw = -math.atan2(ddz, ddx)
+                                    rn_x, rn_z = -ddz / dlen, ddx / dlen
+                                    n_bars = max(3, int((half_w * 1.7) // 0.9))
+                                    for bi in range(n_bars):
+                                        lat = -half_w * 0.72 + (bi / max(1, n_bars - 1)) * (half_w * 1.44)
+                                        if is_major_hwy and half_w >= 4.4 and abs(lat) < 0.6:
+                                            continue
+                                        accs["RoadMarkingWhite"].add_box(
+                                            p0[0] + rn_x * lat,
+                                            p0[1] + 0.025,
+                                            p0[2] + rn_z * lat,
+                                            2.1,
+                                            0.03,
+                                            0.42,
+                                            yaw=yaw,
+                                        )
+
+            # Railways in this chunk: 3D ballast embankment + twin raised Myanmar metre-gauge steel rails
             for rpts in rail_entries:
                 seg_pts = []
                 for k in range(len(rpts) - 1):
@@ -619,10 +715,16 @@ def main() -> int:
                             seg_pts.append(p0)
                         seg_pts.append(p1)
                     elif len(seg_pts) >= 2:
-                        add_ribbon(accs["RailSteelTimber"], seg_pts, 1.4, thickness_skirt=0.18)
+                        add_ribbon(accs["LateriteTrack"], seg_pts, 1.65, thickness_skirt=0.28)
+                        rail_top = [(rp[0], rp[1] + 0.14, rp[2]) for rp in seg_pts]
+                        add_ribbon(accs["RailSteelTimber"], rail_top, 0.09, thickness_skirt=0.14, lateral_offset=0.52)
+                        add_ribbon(accs["RailSteelTimber"], rail_top, 0.09, thickness_skirt=0.14, lateral_offset=-0.52)
                         seg_pts = []
                 if len(seg_pts) >= 2:
-                    add_ribbon(accs["RailSteelTimber"], seg_pts, 1.4, thickness_skirt=0.18)
+                    add_ribbon(accs["LateriteTrack"], seg_pts, 1.65, thickness_skirt=0.28)
+                    rail_top = [(rp[0], rp[1] + 0.14, rp[2]) for rp in seg_pts]
+                    add_ribbon(accs["RailSteelTimber"], rail_top, 0.09, thickness_skirt=0.14, lateral_offset=0.52)
+                    add_ribbon(accs["RailSteelTimber"], rail_top, 0.09, thickness_skirt=0.14, lateral_offset=-0.52)
 
             r_glb_rel: str | None = None
             r_stats = {"vertices": 0, "triangles": 0, "primitives": 0, "bytes": 0}
